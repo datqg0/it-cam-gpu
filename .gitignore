@@ -1,0 +1,7 @@
+_to_delete/
+_backup_*.zip
+*.zip
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

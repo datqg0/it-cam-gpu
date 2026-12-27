@@ -1,0 +1,175 @@
+// Thành phần giao diện dùng chung
+import { TRACKS, getModulesByTrack } from './data/curriculum.js';
+import { iconSvg } from './icons.js';
+
+export function escapeHtml(str = '') {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+// Tokenizer 1 lượt tránh hỏng thẻ HTML khi tô màu Python
+export function highlightPython(code = '') {
+  const keywords = new Set([
+    'def', 'class', 'return', 'import', 'from', 'if', 'else', 'elif',
+    'for', 'in', 'with', 'as', 'True', 'False', 'None', 'and', 'or', 'not',
+    'assert', 'super', 'self', 'pass', 'continue', 'break', 'lambda', 'yield',
+  ]);
+  const pattern = /(#.*$)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b\d+(?:\.\d+)?(?:e-?\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/gm;
+
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = pattern.exec(code)) !== null) {
+    out += escapeHtml(code.slice(last, m.index));
+    const [full, comment, str, num, word] = m;
+    if (comment) out += `<span class="tok-com">${escapeHtml(comment)}</span>`;
+    else if (str) out += `<span class="tok-str">${escapeHtml(str)}</span>`;
+    else if (num) out += `<span class="tok-num">${escapeHtml(num)}</span>`;
+    else if (word) {
+      if (keywords.has(word)) out += `<span class="tok-kw">${escapeHtml(word)}</span>`;
+      else if (code[m.index + full.length] === '(') out += `<span class="tok-fn">${escapeHtml(word)}</span>`;
+      else out += escapeHtml(word);
+    }
+    last = m.index + full.length;
+  }
+  out += escapeHtml(code.slice(last));
+  return out;
+}
+
+export function showToast(msg) {
+  const host = document.getElementById('toast-vung');
+  if (!host) return;
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  host.appendChild(el);
+  setTimeout(() => {
+    el.style.transition = 'opacity .25s ease, transform .25s ease';
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(8px)';
+    setTimeout(() => el.remove(), 260);
+  }, 2600);
+}
+
+export function renderModuleSwitcher(activeMod, targetPrefix = '#/hp/') {
+  const groups = TRACKS.map((t) => {
+    const mods = getModulesByTrack(t.id);
+    const links = mods.map((m) => {
+      const current = m.id === activeMod.id ? ' aria-current="page"' : '';
+      const href = targetPrefix === '#/vong-thi/'
+        ? (m.rounds.length ? `#/vong-thi/${m.id}` : `#/hp/${m.id}`)
+        : `${targetPrefix}${m.id}`;
+      return `<a href="${href}"${current}><b>${m.code}</b><span>${escapeHtml(m.title)}</span></a>`;
+    }).join('');
+    return `<div class="nhom-menu"><h4>${escapeHtml(t.title)}</h4>${links}</div>`;
+  }).join('');
+
+  return `
+    <details class="chon-hp">
+      <summary>
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:1em;height:1em;color:var(--xanh)"><path d="M6 9l6 6 6-6"/></svg>
+        <span class="ma-nho">${activeMod.code}</span>
+        <span>${escapeHtml(activeMod.title)}</span>
+        <span class="doi-chu">Đổi học phần</span>
+      </summary>
+      <div class="menu-hp" role="menu">${groups}</div>
+    </details>
+  `;
+}
+
+export function renderHeroAttentionWidget(active = false) {
+  return `
+    <button type="button" class="cong-tac" id="hero-switch" aria-pressed="${active ? 'true' : 'false'}" aria-label="Bật hoặc tắt luồng Attention minh hoạ">
+      <svg viewBox="0 0 440 236" role="img" aria-label="Sơ đồ minh hoạ Attention bật tắt">
+        <!-- Dây nối nền -->
+        <path class="day-tinh" d="M68 118 V66 H156 M248 66 H366 V92 M366 164 V196 H68 V142"/>
+        <!-- Dòng tín hiệu chạy khi bật -->
+        <path class="day-dong" d="M68 118 V66 H248 H366 V92 M366 164 V196 H68 V142"/>
+
+        <!-- Nguồn Q·Kᵀ (bên trái, hoàn toàn tách khỏi thanh trọng số) -->
+        <g>
+          <line x1="44" y1="118" x2="92" y2="118" stroke="#f8fafc" stroke-width="5" stroke-linecap="round"/>
+          <line x1="54" y1="142" x2="82" y2="142" stroke="#94a3b8" stroke-width="5" stroke-linecap="round"/>
+          <text x="98" y="114" fill="#cbd5e1" font-family="Baloo 2, sans-serif" font-size="13.5" font-weight="700">Q·Kᵀ</text>
+          <text x="98" y="135" fill="#f8fafc" font-family="Baloo 2, sans-serif" font-size="16" font-weight="800">dₖ=64</text>
+          <text x="98" y="153" fill="#94a3b8" font-family="Be Vietnam Pro, sans-serif" font-size="11.5" font-weight="600">÷ 8</text>
+        </g>
+
+        <!-- Công tắc Softmax -->
+        <g class="can-gat">
+          <line x1="162" y1="66" x2="240" y2="66" stroke="#3b82f6" stroke-width="8" stroke-linecap="round"/>
+        </g>
+        <circle cx="162" cy="66" r="7" fill="#0f172a" stroke="#e2e8f0" stroke-width="4"/>
+        <circle cx="242" cy="66" r="7" fill="#0f172a" stroke="#e2e8f0" stroke-width="4"/>
+        <text x="202" y="96" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">softmax</text>
+
+        <!-- Thanh trọng số mini giữa mạch (rộng rãi, không đè chữ) -->
+        <g class="thanh-trong" transform="translate(174, 120)">
+          <text x="0" y="11" fill="#94a3b8" font-family="Be Vietnam Pro, sans-serif" font-size="11" font-weight="600">con</text>
+          <rect x="34" y="2" width="12" height="10" rx="3" fill="#60a5fa"/>
+          <text x="52" y="11" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="10">0,12</text>
+
+          <text x="0" y="29" fill="#f8fafc" font-family="Be Vietnam Pro, sans-serif" font-size="11" font-weight="700">bơi</text>
+          <rect x="34" y="20" width="54" height="10" rx="3" fill="#fbbf24"/>
+          <text x="94" y="29" fill="#fde68a" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">0,76</text>
+
+          <text x="0" y="47" fill="#94a3b8" font-family="Be Vietnam Pro, sans-serif" font-size="11" font-weight="600">nước</text>
+          <rect x="34" y="38" width="12" height="10" rx="3" fill="#60a5fa"/>
+          <text x="52" y="47" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="10">0,12</text>
+        </g>
+
+        <!-- Đèn / Head Output bên phải -->
+        <g>
+          <circle class="vong-sang" cx="366" cy="126" r="48" fill="#fbbf24" opacity="0.22"/>
+          <circle class="vong-sang" cx="366" cy="126" r="34" fill="#fbbf24" opacity="0.34"/>
+          <path class="loi-den" d="M366 90a27 27 0 0 0-15 50c3 2.5 5 6.2 5 10h20c0-3.8 2-7.5 5-10a27 27 0 0 0-15-50z"/>
+          <line x1="356" y1="157" x2="376" y2="157" stroke="#cbd5e1" stroke-width="4" stroke-linecap="round"/>
+          <line x1="359" y1="165" x2="373" y2="165" stroke="#94a3b8" stroke-width="4" stroke-linecap="round"/>
+          <!-- Lõi dây tóc biểu tượng neuron -->
+          <path d="M356 126h6l3.5-8 4 16 3.5-8h4" fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </svg>
+      <div class="chu-switch" id="hero-switch-text">${
+        active
+          ? 'Attention bật: token <span>“cá”</span> gán trọng số <span>0,76</span> cho <span>“bơi”</span>.'
+          : 'Luồng forward đang ngắt. Bấm để bật Attention.'
+      }</div>
+    </button>
+  `;
+}
+
+export function renderCodeBlock(codeObj) {
+  return `
+    <div class="khung-code">
+      <div class="dau-code">
+        <span>${escapeHtml(codeObj.filename || codeObj.lang || 'python')}</span>
+        <button type="button" class="nut-chep" data-copy-code="1">Chép code</button>
+      </div>
+      <pre data-raw="${escapeHtml(codeObj.content)}"><code>${highlightPython(codeObj.content)}</code></pre>
+    </div>
+  `;
+}
+
+export function renderAvatar(name, colorIdx = 0) {
+  const initial = (name || '?').trim().charAt(0).toUpperCase();
+  return `<span class="mat mau${colorIdx % 6}" aria-hidden="true">${escapeHtml(initial)}</span>`;
+}
+
+export function renderLabChip(modId, lab, done = false) {
+  const devIcon = lab.needGpu ? iconSvg('cpu', 'ic') : iconSvg('laptop', 'ic');
+  return `
+    <a class="ic-the ${done ? 'xong' : ''}" href="#/thuc-hanh/${modId}/${lab.num}">
+      <div class="chan-dau">
+        <span class="ma-th">${escapeHtml(lab.code)}</span>
+        <span class="den-tt" aria-label="${done ? 'Đã hoàn thành' : 'Chưa làm'}"></span>
+      </div>
+      <strong>${escapeHtml(lab.title)}</strong>
+      <div class="meta-th">${escapeHtml(lab.hours)}, ${escapeHtml(lab.after)}</div>
+      <div class="thiet-bi ${lab.needGpu ? 'gpu' : ''}">${devIcon}<span>${escapeHtml(lab.device)}</span></div>
+    </a>
+  `;
+}
