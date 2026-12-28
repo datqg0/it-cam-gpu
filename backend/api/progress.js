@@ -1,7 +1,7 @@
 // API lưu & đồng bộ tiến trình học lên Neon Postgres (xác thực Google Bearer token)
 import { buildCorsHeaders, isOriginAllowed, jsonResponse, checkRateLimit } from '../lib/http.js';
 import { ensureSchema, hasDatabaseConfig } from '../lib/db.js';
-import { verifyGoogleBearer } from '../lib/auth.js';
+import { verifyRequestUser } from '../lib/auth.js';
 import { sanitizeProgress, mergeProgress, computeStats, stableJson } from '../lib/progress.js';
 
 const MAX_BODY_BYTES = 500_000;
@@ -22,15 +22,14 @@ export async function GET(request) {
     return jsonResponse({ error: 'Backend chưa gắn DATABASE_URL (Neon Postgres).', db: false }, 503, request);
   }
 
-  let user;
-  try {
-    user = await verifyGoogleBearer(request);
-  } catch (err) {
-    return jsonResponse({ error: err.message }, err.status || 401, request);
-  }
-
   try {
     const sql = await ensureSchema();
+    let user;
+    try {
+      user = await verifyRequestUser(request, sql);
+    } catch (err) {
+      return jsonResponse({ error: err.message }, err.status || 401, request);
+    }
     const rows = await sql`
       SELECT data, version, updated_at
       FROM user_progress
@@ -69,9 +68,16 @@ export async function POST(request) {
     return jsonResponse({ error: 'Dữ liệu tiến trình quá lớn.' }, 413, request);
   }
 
+  let sql;
   let user;
   try {
-    user = await verifyGoogleBearer(request);
+    sql = await ensureSchema();
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'db_schema_error', msg: String(err?.message || err).slice(0, 200) }));
+    return jsonResponse({ error: 'Không kết nối được Neon Postgres.' }, 500, request);
+  }
+  try {
+    user = await verifyRequestUser(request, sql);
   } catch (err) {
     return jsonResponse({ error: err.message }, err.status || 401, request);
   }
@@ -96,7 +102,6 @@ export async function POST(request) {
   const clientProg = sanitizeProgress(body?.progress || body);
 
   try {
-    const sql = await ensureSchema();
 
     await sql`
       INSERT INTO users (sub, email, name, picture, avatar_color, last_login_at, updated_at)
@@ -219,15 +224,14 @@ export async function DELETE(request) {
     return jsonResponse({ error: 'Backend chưa gắn DATABASE_URL (Neon Postgres).', db: false }, 503, request);
   }
 
-  let user;
-  try {
-    user = await verifyGoogleBearer(request);
-  } catch (err) {
-    return jsonResponse({ error: err.message }, err.status || 401, request);
-  }
-
   try {
     const sql = await ensureSchema();
+    let user;
+    try {
+      user = await verifyRequestUser(request, sql);
+    } catch (err) {
+      return jsonResponse({ error: err.message }, err.status || 401, request);
+    }
     await sql`DELETE FROM users WHERE sub = ${user.sub}`;
     console.log(JSON.stringify({ event: 'progress_deleted' }));
     return jsonResponse({ ok: true, deleted: true }, 200, request);

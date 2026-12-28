@@ -782,7 +782,7 @@ function renderSyncBadgeHtml() {
     return `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ Neon DB…</span>`;
   }
   if (st.state === 'expired') {
-    return `<span class="nhan vang"><span class="cham-sync cho"></span>Phiên Google hết hạn — bấm kết nối lại</span>`;
+    return `<span class="nhan vang"><span class="cham-sync cho"></span>Cần đăng nhập Google 1 lần để tạo phiên 90 ngày</span>`;
   }
   if (st.state === 'error') {
     return `<span class="nhan sai"><span class="cham-sync loi"></span>${escapeHtml(st.error || 'Lỗi đồng bộ')}</span>`;
@@ -808,7 +808,7 @@ export function renderAuthView(tab = 'dang-nhap', nextRoute = '#/') {
         ${isGoogle ? `
           <p class="mo" style="font-size:.92rem;margin:4px 0 12px">${escapeHtml(user.email || '')}</p>
           <div style="margin-bottom:18px" id="auth-sync-badge">${renderSyncBadgeHtml()}</div>
-          <p class="mo-ta">Tiến trình học được cache cục bộ (offline) và tự động đồng bộ trực tiếp lên <b>Neon Postgres</b> qua backend Vercel.</p>
+          <p class="mo-ta">Đăng nhập Google chỉ để xác thực 1 lần — phiên lưu <b>90 ngày (tự gia hạn)</b> trên <b>Neon Postgres</b>, tắt mở máy thoải mái không phải nối lại.</p>
           <div class="hang-nut" style="justify-content:center;margin-bottom:12px">
             ${st.state === 'expired'
               ? `<button type="button" class="nut vang nho" id="btn-google-reconnect">${renderGoogleIcon()} Kết nối lại Google</button>`

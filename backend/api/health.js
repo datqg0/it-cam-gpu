@@ -12,6 +12,7 @@ export async function GET(request) {
     frontend: 'https://datqg0.github.io/it-cam-gpu/',
     endpoints: {
       health: 'GET /api/health',
+      auth: 'POST | DELETE /api/auth',
       grade: 'POST /api/grade',
       progress: 'GET | POST | DELETE /api/progress',
       leaderboard: 'GET /api/leaderboard',

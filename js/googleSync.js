@@ -12,7 +12,8 @@ import {
 
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const LOGIN_SCOPES = 'openid email profile';
-const TOKEN_SESSION_KEY = 'it_cam_gpu_g_token';
+const SESSION_STORAGE_KEY = 'it_cam_gpu_session_v1';
+const LEGACY_TOKEN_SESSION_KEY = 'it_cam_gpu_g_token';
 
 let gisPromise = null;
 let syncTimer = null;
@@ -51,11 +52,16 @@ export function getSyncStatus() {
 
 function getStoredToken() {
   try {
-    const raw = sessionStorage.getItem(TOKEN_SESSION_KEY);
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
     const obj = JSON.parse(raw);
-    if (!obj.token || !obj.expiresAt || Date.now() >= obj.expiresAt - 60_000) {
-      sessionStorage.removeItem(TOKEN_SESSION_KEY);
+    const expMs = typeof obj.expiresAt === 'number' ? obj.expiresAt : Date.parse(obj.expiresAt || '');
+    if (!obj.token || !Number.isFinite(expMs) || Date.now() >= expMs - 60_000) {
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      return null;
+    }
+    const curSub = getCurrentUser()?.sub;
+    if (obj.sub && curSub && obj.sub !== curSub) {
       return null;
     }
     return obj.token;
@@ -64,19 +70,25 @@ function getStoredToken() {
   }
 }
 
-function storeToken(accessToken, expiresInSec = 3600) {
+function storeSession(token, expiresAt, sub) {
   try {
-    sessionStorage.setItem(TOKEN_SESSION_KEY, JSON.stringify({
-      token: accessToken,
-      expiresAt: Date.now() + expiresInSec * 1000,
+    const expMs = typeof expiresAt === 'number' ? expiresAt : Date.parse(expiresAt || '');
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+      token,
+      expiresAt: Number.isFinite(expMs) ? expMs : Date.now() + 90 * 86400 * 1000,
+      sub: sub || '',
     }));
+    sessionStorage.removeItem(LEGACY_TOKEN_SESSION_KEY);
   } catch {
     // noop
   }
 }
 
 function dropToken() {
-  try { sessionStorage.removeItem(TOKEN_SESSION_KEY); } catch { /* noop */ }
+  try {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    sessionStorage.removeItem(LEGACY_TOKEN_SESSION_KEY);
+  } catch { /* noop */ }
 }
 
 export function clearGoogleToken() {
@@ -84,12 +96,14 @@ export function clearGoogleToken() {
     clearTimeout(syncTimer);
     syncTimer = null;
   }
-  try {
-    const tok = getStoredToken();
-    if (tok && window.google?.accounts?.oauth2?.revoke) {
-      window.google.accounts.oauth2.revoke(tok, () => {});
-    }
-  } catch { /* noop */ }
+  const tok = getStoredToken();
+  if (tok && tok.startsWith('itg_')) {
+    fetch(`${getApiBaseUrl()}/api/auth`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${tok}` },
+      keepalive: true,
+    }).catch(() => {});
+  }
   dropToken();
   emitStatus({ state: 'idle', error: '', lastSyncAt: null });
 }
@@ -133,7 +147,6 @@ function requestAccessToken(clientId, prompt = '') {
           reject(new Error(msg));
           return;
         }
-        storeToken(resp.access_token, Number(resp.expires_in) || 3500);
         resolve(resp.access_token);
       },
       error_callback: (err) => {
@@ -144,12 +157,19 @@ function requestAccessToken(clientId, prompt = '') {
   }));
 }
 
-async function fetchUserProfile(token) {
-  const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-    headers: { Authorization: `Bearer ${token}` },
+async function exchangeGoogleTokenForSession(googleAccessToken) {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${googleAccessToken}`,
+    },
   });
-  if (!res.ok) throw new Error('Không lấy được thông tin tài khoản Google.');
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.sessionToken || !data?.user?.sub) {
+    throw new Error(data?.error || `Không tạo được phiên đăng nhập (${res.status}).`);
+  }
+  return data;
 }
 
 function stableJson(v) {
@@ -254,8 +274,8 @@ async function postNeonProgress(token, progressObj) {
   });
   if (res.status === 401) {
     dropToken();
-    emitStatus({ state: 'expired', error: 'Phiên Google đã hết hạn, bấm kết nối lại để đồng bộ.' });
-    const err = new Error('Phiên Google đã hết hạn.');
+    emitStatus({ state: 'expired', error: 'Phiên đăng nhập đã hết hạn, bấm đăng nhập lại Google 1 lần.' });
+    const err = new Error('Phiên đăng nhập đã hết hạn.');
     err.status = 401;
     throw err;
   }
@@ -373,15 +393,17 @@ export async function signInWithGoogle() {
 
   try {
     emitStatus({ state: 'syncing', error: '' });
-    const token = await requestAccessToken(clientId, 'select_account');
-    const profile = await fetchUserProfile(token);
+    const googleToken = await requestAccessToken(clientId, 'select_account');
+    const authRes = await exchangeGoogleTokenForSession(googleToken);
+    const { user: profile, sessionToken, expiresAt } = authRes;
+    storeSession(sessionToken, expiresAt, profile.sub);
     loginGoogleAccount({
       sub: profile.sub,
       name: profile.name || profile.email?.split('@')[0] || 'Học viên',
       email: profile.email || '',
       picture: profile.picture || '',
     }, mergeProgress);
-    const syncRes = await syncWithNeon(token);
+    const syncRes = await syncWithNeon(sessionToken);
     return { ok: true, user: getCurrentUser(), sync: syncRes };
   } catch (err) {
     emitStatus({ state: 'error', error: err.message || 'Đăng nhập Google thất bại.' });
@@ -394,14 +416,20 @@ export async function reconnectGoogleSync() {
   if (!clientId) return { ok: false, error: 'Chưa cấu hình Google Client ID.' };
   try {
     emitStatus({ state: 'syncing', error: '' });
-    const token = await requestAccessToken(clientId, '');
+    const googleToken = await requestAccessToken(clientId, '');
+    const authRes = await exchangeGoogleTokenForSession(googleToken);
+    const { user: profile, sessionToken, expiresAt } = authRes;
     const user = getCurrentUser();
-    const profile = await fetchUserProfile(token);
     if (user?.sub && profile.sub !== user.sub) {
-      dropToken();
+      fetch(`${getApiBaseUrl()}/api/auth`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${sessionToken}` },
+        keepalive: true,
+      }).catch(() => {});
       throw new Error(`Bạn vừa chọn tài khoản khác. Hãy chọn ${user.email || user.name}, hoặc đăng xuất rồi đăng nhập tài khoản kia.`);
     }
-    return await syncWithNeon(token);
+    storeSession(sessionToken, expiresAt, profile.sub);
+    return await syncWithNeon(sessionToken);
   } catch (err) {
     emitStatus({ state: 'error', error: err.message });
     return { ok: false, error: err.message };

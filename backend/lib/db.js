@@ -75,6 +75,23 @@ export async function ensureSchema() {
         CREATE INDEX IF NOT EXISTS idx_user_stats_lessons
         ON user_stats (lessons_done DESC, total_score DESC)
       `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS sessions (
+          token_hash TEXT PRIMARY KEY,
+          user_sub TEXT NOT NULL REFERENCES users(sub) ON DELETE CASCADE,
+          expires_at TIMESTAMPTZ NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_sessions_user
+        ON sessions (user_sub)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_sessions_exp
+        ON sessions (expires_at)
+      `;
     })().catch((err) => {
       schemaPromise = null;
       throw err;
