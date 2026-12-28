@@ -957,16 +957,16 @@ export function renderPrivacyView() {
           <span class="nhan ${getAiGraderMode().ready ? 'dung' : 'vang'}">${escapeHtml(getAiGraderMode().label)}</span>
         </div>
         <div class="luu-y" style="font-size:.9rem;padding:12px 14px">
-          <b>Lưu ý bảo mật:</b> Không bao giờ đưa API key thật lên GitHub / JS công khai (sẽ bị lộ &amp; thu hồi ngay). Hãy dùng <b>Cloudflare Worker Proxy</b> (mã nguồn sẵn trong <code>worker/</code>, giữ key dạng secret mã hoá) hoặc tự dán <b>API key cá nhân (BYOK)</b> bên dưới — key chỉ nằm trong trình duyệt của bạn.
-          <br><i>Về Kiro:</i> Kiro là AI IDE, không cung cấp REST API key công khai để nhúng vào web chấm bài; cặp <b>Gemini + Groq</b> miễn phí và nhanh nhất cho việc chấm rubric JSON.
+          <b>Kiến trúc an toàn:</b> Frontend chạy trên GitHub Pages, backend chấm AI chạy riêng trên <b>Vercel Functions</b> (<code>it-cam-gpu-api</code>). API key <code>GEMINI_API_KEY</code> / <code>GROQ_API_KEY</code> chỉ đặt trong <b>Vercel Environment Variables</b> (không bao giờ đưa lên GitHub).
+          <br><i>Hoặc:</i> học viên tự dán API key cá nhân (BYOK) bên dưới để chấm thẳng từ trình duyệt. <i>(Kiro là AI IDE, không cung cấp REST API key công khai để nhúng web.)</i>
         </div>
 
         <div class="hop-google-cfg">
           <label for="ai-endpoint-input" style="font-weight:700;font-size:.93rem">
-            Cloudflare Worker URL ${hasBuiltInAiEndpoint() ? '<span class="nhan dung">Đã gắn trong js/config.js</span>' : '<span class="mo" style="font-weight:500">(tuỳ chọn — dùng chung cho mọi học viên)</span>'}
+            Vercel Backend API ${hasBuiltInAiEndpoint() ? '<span class="nhan dung">Đã gắn trong js/config.js</span>' : '<span class="mo" style="font-weight:500">(dùng chung cho mọi học viên)</span>'}
           </label>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <input id="ai-endpoint-input" type="url" placeholder="https://it-cam-gpu-grader.<subdomain>.workers.dev" value="${escapeHtml(getAiGraderEndpoint())}" ${hasBuiltInAiEndpoint() ? 'disabled' : ''}>
+            <input id="ai-endpoint-input" type="url" placeholder="https://it-cam-gpu-api.vercel.app/api/grade" value="${escapeHtml(getAiGraderEndpoint())}" ${hasBuiltInAiEndpoint() ? 'disabled' : ''}>
             ${hasBuiltInAiEndpoint() ? '' : `
               <button type="button" class="nut nho" id="btn-save-ai-endpoint">Lưu URL</button>
               ${getAiGraderEndpoint() ? `<button type="button" class="nut phu nho" id="btn-clear-ai-endpoint">Xoá</button>` : ''}

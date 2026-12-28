@@ -1,0 +1,10 @@
+{
+  "name": "it-cam-gpu-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend API tren Vercel cho nen tang hoc IT cam GPU (frontend tren GitHub Pages).",
+  "engines": {
+    "node": ">=22"
+  }
+}

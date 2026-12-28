@@ -10,11 +10,11 @@ const GROQ_DEFAULT_MODEL = 'llama-3.3-70b-versatile';
 export function getAiGraderMode() {
   const endpoint = getAiGraderEndpoint();
   const byok = getAiByokSettings();
-  if (endpoint) return { ready: true, mode: 'proxy', label: 'Proxy AI (Cloudflare Worker)' };
   if (byok.provider === 'gemini' && byok.geminiKey) return { ready: true, mode: 'byok-gemini', label: 'Gemini API (Key cá nhân)' };
   if (byok.provider === 'groq' && byok.groqKey) return { ready: true, mode: 'byok-groq', label: 'Groq API (Key cá nhân)' };
   if (byok.geminiKey) return { ready: true, mode: 'byok-gemini', label: 'Gemini API (Key cá nhân)' };
   if (byok.groqKey) return { ready: true, mode: 'byok-groq', label: 'Groq API (Key cá nhân)' };
+  if (endpoint) return { ready: true, mode: 'proxy', label: 'Vercel Backend API' };
   return { ready: false, mode: 'none', label: 'Chưa cấu hình AI chấm bài' };
 }
 
@@ -124,8 +124,10 @@ export async function gradeWithAi(question, userAnswer) {
     answer: answer.slice(0, 5000),
   };
 
+  const byok = getAiByokSettings();
+  const hasByok = Boolean(byok.geminiKey || byok.groqKey);
   const endpoint = getAiGraderEndpoint();
-  if (endpoint) {
+  if (endpoint && !hasByok) {
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -134,15 +136,14 @@ export async function gradeWithAi(question, userAnswer) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        return { ok: false, error: data?.error || `Worker AI lỗi (${res.status}).` };
+        return { ok: false, error: data?.error || `Backend Vercel lỗi (${res.status}).` };
       }
-      return { ok: true, result: normalizeResult(data, payload, { provider: data.provider || 'proxy', model: data.model || 'ai-proxy' }) };
+      return { ok: true, result: normalizeResult(data, payload, { provider: data.provider || 'vercel', model: data.model || 'ai-api' }) };
     } catch (err) {
-      return { ok: false, error: err.message || 'Không kết nối được Worker chấm bài AI.' };
+      return { ok: false, error: err.message || 'Không kết nối được backend chấm bài AI.' };
     }
   }
 
-  const byok = getAiByokSettings();
   const promptText = buildGradingPrompt(payload);
   const attempts = [];
   if (byok.provider === 'groq') {
