@@ -841,6 +841,7 @@ export function renderQuizRunnerShell({ mode, modId, id, seed }) {
   let count;
   let minutes = 0;
   let passScore = 80;
+  let scope = '';
 
   if (isExam) {
     const r = mod.rounds.find((x) => x.round === Number(id)) || mod.rounds[0];
@@ -849,6 +850,7 @@ export function renderQuizRunnerShell({ mode, modId, id, seed }) {
     count = r.questions;
     minutes = r.minutes;
     passScore = r.pass;
+    scope = r.scope;
   } else {
     const l = mod.lessons.find((x) => x.n === Number(id)) || mod.lessons[0];
     title = `Luyện tập · Bài ${l.n}`;
@@ -857,7 +859,7 @@ export function renderQuizRunnerShell({ mode, modId, id, seed }) {
     passScore = 80;
   }
 
-  const questions = generateQuiz(mod.id, Number(id), count, seed);
+  const questions = generateQuiz(mod.id, Number(id), count, seed, scope);
   return {
     questions,
     passScore,

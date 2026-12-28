@@ -1,5 +1,6 @@
 // Ngân hàng câu hỏi đổi số (parameterized) + trắc nghiệm bản chất AI nâng cao
 import { getModule } from './curriculum.js';
+import { LESSON_QUIZ, LESSON_NUMERIC } from './lessonQuiz/index.js';
 
 function randInt(rng, min, max) {
   return Math.floor(rng() * (max - min + 1)) + min;
@@ -1132,9 +1133,41 @@ function moduleNumericKeys(modId) {
   return map[modId] || ['vram_train', 'attn_scale'];
 }
 
-export function generateQuiz(modId, lessonNum, count = 5, seed = Date.now()) {
+function shuffle(rng, list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// Đề lấy từ ngân hàng theo bài: luyện tập = đúng bài đó, vòng thi = các bài trong phạm vi
+function quizFromLessons(rng, modId, lessonNum, count, numKeys, scope) {
+  const bank = LESSON_QUIZ[modId];
+  if (!bank) return null;
+  let lessons = [lessonNum];
+  if (scope) {
+    const [from, to] = (scope.match(/\d+/g) || []).map(Number);
+    lessons = Object.keys(bank).map(Number).filter((n) => n >= from && n <= to);
+  }
+  const own = lessons.flatMap((n) => bank[n] || []);
+  if (own.length < count) return null;
+  const nums = scope ? numKeys.slice(0, 2) : (LESSON_NUMERIC[modId]?.[lessonNum] || []);
+  const questions = nums.map((k) => NUMERIC_GENERATORS[k](rng));
+  for (const [prompt, right, a, b, c, explain] of shuffle(rng, own).slice(0, count - questions.length)) {
+    const options = shuffle(rng, [right, a, b, c]);
+    questions.push({ type: 'mcq', tag: 'Bản chất kỹ thuật', prompt, options, answer: options.indexOf(right), explain });
+  }
+  return shuffle(rng, questions);
+}
+
+// scope chỉ truyền cho vòng thi (ví dụ 'bài 1–4'); khi đó lessonNum là số vòng
+export function generateQuiz(modId, lessonNum, count = 5, seed = Date.now(), scope = '') {
   const mod = getModule(modId);
   const rng = makeRng(seed + lessonNum * 97);
+  const fromLessons = quizFromLessons(rng, mod.id, lessonNum, count, moduleNumericKeys(mod.id), scope);
+  if (fromLessons) return fromLessons;
   const numKeys = moduleNumericKeys(mod.id);
   const modMcqs = MCQ_BANK[mod.id] || [];
   // Giữ câu hỏi đúng phạm vi học phần; chỉ fallback nếu học phần có ít hơn số câu cần
