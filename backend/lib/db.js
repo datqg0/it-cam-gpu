@@ -92,6 +92,27 @@ export async function ensureSchema() {
         CREATE INDEX IF NOT EXISTS idx_sessions_exp
         ON sessions (expires_at)
       `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS auth_tokens (
+          id TEXT PRIMARY KEY,
+          user_sub TEXT NOT NULL REFERENCES users(sub) ON DELETE CASCADE,
+          access_hash TEXT UNIQUE NOT NULL,
+          access_expires_at TIMESTAMPTZ NOT NULL,
+          refresh_hash TEXT UNIQUE NOT NULL,
+          refresh_expires_at TIMESTAMPTZ NOT NULL,
+          revoked_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_auth_tokens_user
+        ON auth_tokens (user_sub)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_auth_tokens_refresh_exp
+        ON auth_tokens (refresh_expires_at)
+      `;
     })().catch((err) => {
       schemaPromise = null;
       throw err;

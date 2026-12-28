@@ -13,6 +13,7 @@ export async function GET(request) {
     endpoints: {
       health: 'GET /api/health',
       auth: 'POST | DELETE /api/auth',
+      refresh: 'POST /api/refresh',
       grade: 'POST /api/grade',
       progress: 'GET | POST | DELETE /api/progress',
       leaderboard: 'GET /api/leaderboard',

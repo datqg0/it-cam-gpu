@@ -1,10 +1,12 @@
-// Xác thực Google OAuth (1 lần lúc đăng nhập) & quản lý session dài hạn 90 ngày (sliding) trong Neon Postgres
+// Xác thực Google OAuth (1 lần khi login) + Access Token (15 phút) & Rotating Refresh Token (180 ngày) trong Neon Postgres
 import { createHash, randomBytes } from 'node:crypto';
 
 const DEFAULT_GOOGLE_CLIENT_ID = '637857727906-5g6c53q3h0fbcs1u38hqp92c2tb5rm2l.apps.googleusercontent.com';
-const SESSION_DAYS = 90;
-const SLIDE_AFTER_MS = 24 * 60 * 60 * 1000; // gia hạn khi dùng lại sau >24 giờ
-const SESSION_PREFIX = 'itg_';
+const ACCESS_TTL_MS = 15 * 60 * 1000; // 15 phút
+const REFRESH_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180 ngày (xoay vòng tự gia hạn)
+const ACCESS_PREFIX = 'ita_';
+const REFRESH_PREFIX = 'itr_';
+const LEGACY_SESSION_PREFIX = 'itg_';
 
 function getExpectedClientId() {
   return String(process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID).trim();
@@ -72,30 +74,133 @@ export async function verifyGoogleAccessToken(token) {
   };
 }
 
-export async function createSession(sql, userSub) {
-  const sessionToken = `${SESSION_PREFIX}${randomBytes(32).toString('base64url')}`;
-  const tokenHash = hashToken(sessionToken);
-  const expiresAtIso = new Date(Date.now() + SESSION_DAYS * 86400 * 1000).toISOString();
+export async function createTokenPair(sql, userSub) {
+  const id = randomBytes(16).toString('base64url');
+  const accessToken = `${ACCESS_PREFIX}${randomBytes(32).toString('base64url')}`;
+  const refreshToken = `${REFRESH_PREFIX}${randomBytes(32).toString('base64url')}`;
+  const now = Date.now();
+  const accessExpiresAt = new Date(now + ACCESS_TTL_MS).toISOString();
+  const refreshExpiresAt = new Date(now + REFRESH_TTL_MS).toISOString();
 
-  // Dọn các phiên đã hết hạn của chính tài khoản này
-  await sql`DELETE FROM sessions WHERE user_sub = ${userSub} AND expires_at <= NOW()`;
-
-  const rows = await sql`
-    INSERT INTO sessions (token_hash, user_sub, expires_at, created_at, last_used_at)
-    VALUES (${tokenHash}, ${userSub}, ${expiresAtIso}::timestamptz, NOW(), NOW())
-    RETURNING expires_at
+  // Dọn các token hết hạn hoặc đã thu hồi quá 1 ngày của chính user này
+  await sql`
+    DELETE FROM auth_tokens
+    WHERE user_sub = ${userSub}
+      AND (refresh_expires_at <= NOW() OR (revoked_at IS NOT NULL AND revoked_at < NOW() - INTERVAL '1 day'))
   `;
+
+  await sql`
+    INSERT INTO auth_tokens (
+      id, user_sub, access_hash, access_expires_at, refresh_hash, refresh_expires_at, created_at, last_used_at
+    )
+    VALUES (
+      ${id}, ${userSub}, ${hashToken(accessToken)}, ${accessExpiresAt}::timestamptz,
+      ${hashToken(refreshToken)}, ${refreshExpiresAt}::timestamptz, NOW(), NOW()
+    )
+  `;
+
   return {
-    sessionToken,
-    expiresAt: rows[0]?.expires_at || expiresAtIso,
+    accessToken,
+    accessExpiresAt,
+    refreshToken,
+    refreshExpiresAt,
   };
 }
 
-export async function revokeSession(sql, token) {
-  if (!token || !token.startsWith(SESSION_PREFIX)) return false;
+export async function rotateRefreshToken(sql, rawRefreshToken) {
+  if (!rawRefreshToken || !rawRefreshToken.startsWith(REFRESH_PREFIX)) {
+    const err = new Error('Refresh token không hợp lệ.');
+    err.status = 401;
+    err.code = 'REFRESH_INVALID';
+    throw err;
+  }
+
+  const refreshHash = hashToken(rawRefreshToken);
+  const rows = await sql`
+    SELECT t.id, t.user_sub, t.refresh_expires_at, t.revoked_at,
+           u.email, u.name, u.picture, u.avatar_color
+    FROM auth_tokens t
+    JOIN users u ON u.sub = t.user_sub
+    WHERE t.refresh_hash = ${refreshHash}
+    LIMIT 1
+  `;
+  const row = rows[0];
+  if (!row) {
+    const err = new Error('Refresh token không tồn tại hoặc đã bị xoá.');
+    err.status = 401;
+    err.code = 'REFRESH_INVALID';
+    throw err;
+  }
+
+  // Phát hiện dùng lại refresh token đã xoay vòng/thu hồi -> thu hồi toàn bộ token của user để an toàn
+  if (row.revoked_at) {
+    await sql`UPDATE auth_tokens SET revoked_at = NOW() WHERE user_sub = ${row.user_sub} AND revoked_at IS NULL`;
+    console.warn(JSON.stringify({ event: 'refresh_reuse_detected' }));
+    const err = new Error('Phiên đăng nhập đã được làm mới hoặc thu hồi ở nơi khác. Hãy đăng nhập lại.');
+    err.status = 401;
+    err.code = 'REFRESH_REUSED';
+    throw err;
+  }
+
+  if (new Date(row.refresh_expires_at).getTime() <= Date.now()) {
+    await sql`UPDATE auth_tokens SET revoked_at = NOW() WHERE id = ${row.id}`;
+    const err = new Error('Refresh token đã hết hạn. Hãy đăng nhập Google lại.');
+    err.status = 401;
+    err.code = 'REFRESH_EXPIRED';
+    throw err;
+  }
+
+  // Thu hồi nguyên tử token cũ trước khi phát cặp token mới (chống race condition)
+  const revokedRows = await sql`
+    UPDATE auth_tokens
+    SET revoked_at = NOW(), last_used_at = NOW()
+    WHERE id = ${row.id} AND revoked_at IS NULL
+    RETURNING id
+  `;
+  if (!revokedRows[0]) {
+    const err = new Error('Refresh token đang được xoay vòng ở tab khác.');
+    err.status = 409;
+    err.code = 'REFRESH_CONFLICT';
+    throw err;
+  }
+
+  const pair = await createTokenPair(sql, row.user_sub);
+  return {
+    ...pair,
+    user: {
+      sub: row.user_sub,
+      email: row.email || '',
+      name: row.name,
+      picture: row.picture || '',
+      avatarColor: Number(row.avatar_color) || 0,
+    },
+  };
+}
+
+export async function revokeAnyToken(sql, token) {
+  if (!token) return false;
   const tokenHash = hashToken(token);
-  await sql`DELETE FROM sessions WHERE token_hash = ${tokenHash}`;
-  return true;
+  if (token.startsWith(REFRESH_PREFIX)) {
+    const res = await sql`
+      UPDATE auth_tokens SET revoked_at = NOW()
+      WHERE refresh_hash = ${tokenHash} AND revoked_at IS NULL
+      RETURNING id
+    `;
+    return Boolean(res[0]);
+  }
+  if (token.startsWith(ACCESS_PREFIX)) {
+    const res = await sql`
+      UPDATE auth_tokens SET revoked_at = NOW()
+      WHERE access_hash = ${tokenHash} AND revoked_at IS NULL
+      RETURNING id
+    `;
+    return Boolean(res[0]);
+  }
+  if (token.startsWith(LEGACY_SESSION_PREFIX)) {
+    await sql`DELETE FROM sessions WHERE token_hash = ${tokenHash}`;
+    return true;
+  }
+  return false;
 }
 
 export async function verifyRequestUser(request, sql) {
@@ -103,13 +208,48 @@ export async function verifyRequestUser(request, sql) {
   if (!token) {
     const err = new Error('Chưa đăng nhập. Hãy bấm Đăng nhập bằng Google.');
     err.status = 401;
+    err.code = 'NO_TOKEN';
     throw err;
   }
 
-  if (token.startsWith(SESSION_PREFIX)) {
+  // 1) Access token ngắn hạn (ita_...)
+  if (token.startsWith(ACCESS_PREFIX)) {
     const tokenHash = hashToken(token);
     const rows = await sql`
-      SELECT u.sub, u.email, u.name, u.picture, u.avatar_color, s.last_used_at, s.expires_at
+      SELECT u.sub, u.email, u.name, u.picture, u.avatar_color, t.access_expires_at, t.revoked_at
+      FROM auth_tokens t
+      JOIN users u ON u.sub = t.user_sub
+      WHERE t.access_hash = ${tokenHash}
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (!row || row.revoked_at) {
+      const err = new Error('Access token không hợp lệ hoặc đã đăng xuất.');
+      err.status = 401;
+      err.code = 'ACCESS_INVALID';
+      throw err;
+    }
+    if (new Date(row.access_expires_at).getTime() <= Date.now()) {
+      const err = new Error('Access token đã hết hạn.');
+      err.status = 401;
+      err.code = 'ACCESS_EXPIRED';
+      throw err;
+    }
+    return {
+      sub: row.sub,
+      email: row.email || '',
+      name: row.name,
+      picture: row.picture || '',
+      avatarColor: Number(row.avatar_color) || 0,
+      authKind: 'access',
+    };
+  }
+
+  // 2) Tương thích ngược với session itg_... cũ (90 ngày)
+  if (token.startsWith(LEGACY_SESSION_PREFIX)) {
+    const tokenHash = hashToken(token);
+    const rows = await sql`
+      SELECT u.sub, u.email, u.name, u.picture, u.avatar_color
       FROM sessions s
       JOIN users u ON u.sub = s.user_sub
       WHERE s.token_hash = ${tokenHash} AND s.expires_at > NOW()
@@ -119,21 +259,9 @@ export async function verifyRequestUser(request, sql) {
     if (!row) {
       const err = new Error('Phiên đăng nhập đã hết hạn hoặc đã đăng xuất.');
       err.status = 401;
+      err.code = 'SESSION_EXPIRED';
       throw err;
     }
-
-    // Sliding expiration: dùng lại sau >24h sẽ tự gia hạn thêm 90 ngày
-    const lastUsed = new Date(row.last_used_at).getTime();
-    if (!Number.isFinite(lastUsed) || Date.now() - lastUsed > SLIDE_AFTER_MS) {
-      const nextExpIso = new Date(Date.now() + SESSION_DAYS * 86400 * 1000).toISOString();
-      await sql`
-        UPDATE sessions
-        SET last_used_at = NOW(),
-            expires_at = ${nextExpIso}::timestamptz
-        WHERE token_hash = ${tokenHash}
-      `.catch(() => {});
-    }
-
     return {
       sub: row.sub,
       email: row.email || '',
@@ -144,7 +272,7 @@ export async function verifyRequestUser(request, sql) {
     };
   }
 
-  // Tương thích ngược nếu client gửi trực tiếp Google access token
+  // 3) Tương thích ngược với Google access token trực tiếp
   const user = await verifyGoogleAccessToken(token);
   return { ...user, authKind: 'google' };
 }

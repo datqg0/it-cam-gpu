@@ -28,7 +28,7 @@ export async function GET(request) {
     try {
       user = await verifyRequestUser(request, sql);
     } catch (err) {
-      return jsonResponse({ error: err.message }, err.status || 401, request);
+      return jsonResponse({ error: err.message, code: err.code || '' }, err.status || 401, request);
     }
     const rows = await sql`
       SELECT data, version, updated_at
@@ -79,7 +79,7 @@ export async function POST(request) {
   try {
     user = await verifyRequestUser(request, sql);
   } catch (err) {
-    return jsonResponse({ error: err.message }, err.status || 401, request);
+    return jsonResponse({ error: err.message, code: err.code || '' }, err.status || 401, request);
   }
 
   let bodyText;
@@ -230,7 +230,7 @@ export async function DELETE(request) {
     try {
       user = await verifyRequestUser(request, sql);
     } catch (err) {
-      return jsonResponse({ error: err.message }, err.status || 401, request);
+      return jsonResponse({ error: err.message, code: err.code || '' }, err.status || 401, request);
     }
     await sql`DELETE FROM users WHERE sub = ${user.sub}`;
     console.log(JSON.stringify({ event: 'progress_deleted' }));

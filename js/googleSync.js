@@ -1,5 +1,5 @@
-// Đăng nhập Google (Google Identity Services) & lưu tiến trình trên Neon Postgres (qua Vercel Backend)
-// Chỉ xin quyền cơ bản: openid email profile (không dùng Google Drive nữa).
+// Đăng nhập Google OAuth (1 lần khi login) + Access Token (15 phút) & Rotating Refresh Token (180 ngày) trên Neon Postgres
+// Chỉ xin quyền cơ bản: openid email profile (không dùng Google Drive).
 import { getGoogleClientId, isValidClientId, getApiBaseUrl } from './config.js';
 import {
   PROGRESS_KEYS,
@@ -12,13 +12,16 @@ import {
 
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const LOGIN_SCOPES = 'openid email profile';
-const SESSION_STORAGE_KEY = 'it_cam_gpu_session_v1';
+const ACCESS_STORAGE_KEY = 'it_cam_gpu_access_v1';
+const REFRESH_STORAGE_KEY = 'it_cam_gpu_refresh_v1';
+const LEGACY_SESSION_KEY = 'it_cam_gpu_session_v1';
 const LEGACY_TOKEN_SESSION_KEY = 'it_cam_gpu_g_token';
 
 let gisPromise = null;
 let syncTimer = null;
 let inFlight = false;
 let pendingAgain = false;
+let refreshPromise = null;
 
 const listeners = new Set();
 let statusState = {
@@ -39,56 +42,75 @@ export function onSyncStatusChange(fn) {
   return () => listeners.delete(fn);
 }
 
-export function getSyncStatus() {
-  if (!getGoogleClientId()) {
-    return { ...statusState, state: 'unconfigured' };
-  }
-  const user = getCurrentUser();
-  if (user?.authType === 'google' && !getStoredToken() && statusState.state === 'idle') {
-    return { ...statusState, state: 'expired' };
-  }
-  return { ...statusState };
-}
-
-function getStoredToken() {
+function readTokenObj(key) {
   try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const obj = JSON.parse(raw);
     const expMs = typeof obj.expiresAt === 'number' ? obj.expiresAt : Date.parse(obj.expiresAt || '');
-    if (!obj.token || !Number.isFinite(expMs) || Date.now() >= expMs - 60_000) {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
+    if (!obj.token || !Number.isFinite(expMs) || Date.now() >= expMs - 30_000) {
+      localStorage.removeItem(key);
       return null;
     }
     const curSub = getCurrentUser()?.sub;
-    if (obj.sub && curSub && obj.sub !== curSub) {
-      return null;
-    }
-    return obj.token;
+    if (obj.sub && curSub && obj.sub !== curSub) return null;
+    return { token: obj.token, expiresAt: expMs, sub: obj.sub || '' };
   } catch {
     return null;
   }
 }
 
-function storeSession(token, expiresAt, sub) {
+function getStoredAccessToken() {
+  return readTokenObj(ACCESS_STORAGE_KEY)?.token || readTokenObj(LEGACY_SESSION_KEY)?.token || null;
+}
+
+function getStoredRefreshToken() {
+  return readTokenObj(REFRESH_STORAGE_KEY)?.token || null;
+}
+
+function storeTokenPair({ accessToken, accessExpiresAt, refreshToken, refreshExpiresAt }, sub) {
   try {
-    const expMs = typeof expiresAt === 'number' ? expiresAt : Date.parse(expiresAt || '');
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
-      token,
-      expiresAt: Number.isFinite(expMs) ? expMs : Date.now() + 90 * 86400 * 1000,
+    const accExp = typeof accessExpiresAt === 'number' ? accessExpiresAt : Date.parse(accessExpiresAt || '');
+    const refExp = typeof refreshExpiresAt === 'number' ? refreshExpiresAt : Date.parse(refreshExpiresAt || '');
+    localStorage.setItem(ACCESS_STORAGE_KEY, JSON.stringify({
+      token: accessToken,
+      expiresAt: Number.isFinite(accExp) ? accExp : Date.now() + 15 * 60 * 1000,
       sub: sub || '',
     }));
+    localStorage.setItem(REFRESH_STORAGE_KEY, JSON.stringify({
+      token: refreshToken,
+      expiresAt: Number.isFinite(refExp) ? refExp : Date.now() + 180 * 86400 * 1000,
+      sub: sub || '',
+    }));
+    localStorage.removeItem(LEGACY_SESSION_KEY);
     sessionStorage.removeItem(LEGACY_TOKEN_SESSION_KEY);
   } catch {
     // noop
   }
 }
 
-function dropToken() {
+function dropTokens() {
   try {
-    localStorage.removeItem(SESSION_STORAGE_KEY);
+    localStorage.removeItem(ACCESS_STORAGE_KEY);
+    localStorage.removeItem(REFRESH_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_SESSION_KEY);
     sessionStorage.removeItem(LEGACY_TOKEN_SESSION_KEY);
   } catch { /* noop */ }
+}
+
+export function getSyncStatus() {
+  if (!getGoogleClientId()) {
+    return { ...statusState, state: 'unconfigured' };
+  }
+  const user = getCurrentUser();
+  if (user?.authType === 'google' && !hasGoogleToken() && statusState.state === 'idle') {
+    return { ...statusState, state: 'expired' };
+  }
+  return { ...statusState };
+}
+
+export function hasGoogleToken() {
+  return Boolean(getStoredRefreshToken() || getStoredAccessToken());
 }
 
 export function clearGoogleToken() {
@@ -96,20 +118,21 @@ export function clearGoogleToken() {
     clearTimeout(syncTimer);
     syncTimer = null;
   }
-  const tok = getStoredToken();
-  if (tok && tok.startsWith('itg_')) {
+  const accessToken = getStoredAccessToken();
+  const refreshToken = getStoredRefreshToken();
+  if (accessToken || refreshToken) {
     fetch(`${getApiBaseUrl()}/api/auth`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${tok}` },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: JSON.stringify({ refreshToken: refreshToken || '' }),
       keepalive: true,
     }).catch(() => {});
   }
-  dropToken();
+  dropTokens();
   emitStatus({ state: 'idle', error: '', lastSyncAt: null });
-}
-
-export function hasGoogleToken() {
-  return Boolean(getStoredToken());
 }
 
 function loadGisScript() {
@@ -134,7 +157,7 @@ export function preloadGoogle() {
   loadGisScript().catch(() => {});
 }
 
-function requestAccessToken(clientId, prompt = '') {
+function requestGooglePopupToken(clientId, prompt = '') {
   return loadGisScript().then(() => new Promise((resolve, reject) => {
     const tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
@@ -157,7 +180,7 @@ function requestAccessToken(clientId, prompt = '') {
   }));
 }
 
-async function exchangeGoogleTokenForSession(googleAccessToken) {
+async function exchangeGoogleToken(googleAccessToken) {
   const res = await fetch(`${getApiBaseUrl()}/api/auth`, {
     method: 'POST',
     headers: {
@@ -166,10 +189,51 @@ async function exchangeGoogleTokenForSession(googleAccessToken) {
     },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data?.sessionToken || !data?.user?.sub) {
+  if (!res.ok || !data?.accessToken || !data?.refreshToken || !data?.user?.sub) {
     throw new Error(data?.error || `Không tạo được phiên đăng nhập (${res.status}).`);
   }
   return data;
+}
+
+async function refreshAccessToken() {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    const refreshToken = getStoredRefreshToken();
+    if (!refreshToken) return null;
+
+    const res = await fetch(`${getApiBaseUrl()}/api/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+    if (res.status === 409) {
+      // Tab khác vừa xoay vòng token ngay trước đó -> đợi ngắn rồi đọc lại từ localStorage
+      await new Promise((r) => setTimeout(r, 300));
+      return getStoredAccessToken();
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.accessToken || !data?.refreshToken) {
+      if (res.status === 401) {
+        dropTokens();
+        emitStatus({ state: 'expired', error: data?.error || 'Refresh token hết hạn, đăng nhập lại Google 1 lần.' });
+      }
+      return null;
+    }
+    storeTokenPair(data, data.user?.sub || getCurrentUser()?.sub || '');
+    return data.accessToken;
+  })().finally(() => {
+    refreshPromise = null;
+  });
+  return refreshPromise;
+}
+
+async function ensureFreshAccessToken(forceRefresh = false) {
+  if (!forceRefresh) {
+    const existing = getStoredAccessToken();
+    if (existing) return existing;
+  }
+  if (!getStoredRefreshToken()) return null;
+  return refreshAccessToken();
 }
 
 function stableJson(v) {
@@ -177,7 +241,6 @@ function stableJson(v) {
   return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
 }
 
-// Gộp tiến trình 2 thiết bị không làm mất bài nào (dùng khi đăng nhập vào tài khoản Google từ khách/local)
 export function mergeProgress(localProg, cloudProg) {
   const loc = { ...emptyProgress(), ...(localProg || {}) };
   const cld = { ...emptyProgress(), ...(cloudProg || {}) };
@@ -263,20 +326,44 @@ function extractCurrentProgress(state) {
   return out;
 }
 
-async function postNeonProgress(token, progressObj) {
-  const res = await fetch(`${getApiBaseUrl()}/api/progress`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ progress: progressObj }),
+async function fetchWithAutoRefresh(url, init, explicitToken = null) {
+  let token = explicitToken || await ensureFreshAccessToken(false);
+  if (!token) {
+    const err = new Error('Cần đăng nhập Google 1 lần để cấp refresh token.');
+    err.status = 401;
+    err.expired = true;
+    throw err;
+  }
+  const doCall = (tok) => fetch(url, {
+    ...init,
+    headers: { ...(init.headers || {}), Authorization: `Bearer ${tok}` },
   });
+  let res = await doCall(token);
+  if (res.status === 401 && !explicitToken && getStoredRefreshToken()) {
+    const renewed = await ensureFreshAccessToken(true);
+    if (renewed) {
+      res = await doCall(renewed);
+    }
+  }
+  return res;
+}
+
+async function postNeonProgress(progressObj, explicitToken = null) {
+  const res = await fetchWithAutoRefresh(
+    `${getApiBaseUrl()}/api/progress`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ progress: progressObj }),
+    },
+    explicitToken
+  );
   if (res.status === 401) {
-    dropToken();
+    dropTokens();
     emitStatus({ state: 'expired', error: 'Phiên đăng nhập đã hết hạn, bấm đăng nhập lại Google 1 lần.' });
     const err = new Error('Phiên đăng nhập đã hết hạn.');
     err.status = 401;
+    err.expired = true;
     throw err;
   }
   const data = await res.json().catch(() => ({}));
@@ -293,22 +380,21 @@ export async function deleteCloudProgress() {
   if (!user || user.authType !== 'google') {
     return { ok: false, error: 'Hãy đăng nhập Google trước khi xoá dữ liệu cloud.' };
   }
-  const token = getStoredToken();
-  if (!token) {
-    emitStatus({ state: 'expired', error: 'Phiên Google đã hết hạn.' });
-    return { ok: false, expired: true, error: 'Phiên Google đã hết hạn, bấm kết nối lại rồi thử lại.' };
+  let res;
+  try {
+    res = await fetchWithAutoRefresh(`${getApiBaseUrl()}/api/progress`, { method: 'DELETE' });
+  } catch (err) {
+    if (err.expired) return { ok: false, expired: true, error: err.message };
+    return { ok: false, error: err.message || 'Không xoá được dữ liệu Neon DB.' };
   }
-  const res = await fetch(`${getApiBaseUrl()}/api/progress`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
-    dropToken();
+    dropTokens();
     emitStatus({ state: 'expired' });
-    return { ok: false, expired: true, error: 'Phiên Google đã hết hạn.' };
+    return { ok: false, expired: true, error: 'Phiên đăng nhập đã hết hạn.' };
   }
   if (!res.ok) return { ok: false, error: data?.error || `Không xoá được dữ liệu Neon DB (${res.status}).` };
+  dropTokens();
   emitStatus({ state: 'idle', lastSyncAt: null, error: '' });
   return { ok: true };
 }
@@ -329,9 +415,8 @@ export async function syncWithNeon(explicitToken = null) {
   const user = getCurrentUser();
   if (!user || user.authType !== 'google') return { ok: false, skipped: true };
 
-  const token = explicitToken || getStoredToken();
-  if (!token) {
-    emitStatus({ state: 'expired', error: 'Cần đăng nhập lại Google để đồng bộ Neon DB.' });
+  if (!explicitToken && !hasGoogleToken()) {
+    emitStatus({ state: 'expired', error: 'Cần đăng nhập Google 1 lần để cấp refresh token.' });
     return { ok: false, expired: true };
   }
 
@@ -345,7 +430,7 @@ export async function syncWithNeon(explicitToken = null) {
   try {
     const s = loadState();
     const before = extractCurrentProgress(s);
-    const neonRes = await postNeonProgress(token, before);
+    const neonRes = await postNeonProgress(before, explicitToken);
 
     if (getCurrentUser()?.sub !== user.sub) return { ok: false, skipped: true };
 
@@ -356,8 +441,8 @@ export async function syncWithNeon(explicitToken = null) {
     emitStatus({ state: 'synced', lastSyncAt: nowStr, error: '' });
     return { ok: true, syncedAt: nowStr, hadCloud: Boolean(neonRes.hadCloud), changed };
   } catch (err) {
-    emitStatus({ state: getStoredToken() ? 'error' : 'expired', error: err.message || 'Lỗi đồng bộ Neon DB.' });
-    return { ok: false, error: err.message };
+    emitStatus({ state: hasGoogleToken() ? 'error' : 'expired', error: err.message || 'Lỗi đồng bộ Neon DB.' });
+    return { ok: false, expired: Boolean(err.expired), error: err.message };
   } finally {
     inFlight = false;
     if (pendingAgain) {
@@ -370,7 +455,7 @@ export async function syncWithNeon(explicitToken = null) {
 export function scheduleCloudSync(delayMs = 1800) {
   const user = getCurrentUser();
   if (!user || user.authType !== 'google') return;
-  if (!getStoredToken()) {
+  if (!hasGoogleToken()) {
     emitStatus({ state: 'expired' });
     return;
   }
@@ -393,17 +478,17 @@ export async function signInWithGoogle() {
 
   try {
     emitStatus({ state: 'syncing', error: '' });
-    const googleToken = await requestAccessToken(clientId, 'select_account');
-    const authRes = await exchangeGoogleTokenForSession(googleToken);
-    const { user: profile, sessionToken, expiresAt } = authRes;
-    storeSession(sessionToken, expiresAt, profile.sub);
+    const googleToken = await requestGooglePopupToken(clientId, 'select_account');
+    const authRes = await exchangeGoogleToken(googleToken);
+    const { user: profile, accessToken } = authRes;
+    storeTokenPair(authRes, profile.sub);
     loginGoogleAccount({
       sub: profile.sub,
       name: profile.name || profile.email?.split('@')[0] || 'Học viên',
       email: profile.email || '',
       picture: profile.picture || '',
     }, mergeProgress);
-    const syncRes = await syncWithNeon(sessionToken);
+    const syncRes = await syncWithNeon(accessToken);
     return { ok: true, user: getCurrentUser(), sync: syncRes };
   } catch (err) {
     emitStatus({ state: 'error', error: err.message || 'Đăng nhập Google thất bại.' });
@@ -416,20 +501,21 @@ export async function reconnectGoogleSync() {
   if (!clientId) return { ok: false, error: 'Chưa cấu hình Google Client ID.' };
   try {
     emitStatus({ state: 'syncing', error: '' });
-    const googleToken = await requestAccessToken(clientId, '');
-    const authRes = await exchangeGoogleTokenForSession(googleToken);
-    const { user: profile, sessionToken, expiresAt } = authRes;
+    const googleToken = await requestGooglePopupToken(clientId, '');
+    const authRes = await exchangeGoogleToken(googleToken);
+    const { user: profile, accessToken, refreshToken } = authRes;
     const user = getCurrentUser();
     if (user?.sub && profile.sub !== user.sub) {
       fetch(`${getApiBaseUrl()}/api/auth`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${sessionToken}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ refreshToken }),
         keepalive: true,
       }).catch(() => {});
       throw new Error(`Bạn vừa chọn tài khoản khác. Hãy chọn ${user.email || user.name}, hoặc đăng xuất rồi đăng nhập tài khoản kia.`);
     }
-    storeSession(sessionToken, expiresAt, profile.sub);
-    return await syncWithNeon(sessionToken);
+    storeTokenPair(authRes, profile.sub);
+    return await syncWithNeon(accessToken);
   } catch (err) {
     emitStatus({ state: 'error', error: err.message });
     return { ok: false, error: err.message };

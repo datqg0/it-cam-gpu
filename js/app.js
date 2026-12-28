@@ -97,7 +97,7 @@ function updateSyncBanner() {
     bar.setAttribute('role', 'status');
     document.querySelector('header.dau').after(bar);
   }
-  bar.innerHTML = '<span>Cần xác thực Google 1 lần để cấp phiên lưu 90 ngày (tự đồng bộ Neon DB).</span><button type="button" class="nut vang nho">Đăng nhập lại (1 lần)</button>';
+  bar.innerHTML = '<span>Cần xác thực Google 1 lần để cấp refresh token 180 ngày (tự gia hạn &amp; đồng bộ Neon DB).</span><button type="button" class="nut vang nho">Đăng nhập lại (1 lần)</button>';
   bar.querySelector('button').addEventListener('click', async () => {
     const res = await reconnectGoogleSync();
     if (!res.ok) {
@@ -166,7 +166,7 @@ onSyncStatusChange(() => {
       : st.state === 'syncing'
       ? `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ Neon DB…</span>`
       : st.state === 'expired'
-      ? `<span class="nhan vang"><span class="cham-sync cho"></span>Cần đăng nhập Google 1 lần để tạo phiên 90 ngày</span>`
+      ? `<span class="nhan vang"><span class="cham-sync cho"></span>Cần đăng nhập Google 1 lần để cấp refresh token</span>`
       : st.state === 'error'
       ? `<span class="nhan sai"><span class="cham-sync loi"></span>${escapeHtml(st.error || 'Lỗi đồng bộ')}</span>`
       : st.state === 'unconfigured'
