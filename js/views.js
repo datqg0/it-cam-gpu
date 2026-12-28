@@ -775,12 +775,11 @@ export function renderRoadmapView() {
 
 function renderSyncBadgeHtml() {
   const st = getSyncStatus();
-  const targetName = st.target === 'neon' ? 'Neon DB' : st.target === 'drive' ? 'Google Drive' : 'cloud';
   if (st.state === 'synced') {
-    return `<span class="nhan dung"><span class="cham-sync ok"></span>Đã lưu ${targetName}${st.lastSyncAt ? ` · ${escapeHtml(st.lastSyncAt)}` : ''}</span>`;
+    return `<span class="nhan dung"><span class="cham-sync ok"></span>Đã lưu Neon DB${st.lastSyncAt ? ` · ${escapeHtml(st.lastSyncAt)}` : ''}</span>`;
   }
   if (st.state === 'syncing') {
-    return `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ ${targetName}…</span>`;
+    return `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ Neon DB…</span>`;
   }
   if (st.state === 'expired') {
     return `<span class="nhan vang"><span class="cham-sync cho"></span>Phiên Google hết hạn — bấm kết nối lại</span>`;
@@ -809,11 +808,11 @@ export function renderAuthView(tab = 'dang-nhap', nextRoute = '#/') {
         ${isGoogle ? `
           <p class="mo" style="font-size:.92rem;margin:4px 0 12px">${escapeHtml(user.email || '')}</p>
           <div style="margin-bottom:18px" id="auth-sync-badge">${renderSyncBadgeHtml()}</div>
-          <p class="mo-ta">Tiến trình học được lưu cục bộ (offline cache) và tự động đồng bộ lên <b>Neon Postgres</b> qua backend Vercel (dự phòng Google Drive <code>appDataFolder</code> nếu DB chưa sẵn sàng).</p>
+          <p class="mo-ta">Tiến trình học được cache cục bộ (offline) và tự động đồng bộ trực tiếp lên <b>Neon Postgres</b> qua backend Vercel.</p>
           <div class="hang-nut" style="justify-content:center;margin-bottom:12px">
             ${st.state === 'expired'
               ? `<button type="button" class="nut vang nho" id="btn-google-reconnect">${renderGoogleIcon()} Kết nối lại Google</button>`
-              : `<button type="button" class="nut phu nho" id="btn-google-sync">Đồng bộ Cloud ngay</button>`
+              : `<button type="button" class="nut phu nho" id="btn-google-sync">Đồng bộ Neon DB ngay</button>`
             }
           </div>
         ` : `
@@ -944,14 +943,14 @@ export function renderPrivacyView() {
 
   return `
     <div class="dau-trang-hp" style="margin-bottom:24px">
-      <h1>Dữ liệu cá nhân &amp; Đồng bộ Cloud</h1>
-      <p>Tiến trình được cache cục bộ trong <code>localStorage</code> để mở nhanh/offline. Khi đăng nhập Google, dữ liệu tự đồng bộ lên <b>Neon Postgres</b> qua backend Vercel (và tự di chuyển/dự phòng từ Google Drive <code>appDataFolder</code> nếu cần).</p>
+      <h1>Dữ liệu cá nhân &amp; Đồng bộ Neon DB</h1>
+      <p>Tiến trình được cache cục bộ trong <code>localStorage</code> để mở nhanh/offline. Khi đăng nhập Google, dữ liệu tự đồng bộ trực tiếp lên <b>Neon Postgres</b> qua backend Vercel.</p>
     </div>
 
     <div style="display:grid;gap:22px;max-width:760px">
       <div class="the" style="display:grid;gap:16px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-          <h2 style="font-size:1.3rem">Đồng bộ Cloud (Neon Postgres + Drive dự phòng)</h2>
+          <h2 style="font-size:1.3rem">Đồng bộ Neon Postgres</h2>
           <div id="privacy-sync-badge">${renderSyncBadgeHtml()}</div>
         </div>
         <div class="hang-nut">
@@ -986,8 +985,7 @@ export function renderPrivacyView() {
           <div class="noi-goi-y" style="font-size:.93rem">
             <ol style="margin-left:20px;display:grid;gap:8px;list-style:decimal">
               <li style="list-style:decimal">Vào <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">Google Cloud Console</a> → tạo project mới (vd: <code>it-cam-gpu</code>).</li>
-              <li style="list-style:decimal">Vào <b>APIs &amp; Services → Library</b> → tìm <b>Google Drive API</b> → bấm <b>Enable</b>.</li>
-              <li style="list-style:decimal">Vào <b>OAuth consent screen / Google Auth Platform</b> → chọn <b>External</b> → thêm scope <code>https://www.googleapis.com/auth/drive.appdata</code> + thêm Gmail của bạn vào <b>Test users</b> (hoặc bấm <b>Publish app</b> để mọi người dùng).</li>
+              <li style="list-style:decimal">Vào <b>OAuth consent screen / Google Auth Platform</b> → chọn <b>External</b> → chỉ cần 3 quyền cơ bản: <code>openid</code>, <code>email</code>, <code>profile</code> (không cần bật Drive API) → thêm Gmail vào <b>Test users</b> hoặc bấm <b>Publish app</b>.</li>
               <li style="list-style:decimal">Vào <b>Credentials → + Create Credentials → OAuth client ID → Web application</b>. Ở mục <b>Authorized JavaScript origins</b> thêm:<br><code>https://datqg0.github.io</code><br><code>http://127.0.0.1:4173</code><br><code>http://localhost:4173</code></li>
               <li style="list-style:decimal">Copy <b>Client ID</b> (không cần Client Secret) dán vào ô trên để test hoặc vào <code>js/config.js</code> rồi <code>git push</code>!</li>
             </ol>

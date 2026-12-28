@@ -1,4 +1,4 @@
-// Cấu hình Google Sign-In & đồng bộ tiến trình qua Google Drive appDataFolder (không cần CSDL)
+// Cấu hình Google Sign-In (đăng nhập OAuth) — dữ liệu tiến trình lưu trực tiếp trên Neon Postgres qua backend Vercel
 // Hướng dẫn lấy Client ID (miễn phí, ~3 phút): xem file HUONG_DAN_GOOGLE_CLOUD.md
 //
 // Sau khi tạo OAuth 2.0 Client ID (loại Web application), dán vào chuỗi bên dưới rồi push lên GitHub:
