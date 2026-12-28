@@ -1,0 +1,51 @@
+// Câu luyện tập riêng cho từng bài DA01. Mỗi câu: [đề, đáp án đúng, sai, sai, sai, giải thích]
+export default {
+  1: [
+    ["Golden set 100 câu của đồ án gồm những nhóm nào?", "Tra cứu, nhiều đoạn, không đáp án, tấn công", "Dễ, vừa, khó và một nhóm câu rất khó", "Tiếng Việt, tiếng Anh, tiếng Trung, tiếng Nhật", "Chỉ câu tra cứu đơn giản", "50 + 20 + 20 + 10."],
+    ["Vì sao giữ kín 30 câu?", "Tránh tối ưu cho chính bộ kiểm", "Để tiết kiệm token khi phát triển", "Vì 30 câu đó không có đáp án", "Để model không đọc được tiếng Việt", "Đo khách quan lúc chốt mốc."],
+    ["SLO mẫu cho p95 token đầu tiên là?", "≤ 2 s", "≤ 20 s", "≤ 100 ms", "Không đặt", "Điều chỉnh theo máy."],
+    ["20 câu ngoài phạm vi, từ chối đúng 17. Có đạt SLO ≥ 90% không?", "Không, mới 85%", "Có, đạt 90%", "Có, đạt 95%", "Không, mới 17%", "17/20."],
+    ["Đầu ra mốc 1 KHÔNG gồm gì?", "Model đã fine-tune xong", "Trang mô tả bài toán", "Bảng SLO", "File golden set", "Mốc 1 là định nghĩa bài toán."],
+    ["Trước khi chọn kỹ thuật nên viết rõ điều gì?", "Người dùng, câu hỏi, sai thì sao, ngoài phạm vi", "Tên model muốn dùng, số GPU và thư viện yêu thích", "Màu giao diện và biểu tượng", "Ngôn ngữ lập trình yêu thích", "Một trang là đủ."],
+  ],
+  2: [
+    ["Đo RAG baseline nên tách thành hai tầng nào?", "Truy xuất và sinh", "Train và eval", "Giao diện và máy chủ", "Đọc và ghi", "Biết lỗi nằm ở đâu."],
+    ["Chỉ số cho tầng truy xuất là gì?", "Recall@5 và MRR", "Faithfulness và độ dài", "Số token mỗi giây", "Số câu từ chối", "Đo đoạn đúng có vào không."],
+    ["Recall@5 thấp thì đổi LLM có giúp?", "Gần như không", "Có, giải quyết hết", "Có, nếu LLM lớn hơn", "Luôn giúp một nửa", "Đoạn đúng chưa vào ngữ cảnh."],
+    ["Vì sao mỗi lần chỉ đổi một thứ?", "Biết cái gì làm thay đổi điểm", "Để chạy thí nghiệm lâu hơn", "Vì máy chỉ cho đổi một thứ", "Để không cần ghi cấu hình", "Ghi vào bảng thí nghiệm."],
+    ["Tầng truy xuất kém thì sửa gì?", "Chunk, embedding, hybrid", "Temperature và top-p", "Prompt trả lời", "Giao diện chat", "Nằm ở phía tìm kiếm."],
+    ["Vì sao làm baseline đơn giản trước?", "Có mốc để đo từng cải tiến", "Baseline luôn là bản tốt nhất", "Để không phải đo gì sau này", "Vì phức tạp luôn kém hơn", "Đơn giản trước."],
+  ],
+  3: [
+    ["Công cụ nào trong đồ án cần người duyệt?", "create_ticket", "search_docs", "calc", "Không công cụ nào", "Thao tác ghi."],
+    ["Vì sao không eval chuỗi do model sinh?", "Chạy được mã tuỳ ý, rất nguy hiểm", "eval chạy chậm hơn mọi cách khác", "eval không tính được số thực", "Model không sinh được chuỗi", "Dùng sandbox."],
+    ["Điều kiện dừng của agent gồm gì?", "Xong, hết số bước hoặc hết token", "Chỉ khi model tự thấy chán", "Chỉ khi người dùng tắt máy", "Không cần điều kiện dừng", "Ba điều kiện."],
+    ["Idempotency key cho create_ticket để làm gì?", "Chạy lại không tạo hai phiếu", "Phiếu được tạo nhanh hơn", "Bỏ được bước người duyệt", "Phiếu tự đóng sau một ngày", "An toàn khi retry."],
+    ["Sandbox chạy code cần giới hạn gì?", "Mạng, thời gian, bộ nhớ", "Màu chữ và cỡ chữ", "Tên biến trong code", "Số dòng comment", "Cô lập."],
+    ["Kiểm thử nào thuộc mốc agent?", "Lỗi công cụ, vượt bước, ngắt rồi chạy tiếp", "Chỉ kiểm đường đi thành công với câu hỏi mẫu", "Chỉ kiểm chính tả câu trả lời", "Chỉ đo dung lượng model", "Và yêu cầu ngoài quyền."],
+  ],
+  4: [
+    ["Việc nào hợp để fine-tune trong đồ án?", "Trích xuất JSON hoặc phân loại ý định", "Nhồi toàn bộ quy chế vào trọng số", "Thay thế hoàn toàn bộ truy xuất", "Huấn luyện tokenizer từ đầu", "Đầu ra hẹp, đo được."],
+    ["Model 1B tham số ở 4 bit thì trọng số cỡ?", "0,5 GB", "4 GB", "2 GB", "1 GB", "N × 4 / 8 byte."],
+    ["Card 4 GB thường hợp QLoRA model cỡ nào?", "Quanh 1B, batch nhỏ", "70B, batch lớn", "13B, batch 32", "Không train được gì", "Thiếu thì thuê GPU."],
+    ["Trước khi chia train/test nên làm gì?", "Khử trùng lặp", "Sắp xếp theo độ dài", "Xoá câu khó", "Nhân đôi dữ liệu", "Tránh rò rỉ."],
+    ["Fine-tune không hơn baseline thì?", "Báo cáo trung thực và giữ baseline", "Chỉnh số liệu cho đẹp hơn", "Xoá baseline đi", "Đổi tập test cho tới khi thắng", "Đó cũng là kết quả."],
+    ["Vì sao không fine-tune để nhồi kiến thức quy chế?", "Đó là việc của RAG", "Model không đọc được quy chế", "Quy chế quá ngắn", "QLoRA chỉ dùng cho ảnh", "Kiến thức đổi thì đổi kho."],
+  ],
+  5: [
+    ["Ba cấu hình cần so trong bảng là?", "FP16, 8-bit, 4-bit", "CPU, GPU, TPU", "Nhỏ, vừa, lớn", "Train, dev, test", "Đo đúng, TTFT, token/s, VRAM."],
+    ["12.000 token sinh ra trong 60 s: throughput?", "200 token/s", "720.000 token/s", "20 token/s", "60 token/s", "12.000/60."],
+    ["Với cache cần ghi tỉ lệ hit và gì nữa?", "Số lần trả nhầm trên cặp câu dễ lẫn", "Số lần máy chủ khởi động lại", "Tên người hỏi nhiều nhất", "Dung lượng ổ đĩa còn trống", "Hit cao mà nhầm thì vô ích."],
+    ["Vì sao báo p95 thay vì trung bình?", "Trung bình che người phải chờ rất lâu", "Vì p95 lúc nào cũng nhỏ hơn giá trị trung bình", "Trung bình không tính được", "p95 đo độ chính xác", "Xem đuôi."],
+    ["Load test nên bỏ phần nào?", "Phần khởi động", "Phần tải cao", "Các yêu cầu dài", "Các yêu cầu lỗi", "Khởi động làm sai số đo."],
+    ["Được bắn tải vào hệ thống nào?", "Của chính bạn", "Bất kỳ API công khai", "Trang của đối thủ", "Máy của bạn cùng lớp không xin phép", "Chỉ hệ của mình."],
+  ],
+  6: [
+    ["Đồ án \"đạt\" khi nào?", "Mọi SLO đạt, hoặc có giải thích và kế hoạch", "Chỉ cần buổi demo trông đẹp và chạy trơn tru", "Có dùng nhiều công nghệ nhất", "Model có nhiều tham số nhất", "Theo tiêu chí chấm."],
+    ["Chỉ số chưa đạt thì báo cáo thế nào?", "Nêu rõ nguyên nhân và bước sửa", "Giấu chỉ số đó đi cho báo cáo gọn", "Thay bằng số khác", "Làm tròn lên cho đạt", "Trung thực thuyết phục hơn."],
+    ["Demo nên chuẩn bị những câu nào?", "Câu đúng, ngoài phạm vi, thử injection", "Chỉ câu chắc chắn trả lời đúng", "Chỉ câu chào hỏi", "Câu chưa từng chạy thử", "Cho thấy cả giới hạn."],
+    ["Phương án khi mạng hỏng lúc demo?", "Video quay sẵn", "Hoãn vô thời hạn", "Nói miệng không có gì", "Đổi đề tài", "Dự phòng."],
+    ["Người chấm hỏi \"vì sao tin con số này?\" thì đưa gì?", "Golden set, script eval, cấu hình, lệnh chạy lại", "Lời cam đoan chắc chắn của cả nhóm thực hiện", "Ảnh chụp một câu trả lời tốt", "Tên bài báo liên quan", "Tái lập được."],
+    ["Bảng thí nghiệm trong báo cáo ghi gì?", "Từng thay đổi và số đo tương ứng", "Chỉ cần ghi kết quả cuối cùng tốt nhất", "Chỉ tên thư viện", "Chỉ lịch họp nhóm", "Thấy cái gì làm tăng điểm."],
+  ],
+};
