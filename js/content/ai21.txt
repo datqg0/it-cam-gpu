@@ -1,0 +1,480 @@
+=== 1
+@goal Phỏng vấn để tìm vấn đề, không phải xin lời khen
+@goal Viết được job-to-be-done
+## Bắt đầu từ việc người ta đang làm
+Người dùng không mua "AI", họ muốn xong một việc nhanh, rẻ hoặc ít sai hơn.
+!fig flow | Discovery
+quan sát và phỏng vấn
+ghi việc đang làm và chỗ đau
+gom thành vài giả thuyết
+kiểm bằng bằng chứng rẻ nhất
+!end
+## Hỏi về quá khứ
+| Đừng hỏi | Nên hỏi |
+| Bạn có dùng app này không? | Lần gần nhất gặp việc này bạn làm gì? |
+| Bạn trả bao nhiêu? | Hiện đang tốn tiền, giờ vào đâu? |
+| Tính năng này hay chứ? | Đã thử cách nào, vì sao bỏ? |
+Câu trả lời về tương lai thường lịch sự hơn sự thật.
+~~~text jtbd.txt
+Khi   : có 200 phiếu bảo hành mỗi tuần
+Tôi muốn : phân loại nhanh theo lỗi
+Để    : gửi đúng tổ sửa trong ngày
+~~~
+## Cỡ của nỗi đau
+$$ \text{giờ/tháng} = \text{tần suất} \times \text{phút mỗi lần} \div 60 \times \text{số người} $$
+~~~py pain.py
+tasks = [("phân loại phiếu", 800, 3, 4), ("viết báo cáo tuần", 4, 90, 6), ("tra tài liệu", 200, 5, 10)]
+for name, times, minutes, people in sorted(tasks, key=lambda t: -t[1]*t[2]*t[3]):
+    print(f"{name:20s} {times*minutes*people/60:6.0f} giờ/tháng")
+~~~
+~~~out
+tra tài liệu            167 giờ/tháng
+phân loại phiếu         160 giờ/tháng
+viết báo cáo tuần        36 giờ/tháng
+~~~
+> Ở đây tần suất tính theo mỗi người mỗi tháng; số là ví dụ.
+!! Năm người trong cùng một nhóm không đại diện cho thị trường. Ghi rõ mình đã hỏi ai.
+?? "Tôi chắc chắn sẽ dùng" có phải bằng chứng tốt không?
+=> Yếu. Bằng chứng tốt hơn là họ đã bỏ công, tiền hoặc dữ liệu cho vấn đề đó.
+
+=== 2
+@goal Viết problem statement không nhắc tới AI
+@goal Quyết định dùng luật, ML hay LLM
+## Problem framing
+Nếu không tả được vấn đề mà không dùng chữ "AI", bạn đang có công nghệ đi tìm việc.
+~~~yaml problem.yaml
+user: tổ trưởng bảo hành
+problem: phiếu chuyển sai tổ, khách chờ thêm 2 ngày
+metric: tỉ lệ chuyển sai
+baseline: 18%        # số minh hoạ
+target: 8%
+constraint: dữ liệu khách không rời công ty
+~~~
+## Chọn công cụ đơn giản nhất đủ dùng
+!fig flow | Thang giải pháp
+đổi quy trình hoặc giao diện
+luật, từ khoá
+ML cổ điển khi có dữ liệu nhãn
+LLM, RAG
+agent nhiều bước
+!end
+~~~py rules_first.py
+rules = {"rò": "tổ nước", "chập": "tổ điện", "nứt": "tổ vỏ"}
+tickets = [("máy bị rò nước", "tổ nước"), ("chập nguồn", "tổ điện"), ("vỏ nứt góc", "tổ vỏ"), ("kêu to khi chạy", "tổ cơ")]
+hit = sum(next((team for k, team in rules.items() if k in text), None) == team for text, team in tickets)
+print(f"baseline luật: đúng {hit}/{len(tickets)}")
+~~~
+~~~out
+baseline luật: đúng 3/4
+~~~
+Baseline này tốn một buổi và cho bạn con số để mọi model phải vượt qua.
+| AI hợp khi | Không hợp khi |
+| chấp nhận được một tỉ lệ sai | sai một lần là không chấp nhận được |
+| đầu vào đa dạng, khó viết luật | luật rõ và ổn định |
+| có cách kiểm đầu ra | không ai kiểm được |
+!! "Dùng AI" không phải là mục tiêu. Mục tiêu là metric của người dùng.
+?? Luật đạt 95% mà LLM đạt 96% với chi phí cao hơn nhiều, chọn gì?
+=> Thường chọn luật; chỉ đổi nếu 1% đó đáng tiền hơn chi phí và độ phức tạp thêm.
+
+=== 3
+@goal Chấm điểm và xếp ưu tiên use case
+@goal Nhận ra giả định rủi ro nhất
+## RICE
+$$ \text{RICE} = \frac{\text{Reach}\times\text{Impact}\times\text{Confidence}}{\text{Effort}} $$
+~~~py rice.py
+ideas = [("phân loại phiếu", 800, 1.0, 0.8, 2), ("chatbot cho khách", 3000, 1.0, 0.4, 8), ("tóm tắt cuộc gọi", 500, 0.5, 0.9, 1)]
+for name, r, i, c, e in sorted(ideas, key=lambda x: -x[1]*x[2]*x[3]/x[4]):
+    print(f"{name:20s} {r*i*c/e:6.0f}")
+~~~
+~~~out
+phân loại phiếu         320
+tóm tắt cuộc gọi        225
+chatbot cho khách       150
+~~~
+Điểm số chỉ để mở tranh luận: đổi Confidence từ 0,4 thành 0,8 là thứ hạng có thể đảo.
+## Ba câu hỏi
+!fig compare | Trước khi làm
+# Giá trị
+ai được lợi
+đo bằng gì
+# Khả thi
+có dữ liệu không
+độ chính xác cần đạt
+# Rủi ro
+sai thì sao
+pháp lý, riêng tư
+!end
+## Giả định rủi ro nhất
+Liệt kê điều phải đúng thì dự án mới sống, xếp theo mức quan trọng và mức chưa chắc. Kiểm cái đứng đầu trước, bằng cách rẻ nhất.
+| Giả định | Cách kiểm rẻ |
+| dữ liệu đủ sạch | xem tay 100 mẫu |
+| model đạt yêu cầu | thử prompt trên 50 ca |
+| người dùng tin kết quả | đưa prototype giấy |
+!! Ước lượng Effort cho AI hay thiếu phần dữ liệu, eval và vận hành.
+?? Ý tưởng điểm cao nhưng không lấy được dữ liệu thì sao?
+=> Không làm được lúc này; kiểm quyền và chất lượng dữ liệu trước khi xếp hạng.
+
+=== 4
+@goal Quy lỗi về tiền hoặc thời gian
+@goal Chọn ngưỡng theo chi phí
+## Không phải lỗi nào cũng như nhau
+Bỏ sót giao dịch gian lận khác với chặn nhầm khách thật.
+$$ \mathbb E[\text{chi phí}] = C_{FP}\cdot FP + C_{FN}\cdot FN + C_{\text{review}}\cdot N_{\text{review}} $$
+~~~py threshold.py
+# (điểm model, là gian lận thật)
+data = [(0.95,1),(0.90,1),(0.80,0),(0.70,1),(0.60,0),(0.45,0),(0.40,1),(0.30,0),(0.20,0),(0.10,0)]
+C_FP, C_FN = 1, 10
+for th in (0.85, 0.65, 0.35, 0.15):
+    fp = sum(s >= th and not y for s, y in data)
+    fn = sum(s < th and y for s, y in data)
+    print(f"ngưỡng {th}: FP={fp} FN={fn} chi phí={C_FP*fp + C_FN*fn}")
+~~~
+~~~out
+ngưỡng 0.85: FP=0 FN=2 chi phí=20
+ngưỡng 0.65: FP=1 FN=1 chi phí=11
+ngưỡng 0.35: FP=3 FN=0 chi phí=3
+ngưỡng 0.15: FP=5 FN=0 chi phí=5
+~~~
+Khi bỏ sót đắt gấp 10, ngưỡng tốt nhất thấp hơn nhiều so với 0,5.
+## Ngưỡng lý thuyết
+Nếu xác suất đã hiệu chuẩn, nên chặn khi $p\,C_{FN} > (1-p)\,C_{FP}$, tức:
+$$ p^* = \frac{C_{FP}}{C_{FP}+C_{FN}} $$
+## Ba vùng
+!fig flow | Phần không chắc đưa cho người
+model cho điểm
+cao :: tự xử lý || giữa :: người xem || thấp :: bỏ qua
+phản hồi của người → dữ liệu mới
+!end
+!! Điểm của model chưa chắc là xác suất thật. Kiểm hiệu chuẩn trước khi dùng công thức ngưỡng.
+?? Với $C_{FP}=1$, $C_{FN}=4$ thì $p^*$ bằng bao nhiêu?
+=> 1/(1+4) = 0,2.
+
+=== 5
+@goal Chọn mức tự chủ cho một tính năng
+@goal Biết khi nào được nâng mức
+## Các mức
+| Mức | AI làm gì | Người làm gì |
+| gợi ý | đề xuất | tự làm |
+| nháp | soạn sẵn | sửa rồi gửi |
+| làm khi được duyệt | chuẩn bị hành động | bấm xác nhận |
+| tự làm, báo sau | thực hiện | xem lại, hoàn tác |
+| tự làm hoàn toàn | thực hiện | kiểm định kỳ |
+## Chọn theo hai trục
+!fig compare | Hậu quả và khả năng hoàn tác
+# Tự chủ cao được
+sai thì rẻ
+hoàn tác dễ
+ví dụ: gắn nhãn thư
+# Phải có người duyệt
+sai thì đắt
+khó hoàn tác
+ví dụ: chuyển tiền, xoá dữ liệu
+!end
+## Nâng mức bằng bằng chứng
+Chỉ nâng khi tỉ lệ đúng đủ cao **trên đủ nhiều ca**. Với $n$ ca không lỗi nào, cận trên 95% của tỉ lệ lỗi xấp xỉ:
+$$ p_{\text{max}} \approx \frac{3}{n} $$
+~~~py rule_of_three.py
+for n in (30, 300, 3000):
+    exact = 1 - 0.05 ** (1 / n)
+    print(f"{n:4d} ca không lỗi → lỗi có thể tới {exact:.2%} (quy tắc 3/n: {3/n:.2%})")
+~~~
+~~~out
+  30 ca không lỗi → lỗi có thể tới 9.50% (quy tắc 3/n: 10.00%)
+ 300 ca không lỗi → lỗi có thể tới 0.99% (quy tắc 3/n: 1.00%)
+3000 ca không lỗi → lỗi có thể tới 0.10% (quy tắc 3/n: 0.10%)
+~~~
+!! Hạ mức tự chủ cũng phải dễ: có công tắc tắt nhanh khi chất lượng tụt.
+?? Đạt 50 ca không lỗi có đủ để tự động chuyển tiền?
+=> Không; cận trên lỗi vẫn khoảng 6% và hậu quả lớn, khó đảo ngược.
+
+=== 6
+@goal Thiết kế luồng sửa, hoàn tác và fallback
+@goal Đo mức người dùng tin đúng chỗ
+## Giả định AI sẽ sai
+Thiết kế đường đi khi sai **trước**, rồi mới tới đường đi đẹp.
+!fig flow | Đường đi khi có lỗi
+AI trả kết quả kèm nguồn
+người thấy sai → sửa tại chỗ
+hoàn tác được hành động
+không chắc hoặc lỗi → fallback sang cách thủ công
+ghi lại để đưa vào eval
+!end
+| Mẫu UX | Khi dùng |
+| trích nguồn bấm được | trả lời dựa trên tài liệu |
+| xem trước rồi áp dụng | sửa dữ liệu |
+| nút hoàn tác | hành động tự động |
+| hỏi lại khi thiếu | yêu cầu mơ hồ |
+| nói "không biết" | không đủ căn cứ |
+~~~py fallback.py
+def answer(score, sources):
+    if not sources: return "Mình không tìm thấy tài liệu. Chuyển nhân viên?"
+    if score < 0.6: return f"Chưa chắc, mời kiểm lại nguồn {sources[0]}"
+    return f"Trả lời kèm nguồn {sources[0]}"
+
+for s, src in [(0.9, ["QĐ-12"]), (0.4, ["QĐ-12"]), (0.9, [])]:
+    print(answer(s, src))
+~~~
+~~~out
+Trả lời kèm nguồn QĐ-12
+Chưa chắc, mời kiểm lại nguồn QĐ-12
+Mình không tìm thấy tài liệu. Chuyển nhân viên?
+~~~
+## Tin đúng mức
+$$ \text{quá tin} = P(\text{chấp nhận} \mid \text{AI sai}), \qquad \text{thiếu tin} = P(\text{bác bỏ} \mid \text{AI đúng}) $$
+~~~py reliance.py
+log = [("đúng","nhận")]*70 + [("đúng","bác")]*15 + [("sai","nhận")]*9 + [("sai","bác")]*6
+over = sum(a=="sai" and u=="nhận" for a,u in log) / sum(a=="sai" for a,_ in log)
+under = sum(a=="đúng" and u=="bác" for a,u in log) / sum(a=="đúng" for a,_ in log)
+print(f"quá tin {over:.0%} | thiếu tin {under:.0%}")
+~~~
+~~~out
+quá tin 60% | thiếu tin 18%
+~~~
+!! Câu rào đón dán vào mọi câu trả lời khiến người dùng bỏ qua cả những cảnh báo thật.
+?? Tỉ lệ chấp nhận gợi ý rất cao có chắc là tốt?
+=> Không; có thể người dùng đang bấm theo quán tính.
+
+=== 7
+@goal Chọn loại prototype theo câu hỏi cần trả lời
+@goal Chạy một buổi thử người dùng
+## Prototype để học, không để khoe
+| Loại | Trả lời | Tốn |
+| phác giấy | luồng có hiểu được không | giờ |
+| Wizard of Oz | người ta có dùng không | ngày |
+| gọi API, giao diện thô | model đủ tốt không | ngày |
+| bản tích hợp | chạy được trong quy trình không | tuần |
+Wizard of Oz: người đứng sau đóng vai AI, người dùng thấy như sản phẩm thật. Nói rõ sau buổi thử, và không giả làm người thật khi người ta hỏi.
+!fig flow | Một buổi thử
+giao một việc thật
+im lặng quan sát
+ghi chỗ họ khựng hoặc hiểu sai
+hỏi vì sao, không giải thích hộ
+!end
+## Cần bao nhiêu người
+Nếu một lỗi giao diện làm mỗi người vấp với xác suất $p$, xác suất thấy nó ít nhất một lần sau $n$ người:
+$$ P = 1 - (1-p)^n $$
+~~~py users_needed.py
+for p in (0.3, 0.1):
+    print(f"lỗi gặp ở {p:.0%} người:", ", ".join(f"n={n}: {1-(1-p)**n:.0%}" for n in (3, 5, 10)))
+~~~
+~~~out
+lỗi gặp ở 30% người: n=3: 66%, n=5: 83%, n=10: 97%
+lỗi gặp ở 10% người: n=3: 27%, n=5: 41%, n=10: 65%
+~~~
+Vài người là đủ tìm lỗi lớn, không đủ để đo tỉ lệ.
+!! Đừng dùng demo với câu hỏi chọn sẵn để quyết định. Lấy đầu vào thật, kể cả lộn xộn.
+?? Người dùng khen đẹp nhưng không hoàn thành được việc. Kết quả thế nào?
+=> Không đạt; hành vi quan trọng hơn lời khen.
+
+=== 8
+@goal Viết PRD ngắn cho tính năng AI
+@goal Đặt tiêu chí chấp nhận đo được
+## PRD cho AI khác ở đâu
+Đầu ra không xác định, nên "làm đúng như mô tả" phải được thay bằng **bộ ví dụ và ngưỡng**.
+~~~yaml prd.yaml
+goal: giảm phiếu chuyển sai tổ
+users: tổ trưởng bảo hành
+in_scope: [phiếu tiếng Việt, 4 tổ]
+out_of_scope: [ảnh đính kèm]
+acceptance:
+  accuracy: ">= 90% trên golden set 200 phiếu"
+  critical_error: "0 phiếu rò điện gán nhầm tổ vỏ"
+  p95_latency: "<= 3s"
+fallback: chuyển tổ trưởng khi điểm thấp
+data: không gửi tên, số điện thoại ra ngoài
+~~~
+## Tiêu chí ở ba tầng
+!fig flow | Từ model tới kinh doanh
+chất lượng model :: đúng trên golden set
+chất lượng tính năng :: người dùng chấp nhận, ít sửa
+kết quả nghiệp vụ :: ít chuyển sai, khách chờ ngắn hơn
+!end
+~~~py acceptance.py
+result = {"accuracy": 0.92, "critical_errors": 1, "p95_latency": 2.4}
+checks = {"accuracy": result["accuracy"] >= 0.90,
+          "critical_errors": result["critical_errors"] == 0,
+          "p95_latency": result["p95_latency"] <= 3}
+print(checks, "→", "ĐẠT" if all(checks.values()) else "CHƯA ĐẠT")
+~~~
+~~~out
+{'accuracy': True, 'critical_errors': False, 'p95_latency': True} → CHƯA ĐẠT
+~~~
+Điểm trung bình cao không bù được lỗi nghiêm trọng.
+$$ \text{đạt} = \bigwedge_i \big(m_i \text{ qua ngưỡng}_i\big) $$
+!! Viết golden set cùng người làm nghiệp vụ, trước khi tối ưu prompt.
+?? Vì sao tách lỗi nghiêm trọng khỏi accuracy?
+=> Vì một lỗi hiếm có thể gây hậu quả lớn mà con số trung bình không thể hiện.
+
+=== 9
+@goal Chọn North Star, chỉ số đầu vào và guardrail
+@goal Đọc funnel và retention
+## Cây chỉ số
+!fig flow | Từ mục tiêu xuống việc làm được
+North Star :: số phiếu xử lý đúng ngay lần đầu
+đầu vào :: độ phủ, tỉ lệ chấp nhận, thời gian
+guardrail :: chi phí, khiếu nại, lỗi nghiêm trọng
+!end
+**Guardrail** là thứ không được tệ đi khi bạn đẩy chỉ số chính.
+## Funnel
+$$ \text{chuyển đổi toàn phần} = \prod_i c_i $$
+~~~py funnel.py
+steps = [("thấy tính năng", 1000), ("thử", 420), ("dùng được kết quả", 260), ("dùng lại tuần sau", 130)]
+for (a, x), (b, y) in zip(steps, steps[1:]):
+    print(f"{a} → {b}: {y/x:.0%}")
+print(f"toàn phần: {steps[-1][1]/steps[0][1]:.0%}")
+~~~
+~~~out
+thấy tính năng → thử: 42%
+thử → dùng được kết quả: 62%
+dùng được kết quả → dùng lại tuần sau: 50%
+toàn phần: 13%
+~~~
+## Retention
+~~~py cohort.py
+cohorts = {"T10": [200, 90, 70, 64], "T11": [250, 140, 118, 110]}
+for name, weeks in cohorts.items():
+    print(name, " ".join(f"{w/weeks[0]:4.0%}" for w in weeks))
+~~~
+~~~out
+T10 100%  45%  35%  32%
+T11 100%  56%  47%  44%
+~~~
+Đường retention đi ngang ở mức khác 0 cho thấy có nhóm thấy giá trị thật.
+| Chỉ số dễ đánh lừa | Thay bằng |
+| số lượt chat | số việc hoàn thành |
+| số người đăng ký | người dùng lại |
+| số token | chi phí cho mỗi kết quả đúng |
+!! Chỉ số thành mục tiêu thì người ta tối ưu chính nó. Luôn đi kèm guardrail.
+?? Lượt hỏi lại tăng gấp đôi là tin vui?
+=> Chưa chắc; có thể câu trả lời đầu không dùng được.
+
+=== 10
+@goal Tính cỡ mẫu trước khi chạy A/B
+@goal Tránh dừng sớm
+## Thử nghiệm
+Chia ngẫu nhiên người dùng vào A và B, chốt **trước** chỉ số, mức thay đổi tối thiểu cần phát hiện và thời gian.
+Cỡ mẫu mỗi nhóm cho tỉ lệ, với $\alpha=0{,}05$ hai phía và power 80%:
+$$ n \approx \frac{(1{,}96+0{,}84)^2\,\big[p_1(1-p_1)+p_2(1-p_2)\big]}{(p_2-p_1)^2} $$
+~~~py sample_size.py
+import math
+def n_per_group(p1, p2):
+    return math.ceil((1.96 + 0.84)**2 * (p1*(1-p1) + p2*(1-p2)) / (p2 - p1)**2)
+
+for p2 in (0.45, 0.42, 0.41):
+    print(f"40% → {p2:.0%}: {n_per_group(0.40, p2):6d} người mỗi nhóm")
+~~~
+~~~out
+40% → 45%:   1529 người mỗi nhóm
+40% → 42%:   9479 người mỗi nhóm
+40% → 41%:  37781 người mỗi nhóm
+~~~
+Muốn phát hiện chênh lệch nhỏ bằng một nửa thì cần khoảng gấp bốn mẫu.
+## Dừng sớm làm sai
+~~~py peeking.py
+import numpy as np
+rng = np.random.default_rng(0)
+def false_alarm(looks, trials=2000, n=2000, p=0.4):
+    hit = 0
+    a = rng.random((trials, n)) < p; b = rng.random((trials, n)) < p   # hai nhóm giống hệt
+    for k in np.linspace(n / looks, n, looks).astype(int):
+        pa, pb = a[:, :k].mean(1), b[:, :k].mean(1)
+        pool = (pa + pb) / 2
+        z = np.abs(pa - pb) / np.sqrt(2 * pool * (1 - pool) / k)
+        hit = hit | (z > 1.96)
+    return hit.mean()
+
+print(f"xem 1 lần : báo động giả {false_alarm(1):.0%}")
+print(f"xem 10 lần: báo động giả {false_alarm(10):.0%}")
+~~~
+~~~out
+xem 1 lần : báo động giả 6%
+xem 10 lần: báo động giả 19%
+~~~
+!fig flow | Kỷ luật
+chốt metric và cỡ mẫu
+chạy đủ thời gian, trọn chu kỳ tuần
+kiểm tỉ lệ chia nhóm có đúng không
+đọc cả guardrail rồi mới quyết
+!end
+!! Ít người dùng thì A/B không đủ lực; dùng phỏng vấn, thử trước–sau có ghi rõ hạn chế.
+?? Hai nhóm y hệt nhau mà vẫn thấy "có ý nghĩa" thì vì sao?
+=> Do may rủi, và tăng mạnh khi xem kết quả nhiều lần.
+
+=== 11
+@goal Phân biệt PoC, pilot và production
+@goal Viết cổng go/no-go trước khi chạy
+## Ba giai đoạn
+| Giai đoạn | Câu hỏi | Người dùng |
+| PoC | làm được không | đội dự án |
+| pilot | có giá trị trong việc thật không | một nhóm nhỏ thật |
+| production | chạy bền ở quy mô không | tất cả |
+!fig flow | Cổng giữa PoC và pilot
+đạt ngưỡng chất lượng trên golden set
+rủi ro đã có biện pháp
+chi phí mỗi việc chấp nhận được
+có người chịu trách nhiệm vận hành
+go / sửa một vòng / dừng
+!end
+~~~yaml gate.yaml
+duration: 4 tuần
+users: 1 tổ, 8 người
+go: {wrong_routing: "<= 8%", weekly_active: ">= 6/8", cost_per_ticket: "<= 500đ"}
+stop: {critical_error: ">= 1"}
+rollback: tắt cờ, quay về phân loại tay
+~~~
+~~~py gate.py
+m = {"wrong_routing": 0.07, "active": 7, "cost": 620, "critical": 0}
+if m["critical"] >= 1: verdict = "DỪNG"
+elif m["wrong_routing"] <= 0.08 and m["active"] >= 6 and m["cost"] <= 500: verdict = "GO"
+else: verdict = "SỬA MỘT VÒNG"
+print(verdict)
+~~~
+~~~out
+SỬA MỘT VÒNG
+~~~
+## Bung dần
+$$ 1\% \to 10\% \to 50\% \to 100\% $$
+Mỗi nấc có điều kiện lùi lại.
+!! Pilot không có tiêu chí dừng sẽ kéo dài mãi mà không ai quyết định.
+?? Chất lượng đạt nhưng không ai dùng ở pilot, có go không?
+=> Không; giá trị chưa được chứng minh. Tìm hiểu vì sao trước.
+
+=== 12
+@goal Tính chi phí và lãi trên mỗi việc
+@goal Lập roadmap theo giả thuyết
+## Kinh tế đơn vị
+$$ \text{chi phí mỗi việc đúng} = \frac{c_{\text{model}} + c_{\text{hạ tầng}} + r\cdot c_{\text{người}}}{\text{tỉ lệ thành công}} $$
+với $r$ là tỉ lệ phải có người xử lý.
+~~~py unit_cost.py
+def cost(model, infra, review_rate, human, success):
+    return (model + infra + review_rate * human) / success
+
+# đơn vị: đồng cho mỗi phiếu, số giả định
+for name, args in [("model lớn", (900, 100, 0.05, 4000, 0.96)), ("model nhỏ", (150, 100, 0.20, 4000, 0.90))]:
+    print(f"{name}: {cost(*args):6.0f} đ/phiếu đúng")
+~~~
+~~~out
+model lớn:   1250 đ/phiếu đúng
+model nhỏ:   1167 đ/phiếu đúng
+~~~
+Model rẻ hơn có thể đắt hơn khi phải người xử lý nhiều.
+!fig bars | Chi phí mỗi phiếu đúng theo ví dụ trên
+@unit đồng
+model lớn = 1250
+model nhỏ = 1167
+!end
+## Định giá
+| Kiểu | Hợp khi | Cẩn thận |
+| theo người dùng | dùng đều | người dùng nặng làm lỗ |
+| theo lượt | chi phí theo lượt | khách khó dự trù |
+| theo kết quả | đo được kết quả | phải thống nhất cách đo |
+$$ \text{biên lãi gộp} = \frac{\text{giá} - \text{chi phí biến đổi}}{\text{giá}} $$
+## Roadmap
+Viết theo **câu hỏi cần trả lời**, không chỉ danh sách tính năng.
+| Kỳ | Giả thuyết | Bằng chứng để đi tiếp |
+| 1 | phân loại đủ chính xác | đạt golden set |
+| 2 | tổ trưởng dùng hằng ngày | retention 4 tuần |
+| 3 | giảm thời gian khách chờ | số liệu trước–sau |
+!! Giá model và hạn mức thay đổi thường xuyên; tính lại kinh tế đơn vị định kỳ, đừng ghi cứng.
+?? Người dùng trả phí cố định nhưng chi phí tăng theo lượt, rủi ro gì?
+=> Nhóm dùng nhiều có thể làm biên lãi âm; cần hạn mức hoặc bậc giá.

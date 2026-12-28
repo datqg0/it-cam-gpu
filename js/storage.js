@@ -12,7 +12,7 @@ const SEED_PEERS = [
 ];
 
 // Mỗi tài khoản có tiến độ riêng trong progress[tên]; khoá '' là lúc chưa đăng nhập
-const PROGRESS_KEYS = [
+export const PROGRESS_KEYS = [
   'readLessons', // "ai01/1": true
   'passedLessons', // "ai01/1": { bestScore, attempts }
   'doneLabs', // "ai01/1": true
@@ -20,6 +20,13 @@ const PROGRESS_KEYS = [
   'doneRoadmap', // "0": true
   'ai20k', // examId -> { knowledge: {...}, exam: {...} }
 ];
+
+const progressSavedListeners = new Set();
+
+export function onProgressSaved(fn) {
+  progressSavedListeners.add(fn);
+  return () => progressSavedListeners.delete(fn);
+}
 
 function emptyState() {
   return {
@@ -29,12 +36,14 @@ function emptyState() {
   };
 }
 
-function emptyProgress() {
+export function emptyProgress() {
   return Object.fromEntries(PROGRESS_KEYS.map((k) => [k, {}]));
 }
 
 function progressKey(user) {
-  return user ? user.name.toLowerCase() : '';
+  if (!user) return '';
+  if (user.authType === 'google' && user.sub) return `g:${user.sub}`;
+  return user.name.toLowerCase();
 }
 
 function hashSimple(str) {
@@ -70,7 +79,7 @@ export function loadState() {
   return { ...stored, ...emptyProgress(), ...stored.progress[owner], owner };
 }
 
-export function saveState(state) {
+export function saveState(state, opts = {}) {
   const { owner, ...rest } = state;
   const mine = {};
   for (const k of PROGRESS_KEYS) {
@@ -83,6 +92,42 @@ export function saveState(state) {
   } catch {
     // Bỏ qua nếu bộ nhớ bị khoá
   }
+  if (!opts.skipSync && rest.user?.authType === 'google') {
+    progressSavedListeners.forEach((fn) => {
+      try { fn(rest.user, owner); } catch { /* noop */ }
+    });
+  }
+}
+
+export function applyMergedProgress(ownerKey, mergedProg) {
+  const stored = readStored();
+  stored.progress = { ...stored.progress, [ownerKey]: mergedProg };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(stored));
+  } catch {
+    // noop
+  }
+}
+
+export function loginGoogleAccount({ sub, name, email, picture }) {
+  const s = loadState();
+  const key = `g:${sub}`;
+  const avatarColor = colorForName(name || email || 'G');
+  const hadOwn = Boolean(s.progress?.[key]);
+  s.user = {
+    sub,
+    name: name || email || 'Học viên',
+    email: email || '',
+    picture: picture || '',
+    authType: 'google',
+    avatarColor,
+  };
+  if (!hadOwn && s.owner === '') {
+    delete s.progress[''];
+  }
+  s.owner = key;
+  saveState(s, { skipSync: true });
+  return s.user;
 }
 
 // Tài khoản mới nhận phần tiến độ đã làm lúc chưa đăng nhập

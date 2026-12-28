@@ -31,6 +31,86 @@ function makeFlowSvg(nodes, accent = '#2563eb') {
 }
 
 const FEATURED_LABS = {
+  'ai20/1': {
+    goal: 'Viết guideline cho một bài toán nhỏ, hai người gán độc lập và đo đồng thuận trước và sau khi hiệu chỉnh.',
+    diagram: ['Guideline v1\n2–3 lớp', 'Hai người gán\n100 ảnh', 'Đo kappa, IoU\ntheo lớp', 'Hiệu chỉnh\nguideline v2'],
+    steps: [
+      { title: 'Chọn bài toán và 100 ảnh', desc: 'Có đủ ca khó: bị che, quá nhỏ, dễ nhầm lớp.' },
+      { title: 'Gán độc lập', desc: 'Không xem nhãn của nhau. Ghi lại các ca phải đoán.' },
+      { title: 'Tính đồng thuận', desc: 'Cohen’s κ cho nhãn lớp, tỉ lệ khớp theo IoU ≥ 0,5 cho hộp.' },
+      { title: 'Sửa guideline và đo lại', desc: 'Gán thêm 50 ảnh mới bằng guideline v2 rồi so hai lần đo.' },
+    ],
+  },
+  'ai20/2': {
+    goal: 'Xây pipeline AutoQC chạy bằng một lệnh, có test, trả về Release, Hold hoặc Rework.',
+    diagram: ['Nhãn thô\nYOLO / COCO', 'Luật kiểm\ncó pytest', 'Hàng đợi\ncho người xem', 'Cổng\nmã thoát CI'],
+    steps: [
+      { title: 'Liệt kê mã lỗi', desc: 'Ít nhất 6 lỗi: lớp lạ, hộp rỗng, ra ngoài ảnh, trùng, thiếu tệp nhãn, sai định dạng.' },
+      { title: 'Viết test trước', desc: 'Mỗi luật có ca đúng và ca sai.' },
+      { title: 'Gắn cổng chất lượng', desc: 'Chốt ngưỡng trước khi chạy trên lô thật.' },
+      { title: 'Báo cáo lỗi trước và sau', desc: 'Số lỗi theo mã, phần tự sửa và phần người sửa.' },
+    ],
+  },
+  'ai20/3': {
+    goal: 'Đo xem pre-label bằng model tiết kiệm bao nhiêu thời gian và có làm giảm chất lượng không.',
+    diagram: ['Chia ảnh\n2 nhóm', 'Vẽ tay\nbấm giờ', 'Sửa pre-label\nbấm giờ', 'So chất lượng\ntrên gold set'],
+    steps: [
+      { title: 'Chuẩn bị gold set', desc: '30–50 ảnh được gán kỹ.' },
+      { title: 'Sinh pre-label', desc: 'Dùng detector pretrained bản nhỏ; card 4 GB đủ để suy luận.' },
+      { title: 'Đo thời gian mỗi vật', desc: 'Đổi thứ tự hai nhóm để giảm ảnh hưởng do quen tay.' },
+      { title: 'So lỗi của hai cách', desc: 'Chú ý lỗi bỏ sót mà người duyệt không thêm vào.' },
+    ],
+  },
+  'ai20/4': {
+    goal: 'So active learning với chọn ngẫu nhiên trên cùng ngân sách nhãn.',
+    diagram: ['Tập gán nhỏ\n+ kho chưa gán', 'Chấm độ khó\nentropy', 'Gán thêm\ntheo vòng', 'Đường cong\nmAP / số nhãn'],
+    steps: [
+      { title: 'Cố định tập test', desc: 'Không bao giờ chọn mẫu từ tập này.' },
+      { title: 'Chạy hai chiến lược', desc: 'Ngẫu nhiên và theo entropy, mỗi vòng cùng số mẫu.' },
+      { title: 'Lặp nhiều seed', desc: 'Ít nhất 3 seed để thấy khoảng dao động.' },
+      { title: 'Kết luận trung thực', desc: 'Nếu khác biệt nằm trong nhiễu thì ghi đúng như vậy.' },
+    ],
+  },
+  'ai21/1': {
+    goal: 'Phỏng vấn người thật và viết một problem statement không nhắc tới AI.',
+    diagram: ['5 người\nđúng đối tượng', 'Hỏi việc\nđã xảy ra', 'Gom chỗ đau\nước lượng giờ', 'Problem\nstatement'],
+    steps: [
+      { title: 'Soạn câu hỏi về quá khứ', desc: 'Tránh hỏi “bạn có dùng không”.' },
+      { title: 'Phỏng vấn và ghi nguyên văn', desc: 'Tách lời người dùng và diễn giải của bạn.' },
+      { title: 'Ước lượng cỡ nỗi đau', desc: 'Tần suất × thời gian × số người, ghi rõ giả định.' },
+      { title: 'Viết statement', desc: 'Người dùng, vấn đề, chỉ số, baseline, ràng buộc.' },
+    ],
+  },
+  'ai21/2': {
+    goal: 'Thử luồng sản phẩm bằng prototype rẻ trước khi viết hệ thống thật.',
+    diagram: ['Phác luồng\n3–5 màn', 'Đóng vai AI\nWizard of Oz', '5 buổi thử\nviệc thật', 'Sửa luồng\nthử lại'],
+    steps: [
+      { title: 'Chọn một việc chính', desc: 'Một đường đi đúng và ít nhất hai đường đi khi AI sai.' },
+      { title: 'Dựng prototype', desc: 'Giấy, biểu mẫu hoặc trang đơn giản.' },
+      { title: 'Quan sát, không giải thích hộ', desc: 'Ghi chỗ khựng, hiểu sai, bỏ cuộc.' },
+      { title: 'Tổng hợp', desc: 'Lỗi nào gặp ở nhiều người thì sửa trước.' },
+    ],
+  },
+  'ai21/3': {
+    goal: 'Viết PRD một trang có golden set và ngưỡng chấp nhận đo được.',
+    diagram: ['PRD\nphạm vi', 'Golden set\n50–200 ca', 'Ngưỡng\nvà lỗi cấm', 'Chạy eval\nđạt / chưa'],
+    steps: [
+      { title: 'Chốt trong và ngoài phạm vi', desc: 'Viết rõ những gì không làm.' },
+      { title: 'Lập golden set cùng người nghiệp vụ', desc: 'Có ca thường, ca khó và ca phải từ chối.' },
+      { title: 'Định nghĩa lỗi nghiêm trọng', desc: 'Số lượng cho phép bằng 0.' },
+      { title: 'Chạy thử baseline', desc: 'Một baseline luật và một baseline LLM.' },
+    ],
+  },
+  'ai21/4': {
+    goal: 'Tính chi phí mỗi việc đúng và đặt cổng go/no-go cho pilot.',
+    diagram: ['Chi phí\nmodel, người', 'Tỉ lệ thành công\nvà review', 'Độ nhạy\nba kịch bản', 'Cổng\ngo / sửa / dừng'],
+    steps: [
+      { title: 'Lập bảng chi phí', desc: 'Model, hạ tầng, người xử lý; ghi nguồn hoặc giả định từng số.' },
+      { title: 'Phân tích độ nhạy', desc: 'Đổi tỉ lệ review và giá model, xem khi nào lỗ.' },
+      { title: 'Viết cổng trước khi chạy', desc: 'Chỉ số, ngưỡng, thời hạn, cách lùi lại.' },
+      { title: 'Đề xuất quyết định', desc: 'Một đoạn đầu trang đủ để người duyệt quyết.' },
+    ],
+  },
   'ai19/1': {
     goal: 'Tự cài phép tích chập bằng NumPy, đối chiếu với PyTorch, rồi fine-tune một backbone nhỏ (ResNet-18 hoặc MobileNet) trên bộ ảnh ít lớp.',
     diagram: ['conv2d NumPy\nvòng lặp', 'So với PyTorch\nsai số', 'Fine-tune\nbackbone nhỏ', 'Xem ảnh sai\nmatrix lỗi'],

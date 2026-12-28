@@ -1,5 +1,6 @@
 // Toàn bộ các trang (views) của IT cầm GPU
 import { TRACKS, MODULES, getModule, getModulesByTrack } from './data/curriculum.js';
+import { getLabs, labUrl } from './data/labs.js';
 import { getLessonContent } from './data/lessons.js';
 import { getPracticeDetail } from './data/practices.js';
 import { ROADMAP_STAGES } from './data/roadmap.js';
@@ -17,8 +18,11 @@ import {
   renderHeroAttentionWidget,
   renderCodeBlock,
   renderAvatar,
+  renderGoogleIcon,
   renderLabChip,
 } from './components.js';
+import { getGoogleClientId, hasBuiltInClientId } from './config.js';
+import { getSyncStatus } from './googleSync.js';
 
 // 1. TRANG CHỦ
 export function renderHomeView() {
@@ -117,7 +121,7 @@ export function renderHomeView() {
 
     <div class="tua-muc">
       <h2>Các học phần</h2>
-      <p>19 học phần · 1 đồ án · 18 đề AI20K — chọn bất kỳ mục nào để bắt đầu.</p>
+      <p>21 học phần · 1 đồ án · 18 đề AI20K — chọn bất kỳ mục nào để bắt đầu.</p>
     </div>
 
     <div class="thanh-loc-hp">
@@ -260,6 +264,18 @@ export function renderModuleView(modId) {
         </a>
       </div>
     `;
+    // Sơ đồ mạch chỉ có 12 ô: các bài từ 13 trở đi xếp thành hàng thẻ bên dưới
+    if (L.length > 12) {
+      mapHtml += `<div class="ds-hp" style="margin-top:20px">${L.slice(12).map((l) => `
+        <a class="the" href="#/hp/${mod.id}/bai/${l.n}" style="text-decoration:none;color:var(--muc);display:grid;gap:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="color:var(--xanh)">${iconSvg(l.icon, 'lk')}</span>
+            <span class="nhan">${state.passedLessons[`${mod.id}/${l.n}`]?.passed ? 'Đã đạt' : `Bài mở rộng ${l.n}`}</span>
+          </div>
+          <h4 style="font-size:1.1rem">${escapeHtml(l.title)}</h4>
+        </a>
+      `).join('')}</div>`;
+    }
   }
 
   const labsHtml = mod.practices.map((lab) => {
@@ -304,6 +320,20 @@ export function renderModuleView(modId) {
         <div class="ds-th">${labsHtml}</div>
       </div>
     </section>
+
+    ${getLabs(mod.id).length ? `
+    <section style="margin-bottom:44px">
+      <div class="tua-muc">
+        <h2>Lab thật trên GitHub AI20K</h2>
+        <p>Repo lab của chương trình VinUni AI20K, mở trong tab mới. Nội dung và điều kiện sử dụng thuộc về tác giả từng repo.</p>
+      </div>
+      <div class="ds-hp">${getLabs(mod.id).map((lab) => `
+        <a class="the" href="${labUrl(lab.repo)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;color:var(--muc);display:grid;gap:8px">
+          <h4 style="font-size:1.05rem">${escapeHtml(lab.title)} ↗</h4>
+          <span class="mo" style="font-size:.85rem;overflow-wrap:anywhere">${escapeHtml(lab.repo)}</span>
+        </a>
+      `).join('')}</div>
+    </section>` : ''}
 
     <div class="the tai-de-cuong">
       <div>
@@ -694,15 +724,51 @@ export function renderRoadmapView() {
   `;
 }
 
+function renderSyncBadgeHtml() {
+  const st = getSyncStatus();
+  if (st.state === 'synced') {
+    return `<span class="nhan dung"><span class="cham-sync ok"></span>Đã lưu Google Drive${st.lastSyncAt ? ` · ${escapeHtml(st.lastSyncAt)}` : ''}</span>`;
+  }
+  if (st.state === 'syncing') {
+    return `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ cloud…</span>`;
+  }
+  if (st.state === 'expired') {
+    return `<span class="nhan vang"><span class="cham-sync cho"></span>Phiên Drive hết hạn — bấm kết nối lại</span>`;
+  }
+  if (st.state === 'error') {
+    return `<span class="nhan sai"><span class="cham-sync loi"></span>${escapeHtml(st.error || 'Lỗi đồng bộ')}</span>`;
+  }
+  if (st.state === 'unconfigured') {
+    return `<span class="nhan vang">Chưa gắn Google Client ID</span>`;
+  }
+  return `<span class="nhan">Sẵn sàng đồng bộ</span>`;
+}
+
 // 9. ĐĂNG NHẬP / ĐĂNG KÝ
 export function renderAuthView(tab = 'dang-nhap', nextRoute = '#/') {
   const user = getCurrentUser();
+  const clientId = getGoogleClientId();
+
   if (user) {
+    const isGoogle = user.authType === 'google';
+    const st = getSyncStatus();
     return `
       <div class="the hop-vao" style="text-align:center">
-        <div style="display:grid;justify-items:center;margin-bottom:14px">${renderAvatar(user.name, user.avatarColor)}</div>
+        <div style="display:grid;justify-items:center;margin-bottom:14px">${renderAvatar(user.name, user.avatarColor, user.picture)}</div>
         <h1>Xin chào, ${escapeHtml(user.name)}</h1>
-        <p class="mo-ta">Bạn đang đăng nhập cục bộ trên trình duyệt này. Mọi tiến độ bài học, bài luyện và vòng thi đều được lưu tự động.</p>
+        ${isGoogle ? `
+          <p class="mo" style="font-size:.92rem;margin:4px 0 12px">${escapeHtml(user.email || '')}</p>
+          <div style="margin-bottom:18px" id="auth-sync-badge">${renderSyncBadgeHtml()}</div>
+          <p class="mo-ta">Tiến trình học được lưu cục bộ và tự động sao lưu vào thư mục ẩn <code>appDataFolder</code> trên Google Drive của bạn (không cần CSDL).</p>
+          <div class="hang-nut" style="justify-content:center;margin-bottom:12px">
+            ${st.state === 'expired'
+              ? `<button type="button" class="nut vang nho" id="btn-google-reconnect">${renderGoogleIcon()} Kết nối lại Google</button>`
+              : `<button type="button" class="nut phu nho" id="btn-google-sync">Đồng bộ Drive ngay</button>`
+            }
+          </div>
+        ` : `
+          <p class="mo-ta">Bạn đang dùng tài khoản cục bộ trên trình duyệt này. Muốn đồng bộ sang máy khác? Đăng xuất rồi chọn <b>Đăng nhập bằng Google</b>.</p>
+        `}
         <div class="hang-nut" style="justify-content:center">
           <a class="nut" href="${escapeHtml(nextRoute)}">Tiếp tục học →</a>
           <button type="button" class="nut phu" id="btn-logout">Đăng xuất</button>
@@ -715,9 +781,21 @@ export function renderAuthView(tab = 'dang-nhap', nextRoute = '#/') {
   return `
     <div class="the hop-vao">
       <h1>${isReg ? 'Tạo tài khoản' : 'Đăng nhập'}</h1>
-      <p class="mo-ta">Lưu cục bộ trên trình duyệt (localStorage), không cần email hay server — tạo trong 2 giây để ghi điểm và xếp hạng.</p>
+      <p class="mo-ta">Đăng nhập Google để tự lưu tiến trình lên <b>Google Drive ẩn của bạn</b> (đổi máy vẫn giữ nguyên, không cần CSDL).</p>
 
       <div id="auth-error" class="loi-form" hidden></div>
+
+      <button type="button" class="nut-google" id="btn-google-login" data-next="${escapeHtml(nextRoute)}" ${clientId ? '' : 'title="Chưa gắn Google Client ID"'}>
+        ${renderGoogleIcon()}
+        <span>Đăng nhập bằng Google (Lưu Cloud)</span>
+      </button>
+      ${clientId ? '' : `
+        <p class="luu-y" style="margin-top:12px;font-size:.87rem;padding:12px 14px">
+          Chưa gắn <code>GOOGLE_CLIENT_ID</code>. Chủ web có thể dán vào <code>js/config.js</code> hoặc test nhanh ở mục <a href="#/du-lieu">Dữ liệu cá nhân</a> (có hướng dẫn chi tiết từng bước).
+        </p>
+      `}
+
+      <div class="chia-dong"><span>hoặc tài khoản cục bộ</span></div>
 
       <form id="auth-form" data-mode="${isReg ? 'register' : 'login'}" data-next="${escapeHtml(nextRoute)}">
         <div class="truong">
@@ -805,23 +883,76 @@ export function renderQuizRunnerShell({ mode, modId, id, seed }) {
 // 11. DỮ LIỆU CÁ NHÂN
 export function renderPrivacyView() {
   const s = loadState();
+  const user = s.user;
   const readCount = Object.keys(s.readLessons).length;
   const passedCount = Object.values(s.passedLessons).filter((v) => v.passed).length;
   const examCount = Object.keys(s.examResults).length;
+  const clientId = getGoogleClientId();
+  const builtIn = hasBuiltInClientId();
+
   return `
     <div class="dau-trang-hp" style="margin-bottom:24px">
-      <h1>Dữ liệu cá nhân</h1>
-      <p>Toàn bộ tài khoản, tiến độ đọc bài, điểm luyện tập và kết quả thi của bạn được lưu trực tiếp trong <code>localStorage</code> trên trình duyệt này — không gửi đi bất kỳ máy chủ bên ngoài nào.</p>
+      <h1>Dữ liệu cá nhân &amp; Đồng bộ Cloud</h1>
+      <p>Mặc định dữ liệu lưu trong <code>localStorage</code>. Khi đăng nhập Google, tiến trình được tự sao lưu vào file ẩn <code>it-cam-gpu-progress.json</code> trong <b>Google Drive <code>appDataFolder</code> của chính bạn</b> — miễn phí và không cần database.</p>
     </div>
-    <div class="the" style="max-width:680px;display:grid;gap:18px">
-      <div class="so-hp">
-        <span><b>${readCount}</b> bài đã mở</span>
-        <span><b>${passedCount}</b> bài luyện đạt</span>
-        <span><b>${examCount}</b> vòng thi đã lưu</span>
+
+    <div style="display:grid;gap:22px;max-width:760px">
+      <div class="the" style="display:grid;gap:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <h2 style="font-size:1.3rem">Đồng bộ Google Drive (không cần CSDL)</h2>
+          <div id="privacy-sync-badge">${renderSyncBadgeHtml()}</div>
+        </div>
+        <div class="hang-nut">
+          ${user?.authType === 'google' ? `
+            <button type="button" class="nut nho" id="btn-google-sync">Đồng bộ ngay</button>
+            <button type="button" class="nut phu nho" id="btn-google-reconnect">${renderGoogleIcon()} Kết nối lại Google</button>
+          ` : `
+            <button type="button" class="nut-google" style="width:auto;padding:0 20px" id="btn-google-login" data-next="#/du-lieu">
+              ${renderGoogleIcon()}
+              <span>Đăng nhập bằng Google</span>
+            </button>
+          `}
+        </div>
+
+        <div class="hop-google-cfg">
+          <label for="google-client-id-input" style="font-weight:700;font-size:.93rem">
+            Google OAuth Client ID ${builtIn ? '<span class="nhan dung">Đã gắn trong js/config.js</span>' : '<span class="nhan vang">Cấu hình thử trên trình duyệt</span>'}
+          </label>
+          <p class="mo" style="font-size:.88rem">Muốn bật cho mọi người dùng GitHub Pages, dán Client ID vào <code>js/config.js</code> rồi push lên GitHub. Ô bên dưới giúp bạn test nhanh ngay trên trình duyệt này.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <input id="google-client-id-input" type="text" placeholder="1234567890-abcdef.apps.googleusercontent.com" value="${escapeHtml(clientId)}" ${builtIn ? 'disabled' : ''}>
+            ${builtIn ? '' : `
+              <button type="button" class="nut nho" id="btn-save-client-id">Lưu Client ID</button>
+              ${clientId ? `<button type="button" class="nut phu nho" id="btn-clear-client-id">Xoá</button>` : ''}
+            `}
+          </div>
+        </div>
+
+        <details class="goi-y-sd" style="margin-top:4px">
+          <summary><span>Hướng dẫn lấy Google Client ID miễn phí (3 phút)</span></summary>
+          <div class="noi-goi-y" style="font-size:.93rem">
+            <ol style="margin-left:20px;display:grid;gap:8px;list-style:decimal">
+              <li style="list-style:decimal">Vào <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">Google Cloud Console</a> → tạo project mới (vd: <code>it-cam-gpu</code>).</li>
+              <li style="list-style:decimal">Vào <b>APIs &amp; Services → Library</b> → tìm <b>Google Drive API</b> → bấm <b>Enable</b>.</li>
+              <li style="list-style:decimal">Vào <b>OAuth consent screen / Google Auth Platform</b> → chọn <b>External</b> → thêm scope <code>https://www.googleapis.com/auth/drive.appdata</code> + thêm Gmail của bạn vào <b>Test users</b> (hoặc bấm <b>Publish app</b> để mọi người dùng).</li>
+              <li style="list-style:decimal">Vào <b>Credentials → + Create Credentials → OAuth client ID → Web application</b>. Ở mục <b>Authorized JavaScript origins</b> thêm:<br><code>https://datqg0.github.io</code><br><code>http://127.0.0.1:4173</code><br><code>http://localhost:4173</code></li>
+              <li style="list-style:decimal">Copy <b>Client ID</b> (không cần Client Secret) dán vào ô trên để test hoặc vào <code>js/config.js</code> rồi <code>git push</code>!</li>
+            </ol>
+          </div>
+        </details>
       </div>
-      <div class="hang-nut">
-        <button type="button" class="nut phu" id="btn-export-json">${iconSvg('download', 'ic')} Xuất tiến độ (.json)</button>
-        <button type="button" class="nut nguy" id="btn-clear-data">Xoá toàn bộ dữ liệu cục bộ</button>
+
+      <div class="the" style="display:grid;gap:18px">
+        <h2 style="font-size:1.25rem">Dữ liệu cục bộ hiện tại</h2>
+        <div class="so-hp">
+          <span><b>${readCount}</b> bài đã mở</span>
+          <span><b>${passedCount}</b> bài luyện đạt</span>
+          <span><b>${examCount}</b> vòng thi đã lưu</span>
+        </div>
+        <div class="hang-nut">
+          <button type="button" class="nut phu" id="btn-export-json">${iconSvg('download', 'ic')} Xuất tiến độ (.json)</button>
+          <button type="button" class="nut nguy" id="btn-clear-data">Xoá toàn bộ dữ liệu cục bộ</button>
+        </div>
       </div>
     </div>
   `;

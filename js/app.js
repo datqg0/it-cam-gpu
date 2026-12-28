@@ -8,6 +8,7 @@ import {
   loginAccount,
   quickGuestLogin,
   logoutAccount,
+  onProgressSaved,
   markLessonRead,
   recordLessonPractice,
   toggleLabDone,
@@ -39,6 +40,16 @@ import {
   mountAi20kHubHandlers,
   mountAi20kRunner,
 } from './ai20kView.js';
+import {
+  signInWithGoogle,
+  syncWithGoogleDrive,
+  reconnectGoogleSync,
+  scheduleCloudSync,
+  clearGoogleToken,
+  getSyncStatus,
+  onSyncStatusChange,
+} from './googleSync.js';
+import { setClientIdOverride, isValidClientId } from './config.js';
 
 let activeTimerId = null;
 let scrollSpyCleanup = null;
@@ -64,16 +75,51 @@ function updateHeaderAuth() {
   if (!host) return;
   const user = getCurrentUser();
   if (user) {
+    const isGoogle = user.authType === 'google';
+    const st = isGoogle ? getSyncStatus() : null;
+    const dotCls = st?.state === 'synced' ? 'ok'
+      : st?.state === 'syncing' ? 'dang'
+      : st?.state === 'expired' ? 'cho'
+      : st?.state === 'error' ? 'loi' : '';
+    const dotTitle = st?.state === 'synced' ? `Đã đồng bộ Google Drive ${st.lastSyncAt || ''}`
+      : st?.state === 'syncing' ? 'Đang đồng bộ lên Google Drive...'
+      : st?.state === 'expired' ? 'Phiên Google hết hạn — bấm để kết nối lại'
+      : st?.state === 'error' ? (st.error || 'Lỗi đồng bộ Google Drive') : '';
     host.innerHTML = `
-      <a class="toi" href="#/vao" title="Quản lý tài khoản ${escapeHtml(user.name)}">
-        ${renderAvatar(user.name, user.avatarColor)}
+      <a class="toi" href="#/vao" title="${escapeHtml(dotTitle || `Quản lý tài khoản ${user.name}`)}">
+        ${renderAvatar(user.name, user.avatarColor, user.picture)}
         <b>${escapeHtml(user.name)}</b>
+        ${isGoogle && dotCls ? `<span class="cham-sync ${dotCls}" aria-hidden="true"></span>` : ''}
       </a>
     `;
   } else {
     host.innerHTML = `<a class="nut phu nho" href="#/vao">Đăng nhập</a>`;
   }
 }
+
+// Tự động đồng bộ tiến trình lên Google Drive mỗi khi có thay đổi
+onProgressSaved(() => scheduleCloudSync(1800));
+onSyncStatusChange(() => {
+  updateHeaderAuth();
+  const authBadge = document.getElementById('auth-sync-badge');
+  const privBadge = document.getElementById('privacy-sync-badge');
+  if (authBadge || privBadge) {
+    const st = getSyncStatus();
+    const html = st.state === 'synced'
+      ? `<span class="nhan dung"><span class="cham-sync ok"></span>Đã lưu Google Drive${st.lastSyncAt ? ` · ${escapeHtml(st.lastSyncAt)}` : ''}</span>`
+      : st.state === 'syncing'
+      ? `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ cloud…</span>`
+      : st.state === 'expired'
+      ? `<span class="nhan vang"><span class="cham-sync cho"></span>Phiên Drive hết hạn — bấm kết nối lại</span>`
+      : st.state === 'error'
+      ? `<span class="nhan sai"><span class="cham-sync loi"></span>${escapeHtml(st.error || 'Lỗi đồng bộ')}</span>`
+      : st.state === 'unconfigured'
+      ? `<span class="nhan vang">Chưa gắn Google Client ID</span>`
+      : `<span class="nhan">Sẵn sàng đồng bộ</span>`;
+    if (authBadge) authBadge.innerHTML = html;
+    if (privBadge) privBadge.innerHTML = html;
+  }
+});
 
 function updateActiveNav(navKey) {
   document.querySelectorAll('.muc-chinh a[data-nav]').forEach((a) => {
@@ -612,11 +658,30 @@ function renderRoute() {
       showToast('Đã xuất file JSON tiến độ học.');
     });
     document.getElementById('btn-clear-data')?.addEventListener('click', () => {
+      clearGoogleToken();
       clearAllData();
       updateHeaderAuth();
       showToast('Đã xoá toàn bộ dữ liệu cục bộ.');
       renderRoute();
     });
+    document.getElementById('btn-save-client-id')?.addEventListener('click', () => {
+      const inp = document.getElementById('google-client-id-input');
+      const v = (inp?.value || '').trim();
+      if (!isValidClientId(v)) {
+        showToast('Client ID phải kết thúc bằng .apps.googleusercontent.com');
+        return;
+      }
+      setClientIdOverride(v);
+      showToast('Đã lưu Google Client ID trên trình duyệt này!');
+      renderRoute();
+    });
+    document.getElementById('btn-clear-client-id')?.addEventListener('click', () => {
+      setClientIdOverride('');
+      clearGoogleToken();
+      showToast('Đã xoá Client ID cục bộ.');
+      renderRoute();
+    });
+    bindGoogleButtons('#/du-lieu');
     window.scrollTo({ top: 0 });
     return;
   }
@@ -647,10 +712,64 @@ function renderRoute() {
   location.hash = '#/';
 }
 
+function bindGoogleButtons(defaultNext = '#/') {
+  document.getElementById('btn-google-login')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const next = btn.dataset.next || defaultNext;
+    btn.disabled = true;
+    const res = await signInWithGoogle();
+    btn.disabled = false;
+    const errBox = document.getElementById('auth-error');
+    if (!res.ok) {
+      if (errBox) {
+        errBox.hidden = false;
+        errBox.textContent = res.error;
+      } else {
+        showToast(res.error);
+      }
+      return;
+    }
+    updateHeaderAuth();
+    showToast(`Đã đăng nhập Google (${res.user.name}) & đồng bộ tiến trình!`);
+    if (next === location.hash) renderRoute();
+    else location.hash = next;
+  });
+
+  document.getElementById('btn-google-sync')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const res = await syncWithGoogleDrive();
+    btn.disabled = false;
+    if (res.expired) {
+      showToast('Phiên Google hết hạn, bấm "Kết nối lại Google".');
+    } else if (res.ok) {
+      showToast('Đã đồng bộ tiến trình lên Google Drive!');
+      renderRoute();
+    } else if (!res.skipped) {
+      showToast(res.error || 'Chưa đồng bộ được.');
+    }
+  });
+
+  document.getElementById('btn-google-reconnect')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const res = await reconnectGoogleSync();
+    btn.disabled = false;
+    if (res.ok) {
+      showToast('Đã kết nối lại và đồng bộ Google Drive!');
+      renderRoute();
+    } else {
+      showToast(res.error || 'Không kết nối lại được.');
+    }
+  });
+}
+
 function bindAuthHandlers() {
+  bindGoogleButtons('#/');
   const logoutBtn = document.getElementById('btn-logout');
   if (logoutBtn) {
     logoutBtn.addEventListener('click', () => {
+      clearGoogleToken();
       logoutAccount();
       updateHeaderAuth();
       showToast('Đã đăng xuất.');

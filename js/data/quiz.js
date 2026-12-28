@@ -77,6 +77,65 @@ const NUMERIC_GENERATORS = {
       explain: `Giao = (${side} − ${shift}) × ${side}; hợp = (${side} + ${shift}) × ${side}; IoU = ${ans}.`,
     };
   },
+  kappa: (rng) => {
+    const po = pick(rng, [0.8, 0.85, 0.9, 0.95]);
+    const pe = pick(rng, [0.5, 0.6, 0.7]);
+    const ans = Math.round(((po - pe) / (1 - pe)) * 100) / 100;
+    return {
+      type: 'number',
+      tag: 'Đổi số · Đồng thuận',
+      prompt: `Hai người gán trùng nhau ${Math.round(po * 100)}% số ảnh; xác suất trùng do may rủi là ${Math.round(pe * 100)}%. Cohen's κ bằng bao nhiêu? (2 chữ số)`,
+      unit: '',
+      answer: ans,
+      tol: 0.01,
+      explain: `(${po} − ${pe}) / (1 − ${pe}) = ${ans}.`,
+    };
+  },
+  yolo_x: (rng) => {
+    const W = pick(rng, [640, 800, 1000, 1280]);
+    const w = pick(rng, [40, 80, 120, 200]);
+    const x = pick(rng, [20, 60, 100, 300]);
+    const ans = Math.round(((x + w / 2) / W) * 1000) / 1000;
+    return {
+      type: 'number',
+      tag: 'Đổi số · Định dạng nhãn',
+      prompt: `Ảnh rộng ${W} px, hộp COCO có x = ${x}, rộng ${w}. Toạ độ tâm c_x theo định dạng YOLO là bao nhiêu? (3 chữ số)`,
+      unit: '',
+      answer: ans,
+      tol: 0.002,
+      explain: `(${x} + ${w}/2) / ${W} = ${ans}.`,
+    };
+  },
+  threshold_p: (rng) => {
+    const fp = pick(rng, [1, 2]);
+    const fn = pick(rng, [3, 4, 8, 9]);
+    const ans = Math.round((fp / (fp + fn)) * 100) / 100;
+    return {
+      type: 'number',
+      tag: 'Đổi số · Ngưỡng',
+      prompt: `Báo nhầm tốn ${fp} đơn vị, bỏ sót tốn ${fn} đơn vị, xác suất đã hiệu chuẩn. Ngưỡng tối ưu p* bằng bao nhiêu? (2 chữ số)`,
+      unit: '',
+      answer: ans,
+      tol: 0.01,
+      explain: `p* = C_FP / (C_FP + C_FN) = ${fp}/(${fp}+${fn}) = ${ans}.`,
+    };
+  },
+  unit_cost: (rng) => {
+    const model = pick(rng, [200, 400, 600]);
+    const rate = pick(rng, [0.1, 0.2, 0.3]);
+    const human = pick(rng, [3000, 4000, 5000]);
+    const ok = pick(rng, [0.8, 0.9, 0.95]);
+    const ans = Math.round((model + rate * human) / ok);
+    return {
+      type: 'number',
+      tag: 'Đổi số · Kinh tế đơn vị',
+      prompt: `Mỗi việc tốn ${model}đ gọi model; ${Math.round(rate * 100)}% phải có người xử lý, mỗi lần ${human}đ; tỉ lệ thành công ${Math.round(ok * 100)}%. Chi phí cho mỗi việc thành công là bao nhiêu đồng?`,
+      unit: 'đ',
+      answer: ans,
+      tol: 1.5,
+      explain: `(${model} + ${rate}×${human}) / ${ok} ≈ ${ans}đ.`,
+    };
+  },
   lora_params: (rng) => {
     const d = pick(rng, [1024, 2048, 4096]);
     const r = pick(rng, [4, 8, 16, 32]);
@@ -706,6 +765,334 @@ const MCQ_BANK = {
       answer: 0,
       explain: 'Tập này phải giống dữ liệu thật.',
     },
+      {
+      prompt: 'Vì sao PointNet dùng phép max trên đặc trưng của các điểm?',
+      options: ['Kết quả không đổi khi đổi thứ tự điểm', 'Giữ nguyên số điểm qua mọi tầng', 'Loại bỏ toàn bộ các điểm mặt đất', 'Chuyển tập điểm thành ảnh màu RGB'],
+      answer: 0,
+      explain: 'Point cloud không có thứ tự.',
+    },
+    {
+      prompt: 'Chia voxel cho point cloud có tác dụng gì?',
+      options: ['Đưa tập điểm thưa về lưới đều, giảm số phần tử', 'Tăng số điểm ở những vật nằm rất xa', 'Gán nhãn lớp tự động cho từng điểm', 'Khử hoàn toàn nhiễu đo của cảm biến'],
+      answer: 0,
+      explain: 'Lưới đều giúp dùng tích chập.',
+    },
+    {
+      prompt: 'Trong Kalman filter, nhiễu đo R tăng thì sao?',
+      options: ['Gain K giảm, bộ lọc tin phép đo ít hơn', 'Gain K tăng, bộ lọc bám sát phép đo', 'Ma trận chuyển trạng thái F bị đổi', 'Bước dự đoán không còn được thực hiện'],
+      answer: 0,
+      explain: 'K tỉ lệ nghịch với tổng bất định.',
+    },
+    {
+      prompt: 'Khi vật bị che và không có phép đo, Kalman filter làm gì?',
+      options: ['Chỉ dự đoán, độ bất định tăng dần', 'Giữ nguyên vị trí và hiệp phương sai', 'Xoá vết ngay ở khung hình đầu tiên', 'Lấy phép đo của vật gần nhất thay vào'],
+      answer: 0,
+      explain: 'P = FPFᵀ + Q lớn dần.',
+    },
+    {
+      prompt: 'Muốn chiếu điểm LiDAR lên ảnh cần những gì?',
+      options: ['Ma trận ngoại tại R, t và nội tại K', 'Chỉ cần độ phân giải của bức ảnh', 'Nhãn hộp 2D của mọi vật trong cảnh', 'Tốc độ quay của LiDAR và của camera'],
+      answer: 0,
+      explain: 'Đổi hệ toạ độ rồi chiếu.',
+    },
+    {
+      prompt: 'Ghép muộn (late fusion) giữa camera và LiDAR nghĩa là gì?',
+      options: ['Mỗi nhánh cho kết quả riêng rồi mới ghép', 'Gộp điểm ảnh và điểm LiDAR ngay từ đầu', 'Trộn đặc trưng của hai nhánh ở giữa mạng', 'Chỉ dùng LiDAR khi camera đã hỏng hẳn'],
+      answer: 0,
+      explain: 'Đơn giản và dễ gỡ lỗi.',
+    },
+],
+  ai20: [
+    {
+      prompt: 'Cách làm data-centric là gì?',
+      options: ['Giữ model, cải thiện dữ liệu rồi đo lại', 'Giữ dữ liệu, thử nhiều kiến trúc khác', 'Tăng số epoch cho tới khi loss về 0', 'Gộp tập test vào train cho nhiều mẫu'],
+      answer: 0,
+      explain: 'Đổi một thứ, giữ tập test.',
+    },
+    {
+      prompt: 'Vì sao nên báo cáo lỗi theo từng lát dữ liệu?',
+      options: ['Số trung bình có thể che một nhóm sai nhiều', 'Để tập test trông lớn hơn khi công bố', 'Vì accuracy chung trên tập test không thể nào tính được', 'Để giảm thời gian huấn luyện của model'],
+      answer: 0,
+      explain: 'Lát yếu cho biết cần thu gì.',
+    },
+    {
+      prompt: 'Lấy mẫu phân tầng giúp gì?',
+      options: ['Bảo đảm ca hiếm có đủ mẫu trong tập', 'Làm mọi nhãn chính xác tuyệt đối', 'Bỏ được hoàn toàn bước gán nhãn', 'Giữ đúng y nguyên tỉ lệ các nhóm ở ngoài đời'],
+      answer: 0,
+      explain: 'Đặt chỉ tiêu tối thiểu theo nhóm.',
+    },
+    {
+      prompt: 'Nhiều ảnh của cùng một camera nên chia thế nào?',
+      options: ['Cho cả nhóm vào cùng một tập', 'Chia đều mỗi ảnh vào ba tập', 'Đưa ảnh sáng nhất vào tập test', 'Xáo ngẫu nhiên theo từng ảnh'],
+      answer: 0,
+      explain: 'Tránh rò rỉ giữa các tập.',
+    },
+    {
+      prompt: 'Vì sao nên dùng thuộc tính thay vì nhân số lớp?',
+      options: ['Ít lớp hơn nên dễ gán nhất quán hơn', 'Thuộc tính không cần người gán nhãn', 'Model không thể học quá mười lớp', 'Thuộc tính làm ảnh nhỏ dung lượng hơn'],
+      answer: 0,
+      explain: '5 lớp và 1 thuộc tính dễ hơn 15 lớp.',
+    },
+    {
+      prompt: 'Gặp ca khó chưa có trong guideline thì làm gì?',
+      options: ['Chốt quy ước, ghi lại và rà ảnh đã gán', 'Mỗi người tự quyết theo cảm nhận riêng', 'Xoá ảnh đó khỏi bộ dữ liệu cho gọn', 'Gán vào lớp xuất hiện nhiều nhất'],
+      answer: 0,
+      explain: 'Guideline là nguồn chung duy nhất.',
+    },
+    {
+      prompt: 'Định dạng YOLO lưu hộp thế nào?',
+      options: ['Tâm và kích thước chuẩn hoá theo ảnh', 'Góc trên trái và kích thước theo pixel', 'Hai góc đối diện tính bằng pixel', 'Danh sách đỉnh của một đa giác kín'],
+      answer: 0,
+      explain: 'cx, cy, w, h trong khoảng 0–1.',
+    },
+    {
+      prompt: 'Nội suy keyframe dùng khi nào?',
+      options: ['Gán video, vật di chuyển đều giữa hai mốc', 'Phân loại ảnh tĩnh không có thời gian', 'Chia tập train và test theo tỉ lệ cố định', 'Tính độ đồng thuận giữa nhiều người'],
+      answer: 0,
+      explain: 'Thêm mốc ở nơi đổi hướng.',
+    },
+    {
+      prompt: 'Cohen’s κ khác tỉ lệ trùng thô ở điểm nào?',
+      options: ['Trừ đi phần trùng do may rủi', 'Chỉ tính trên các hộp lớn', 'Cần ít nhất năm người gán', 'Luôn cao hơn tỉ lệ trùng'],
+      answer: 0,
+      explain: 'κ = (po − pe)/(1 − pe).',
+    },
+    {
+      prompt: 'Gold set dùng để làm gì?',
+      options: ['Đo chất lượng người gán bằng đáp án đã chốt', 'Làm dữ liệu train cho model cuối cùng', 'Thay thế hoàn toàn cho tập test khi phát hành model', 'Lưu các ảnh bị hỏng cần xoá đi'],
+      answer: 0,
+      explain: 'Trộn vào công việc hằng ngày.',
+    },
+    {
+      prompt: 'Vì sao 4% lỗi trên mẫu 50 kém tin cậy hơn trên mẫu 1000?',
+      options: ['Khoảng tin cậy rộng hơn nhiều', 'Tỉ lệ lỗi thật chắc chắn cao hơn', 'Mẫu nhỏ luôn toàn là ảnh khó', 'Công thức tỉ lệ không dùng được'],
+      answer: 0,
+      explain: 'Ít mẫu thì bất định lớn.',
+    },
+    {
+      prompt: 'Trong AutoQC, việc gì vẫn nên để người quyết?',
+      options: ['Đổi lớp của một vật khi có nghi vấn', 'Cắt hộp tràn ra về trong khung ảnh', 'Phát hiện lớp không có trong danh sách', 'Đếm số tệp nhãn bị thiếu trong lô'],
+      answer: 0,
+      explain: 'Lỗi về ý nghĩa cần người.',
+    },
+    {
+      prompt: 'Automation bias khi review pre-label là gì?',
+      options: ['Dễ đồng ý với gợi ý dù gợi ý sai', 'Luôn xoá hết gợi ý để vẽ lại', 'Model tự từ chối gán ảnh khó', 'Người duyệt làm việc chậm hơn hẳn khi vẽ tay'],
+      answer: 0,
+      explain: 'Gài lỗi để kiểm tra.',
+    },
+    {
+      prompt: 'Pre-label bằng model kém có thể gây ra điều gì?',
+      options: ['Sửa lâu hơn cả vẽ mới từ đầu', 'Tự động tăng độ đồng thuận', 'Loại bỏ hết nhãn bị sai', 'Làm tập test lớn gấp đôi'],
+      answer: 0,
+      explain: 'Đo thời gian thật trước khi dùng.',
+    },
+    {
+      prompt: 'Mẫu nào đáng nghi là nhãn sai nhất?',
+      options: ['Model rất tự tin vào một lớp khác nhãn', 'Model tự tin đúng bằng nhãn đã gán', 'Ảnh có độ phân giải cao nhất trong cả kho dữ liệu', 'Mẫu nằm cuối trong danh sách tệp'],
+      answer: 0,
+      explain: 'Dùng dự đoán ngoài mẫu.',
+    },
+    {
+      prompt: 'Active learning nên được so với gì?',
+      options: ['Chọn ngẫu nhiên với cùng ngân sách nhãn', 'Gán toàn bộ kho dữ liệu không giới hạn', 'Model chưa từng được huấn luyện lần nào', 'Tập validation của một bài toán khác'],
+      answer: 0,
+      explain: 'Baseline công bằng.',
+    },
+    {
+      prompt: 'Ảnh tổng hợp nên KHÔNG nằm ở đâu?',
+      options: ['Trong tập test quyết định phát hành', 'Trong tập train của thí nghiệm B', 'Trong kho ảnh để người xem thử', 'Trong báo cáo mô tả dữ liệu'],
+      answer: 0,
+      explain: 'Test phải từ môi trường thật.',
+    },
+    {
+      prompt: 'AUC của bộ phân loại nguồn–đích gần 0,5 nghĩa là gì?',
+      options: ['Hai miền khó phân biệt theo đặc trưng đó', 'Hai miền khác nhau hoàn toàn rõ rệt', 'Model chính chỉ đạt độ chính xác khoảng một nửa', 'Một nửa số nhãn trong tập đã bị sai'],
+      answer: 0,
+      explain: 'Gần đoán ngẫu nhiên.',
+    },
+    {
+      prompt: 'PSI dùng để đo gì?',
+      options: ['Phân bố hiện tại lệch bao nhiêu so với gốc', 'Tỉ lệ hộp bị gán sai lớp trong một lô', 'Thời gian xử lý trung bình của pipeline', 'Mức đồng thuận giữa hai người gán trên cùng một lô'],
+      answer: 0,
+      explain: 'Population Stability Index.',
+    },
+    {
+      prompt: 'Data contract quy định gì?',
+      options: ['Trường, kiểu, miền giá trị, độ tươi, chủ sở hữu', 'Kiến trúc model và số tầng cần huấn luyện', 'Giá bán dữ liệu cho từng khách hàng ở bên ngoài công ty', 'Số GPU tối thiểu để chạy bước tiền xử lý'],
+      answer: 0,
+      explain: 'Thoả thuận giữa bên tạo và bên dùng.',
+    },
+    {
+      prompt: 'Bản ghi vi phạm contract nên xử lý ra sao?',
+      options: ['Cách ly kèm lý do để sửa và chạy lại', 'Âm thầm bỏ qua rồi xử lý tiếp', 'Điền số 0 vào mọi trường bị lỗi', 'Dừng toàn bộ hệ thống và không bao giờ chạy lại'],
+      answer: 0,
+      explain: 'Không mất dấu dữ liệu lỗi.',
+    },
+    {
+      prompt: 'Vì sao dataset đã phát hành phải bất biến?',
+      options: ['Để tái lập được model đã train trên nó', 'Để dung lượng lưu trữ luôn nhỏ nhất', 'Vì nhãn không bao giờ có sai sót', 'Để về sau không ai còn cần đọc datasheet nữa'],
+      answer: 0,
+      explain: 'Sửa thì ra phiên bản mới.',
+    },
+    {
+      prompt: 'Lineage cho phép làm gì?',
+      options: ['Truy từ model ngược về dữ liệu và nguồn', 'Tăng độ chính xác mà không cần train', 'Nén ảnh mà không làm mất chi tiết', 'Tự chọn learning rate phù hợp nhất'],
+      answer: 0,
+      explain: 'Biết cái gì sinh ra cái gì.',
+    },
+    {
+      prompt: 'Ghi nguồn gốc từng nhãn (người hay máy) để làm gì?',
+      options: ['Lọc và kiểm lại phần do một nguồn tạo ra', 'Giúp model suy luận nhanh hơn khi chạy', 'Thay thế cho việc đo đồng thuận định kỳ', 'Bảo đảm không bao giờ còn nhãn sai'],
+      answer: 0,
+      explain: 'Cần khi một phiên bản pre-label bị lỗi.',
+    },
+  ],
+  ai21: [
+    {
+      prompt: 'Câu phỏng vấn nào cho bằng chứng tốt nhất?',
+      options: ['Lần gần nhất gặp việc đó bạn làm gì?', 'Bạn có thích ý tưởng này không nhỉ?', 'Bạn sẽ trả bao nhiêu cho ứng dụng?', 'Tính năng này nghe hay đúng không?'],
+      answer: 0,
+      explain: 'Hỏi về việc đã xảy ra.',
+    },
+    {
+      prompt: 'Problem statement tốt nên thế nào?',
+      options: ['Nêu người dùng, vấn đề, chỉ số, không cần chữ AI', 'Bắt đầu bằng tên model sẽ được sử dụng', 'Liệt kê đầy đủ tất cả các màn hình cần thiết kế cho đội', 'Cam kết độ chính xác tuyệt đối 100%'],
+      answer: 0,
+      explain: 'Tránh công nghệ đi tìm việc.',
+    },
+    {
+      prompt: 'Vì sao nên làm baseline bằng luật trước?',
+      options: ['Rẻ và cho con số mà model phải vượt', 'Luật luôn chính xác hơn mọi model', 'Để khỏi phải thu dữ liệu đánh giá', 'Vì LLM không xử lý được tiếng Việt'],
+      answer: 0,
+      explain: 'So sánh công bằng.',
+    },
+    {
+      prompt: 'Trong RICE, điểm thay đổi thế nào khi Effort tăng?',
+      options: ['Giảm, vì Effort nằm ở mẫu số', 'Tăng, vì làm nhiều thì lợi nhiều', 'Không đổi, Effort chỉ để tham khảo', 'Bằng Reach nhân Impact như cũ'],
+      answer: 0,
+      explain: 'R×I×C/E.',
+    },
+    {
+      prompt: 'Nên kiểm giả định nào trước?',
+      options: ['Quan trọng nhất mà còn chưa chắc nhất', 'Dễ kiểm nhất dù không ảnh hưởng gì', 'Cái mà cả đội đã đồng ý từ lâu', 'Giả định về màu sắc của giao diện'],
+      answer: 0,
+      explain: 'Rủi ro lớn nhất trước.',
+    },
+    {
+      prompt: 'Bỏ sót đắt hơn báo nhầm nhiều thì ngưỡng nên thế nào?',
+      options: ['Hạ thấp để bắt được nhiều ca hơn', 'Nâng cao để giảm số ca cảnh báo', 'Giữ 0,5 vì đó là mức trung tính', 'Đặt bằng 1 để không bao giờ nhầm'],
+      answer: 0,
+      explain: 'p* = C_FP/(C_FP + C_FN).',
+    },
+    {
+      prompt: 'Hành động khó hoàn tác nên đặt mức tự chủ nào?',
+      options: ['Chuẩn bị sẵn, người bấm duyệt mới làm', 'Tự làm hoàn toàn để tiết kiệm thời gian cho người', 'Tự làm rồi một tháng sau xem lại', 'Ẩn hành động để người dùng đỡ lo'],
+      answer: 0,
+      explain: 'Sai thì đắt.',
+    },
+    {
+      prompt: '30 ca thử không lỗi nói lên điều gì?',
+      options: ['Tỉ lệ lỗi vẫn có thể gần 10%', 'Tỉ lệ lỗi thật bằng đúng 0%', 'Đủ để tự động hoá mọi việc', 'Lỗi chắc chắn nhỏ hơn 0,1%'],
+      answer: 0,
+      explain: 'Quy tắc 3/n.',
+    },
+    {
+      prompt: 'Khi AI không đủ căn cứ, UX nên làm gì?',
+      options: ['Nói rõ và đưa đường xử lý thủ công', 'Đoán một câu trả lời nghe tự tin', 'Hiện vòng tải cho tới khi có đáp án', 'Đóng cửa sổ chat của người dùng'],
+      answer: 0,
+      explain: 'Fallback là một phần sản phẩm.',
+    },
+    {
+      prompt: '“Quá tin” vào AI được đo bằng gì?',
+      options: ['Tỉ lệ chấp nhận khi AI thực sự sai', 'Tỉ lệ bác bỏ khi AI trả lời đúng', 'Số lượt hỏi trung bình mỗi phiên', 'Thời gian tải trung bình của trang'],
+      answer: 0,
+      explain: 'P(chấp nhận | sai).',
+    },
+    {
+      prompt: 'Wizard of Oz trả lời câu hỏi nào?',
+      options: ['Người ta có dùng tính năng như vậy không', 'Model chịu được bao nhiêu yêu cầu mỗi giây', 'Cơ sở dữ liệu có cần đánh chỉ mục không', 'Chi phí GPU mỗi triệu token là bao nhiêu'],
+      answer: 0,
+      explain: 'Thử hành vi trước khi xây.',
+    },
+    {
+      prompt: 'Lỗi gặp ở 30% người dùng, thử 5 người thì sao?',
+      options: ['Khả năng cao thấy nó ít nhất một lần', 'Chắc chắn đo đúng được tỉ lệ 30%', 'Gần như không bao giờ gặp được lỗi', 'Cần đúng 100 người mới thấy được'],
+      answer: 0,
+      explain: '1 − 0,7⁵ ≈ 83%.',
+    },
+    {
+      prompt: 'PRD cho tính năng AI cần gì khác phần mềm thường?',
+      options: ['Bộ ví dụ và ngưỡng chấp nhận đo được', 'Danh sách mọi câu model sẽ trả lời', 'Cam kết đầu ra giống hệt mỗi lần', 'Sơ đồ chi tiết từng trọng số model'],
+      answer: 0,
+      explain: 'Đầu ra không xác định.',
+    },
+    {
+      prompt: 'Vì sao tách “lỗi nghiêm trọng” thành tiêu chí riêng?',
+      options: ['Trung bình cao không bù được hậu quả lớn', 'Vì accuracy không thể đo trên golden set', 'Để giảm số ca cần người xem xét lại', 'Vì lỗi nghiêm trọng không bao giờ xảy ra'],
+      answer: 0,
+      explain: 'Ngưỡng thường bằng 0.',
+    },
+    {
+      prompt: 'Guardrail metric là gì?',
+      options: ['Chỉ số không được xấu đi khi tối ưu', 'Chỉ số chính mà cả đội muốn đẩy lên', 'Số tính năng phát hành mỗi quý này', 'Tổng số người đã đăng ký tài khoản'],
+      answer: 0,
+      explain: 'Giữ cân bằng cho North Star.',
+    },
+    {
+      prompt: 'Đường retention đi ngang trên mức 0 cho thấy gì?',
+      options: ['Có một nhóm tiếp tục thấy giá trị', 'Sản phẩm không còn ai sử dụng', 'Mọi người dùng đều hài lòng', 'Chi phí vận hành đã bằng không'],
+      answer: 0,
+      explain: 'Dấu hiệu phù hợp thị trường.',
+    },
+    {
+      prompt: 'Xem kết quả A/B nhiều lần rồi dừng khi thấy thắng gây ra gì?',
+      options: ['Tăng tỉ lệ báo động giả', 'Giảm cỡ mẫu cần thiết an toàn', 'Làm chia nhóm bớt ngẫu nhiên', 'Tăng power mà không mất gì'],
+      answer: 0,
+      explain: 'Cần chốt cỡ mẫu trước.',
+    },
+    {
+      prompt: 'Muốn phát hiện mức chênh nhỏ hơn thì cỡ mẫu thế nào?',
+      options: ['Lớn hơn, tỉ lệ nghịch bình phương chênh lệch', 'Nhỏ hơn vì thay đổi nhỏ dễ thấy hơn', 'Không đổi nếu vẫn giữ α bằng 0,05', 'Chỉ phụ thuộc vào số ngày mà thử nghiệm được chạy'],
+      answer: 0,
+      explain: 'n tỉ lệ 1/Δ².',
+    },
+    {
+      prompt: 'PoC trả lời câu hỏi nào?',
+      options: ['Về kỹ thuật có làm được không', 'Có chạy bền cho mọi người dùng không', 'Nên định giá gói cao cấp bao nhiêu', 'Thị phần sau ba năm là bao nhiêu'],
+      answer: 0,
+      explain: 'Pilot mới hỏi về giá trị thật.',
+    },
+    {
+      prompt: 'Cổng go/no-go nên được chốt khi nào?',
+      options: ['Trước khi chạy pilot', 'Sau khi đã xem hết số liệu', 'Khi ngân sách sắp cạn', 'Sau khi đã phát hành rộng'],
+      answer: 0,
+      explain: 'Tránh chỉnh tiêu chí theo kết quả.',
+    },
+    {
+      prompt: 'Chi phí mỗi việc ĐÚNG khác chi phí mỗi lượt gọi ở đâu?',
+      options: ['Tính cả lượt hỏng và công người xử lý', 'Chỉ tính giá token của lượt thành công', 'Bỏ qua toàn bộ chi phí hạ tầng chạy', 'Luôn thấp hơn chi phí của mỗi lượt gọi'],
+      answer: 0,
+      explain: 'Chia cho tỉ lệ thành công.',
+    },
+    {
+      prompt: 'Định giá cố định khi chi phí theo lượt có rủi ro gì?',
+      options: ['Người dùng nặng làm biên lãi âm', 'Không ai có thể dự trù ngân sách', 'Doanh thu tăng quá nhanh khó ghi', 'Model tự giảm chất lượng trả lời'],
+      answer: 0,
+      explain: 'Cần hạn mức hoặc bậc giá.',
+    },
+    {
+      prompt: 'Roadmap theo giả thuyết ghi gì?',
+      options: ['Điều cần chứng minh và bằng chứng đi tiếp', 'Chỉ danh sách tính năng kèm ngày giao cố định', 'Tên model sẽ dùng trong năm năm tới', 'Số dòng code dự kiến của mỗi người'],
+      answer: 0,
+      explain: 'Quyết định dựa trên bằng chứng.',
+    },
+    {
+      prompt: 'Mô hình đáng chọn khi so model lớn và nhỏ là model có gì?',
+      options: ['Chi phí mỗi việc đúng thấp và đạt ngưỡng', 'Giá mỗi token thấp nhất trong bảng giá hiện hành', 'Số tham số lớn nhất hiện đang có', 'Điểm benchmark công khai cao nhất'],
+      answer: 0,
+      explain: 'Phải tính cả phần người xử lý.',
+    },
   ],
   da01: [
     {
@@ -739,6 +1126,8 @@ function moduleNumericKeys(modId) {
     ai18: ['fairness_dir', 'eo_gap', 'total_latency'],
     da01: ['rrf_score', 'kv_cache', 'roofline_tps'],
     ai19: ['conv_out', 'iou'],
+    ai20: ['kappa', 'yolo_x'],
+    ai21: ['threshold_p', 'unit_cost'],
   };
   return map[modId] || ['vram_train', 'attn_scale'];
 }

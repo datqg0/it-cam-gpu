@@ -1,0 +1,547 @@
+=== 1
+@goal Hiểu vòng đời dữ liệu của một dự án AI
+@goal Biết khi nào sửa dữ liệu đáng hơn đổi model
+## Vòng đời
+!fig cycle | Dữ liệu không làm một lần rồi thôi
+xác định bài toán
+thu thập
+gán nhãn
+kiểm chất lượng
+train và xem lỗi
+!end
+## Data-centric
+Cách làm quen thuộc là giữ dữ liệu, đổi model. Data-centric làm ngược lại: **giữ model và cấu hình, sửa dữ liệu**, rồi đo lại trên cùng tập test.
+Sai số có thể tách thành ba phần:
+$$ \text{lỗi} \approx \underbrace{\text{lỗi không tránh được}}_{\text{mơ hồ thật}} + \underbrace{\text{lỗi do model}}_{\text{thiếu năng lực}} + \underbrace{\text{lỗi do dữ liệu}}_{\text{nhãn sai, thiếu ca}} $$
+> Đây là cách nghĩ để tìm nguyên nhân, không phải công thức đo chính xác từng phần.
+~~~py slices.py
+# (lát dữ liệu, số ảnh test, số ảnh sai, số ảnh train cùng loại)
+rows = [("ban ngày", 800, 40, 5000), ("ban đêm", 150, 45, 120), ("mưa", 50, 12, 60)]
+total = sum(r[2] for r in rows)
+for name, n, err, train in rows:
+    print(f"{name:9s} tỉ lệ lỗi {err/n:5.1%} | đóng góp {err/total:4.0%} tổng lỗi | train {train}")
+~~~
+~~~out
+ban ngày  tỉ lệ lỗi  5.0% | đóng góp  41% tổng lỗi | train 5000
+ban đêm   tỉ lệ lỗi 30.0% | đóng góp  46% tổng lỗi | train 120
+mưa       tỉ lệ lỗi 24.0% | đóng góp  12% tổng lỗi | train 60
+~~~
+Lát "ban đêm" lỗi cao và ít dữ liệu train: thu thêm ở đó thường lợi hơn đổi backbone.
+| Triệu chứng | Nghi ngờ |
+| lỗi dồn vào một lát ít mẫu | thiếu dữ liệu |
+| train loss không giảm được ở vài mẫu | nhãn sai hoặc mâu thuẫn |
+| mọi lát đều kém | model hoặc đầu vào |
+!! Chỉ sửa một thứ mỗi vòng và giữ nguyên tập test, nếu không bạn không biết cái gì đã giúp.
+?? Vì sao accuracy chung 90% vẫn có thể là sản phẩm không dùng được?
+=> Một lát quan trọng (ví dụ ban đêm) có thể sai rất nhiều mà bị số chung che đi.
+
+=== 2
+@goal Chọn mẫu đại diện cho môi trường thật
+@goal Chia train, validation, test không rò rỉ
+## Bắt đầu từ nơi sẽ dùng
+Liệt kê điều kiện thật: thiết bị, ánh sáng, người dùng, mùa, vùng. Mỗi chiều là một cột metadata, lưu **ngay lúc thu**.
+## Lấy mẫu phân tầng
+Lấy ngẫu nhiên thì ca hiếm gần như biến mất. Phân tầng đặt chỉ tiêu cho từng nhóm:
+$$ n_h = \max\Big(n_{\min},\ n\cdot\frac{N_h}{N}\Big) $$
+~~~py stratify.py
+pool = {"ngày": 9000, "đêm": 800, "mưa": 150, "sương mù": 50}
+n, n_min = 1000, 40
+total = sum(pool.values())
+quota = {k: min(v, max(n_min, round(n * v / total))) for k, v in pool.items()}
+print(quota, "| tổng", sum(quota.values()))
+~~~
+~~~out
+{'ngày': 900, 'đêm': 80, 'mưa': 40, 'sương mù': 40} | tổng 1060
+~~~
+Tổng có thể vượt $n$ một chút; khi báo cáo, nhớ rằng tỉ lệ trong tập đã khác tỉ lệ ngoài đời.
+## Chia theo nhóm
+!fig compare | Cách chia quyết định con số có thật không
+# Sai: chia theo ảnh
+khung gần trùng ở hai tập
+điểm val đẹp giả
+ra thực tế thì tụt
+# Đúng: chia theo nhóm
+theo người, camera, phiên
+test giống tình huống mới
+điểm thấp hơn nhưng tin được
+!end
+~~~py group_split.py
+import hashlib
+def split(group_id):
+    h = int(hashlib.sha1(group_id.encode()).hexdigest(), 16) % 100
+    return "train" if h < 70 else "val" if h < 85 else "test"
+
+for g in ["cam01", "cam02", "cam03", "cam04", "cam05", "cam06"]:
+    print(g, "→", split(g))
+~~~
+~~~out
+cam01 → train
+cam02 → train
+cam03 → val
+cam04 → val
+cam05 → train
+cam06 → train
+~~~
+> Băm theo id nhóm giúp một nhóm luôn rơi vào cùng một tập, kể cả khi thêm dữ liệu sau này.
+!! Tập test để dành cho quyết định cuối. Chỉnh đi chỉnh lại theo test thì nó thành tập validation.
+?? Dữ liệu y tế có nhiều ảnh mỗi bệnh nhân thì chia theo gì?
+=> Theo bệnh nhân, để không có người nào xuất hiện ở cả hai tập.
+
+=== 3
+@goal Thiết kế bộ lớp rõ ràng, không chồng lấn
+@goal Viết guideline để hai người gán ra cùng kết quả
+## Taxonomy
+Bộ lớp tốt: mỗi vật thuộc **đúng một** lớp, có lớp cho phần còn lại, và mức chi tiết đủ cho quyết định nghiệp vụ.
+!fig flow | Ví dụ cây lớp phương tiện
+phương tiện
+hai bánh :: xe máy, xe đạp || bốn bánh trở lên :: ô tô, buýt, tải
+thuộc tính riêng: bị che, bị cắt, đang đỗ
+!end
+Dùng **thuộc tính** thay vì nhân số lớp: 5 loại xe × 3 trạng thái là 15 lớp, còn 5 lớp kèm một thuộc tính thì dễ gán hơn.
+## Guideline phải trả lời ca khó
+| Tình huống | Quy ước cần chốt |
+| bị che một phần | vẽ phần thấy hay ước lượng cả vật |
+| hình vật trên biển quảng cáo | có gán không |
+| xe chở xe | gán một hay hai |
+| quá nhỏ | ngưỡng pixel nào thì bỏ qua |
+~~~yaml guideline.yaml
+class: xe_may
+include: [xe máy đang chạy, xe máy đỗ]
+exclude: [hình vẽ trên biển, xe đồ chơi]
+box: ôm sát phần nhìn thấy, gồm người ngồi = không
+min_size_px: 12
+when_unsure: gắn cờ "can_xem_lai"
+~~~
+~~~py lint_rules.py
+rules = {"include": True, "exclude": True, "occlusion": False, "min_size": True, "example_images": False}
+missing = [k for k, ok in rules.items() if not ok]
+print(f"đủ {len(rules) - len(missing)}/{len(rules)} mục, còn thiếu: {missing}")
+~~~
+~~~out
+đủ 3/5 mục, còn thiếu: ['occlusion', 'example_images']
+~~~
+Mỗi lớp nên có ảnh ví dụ đúng và **sai**. Guideline có phiên bản; đổi quy ước thì ghi ngày và gán lại phần bị ảnh hưởng.
+!! Đừng viết guideline rồi giao cả lô. Cho mọi người gán thử vài chục ảnh chung, họp hiệu chỉnh, rồi mới làm thật.
+?? Người gán hỏi một ca chưa có trong guideline thì làm gì?
+=> Chốt quy ước, ghi vào guideline kèm ảnh, báo cả nhóm và rà lại các ảnh đã gán theo cách khác.
+
+=== 4
+@goal Chọn đúng kiểu nhãn cho bài toán
+@goal Chuyển đổi giữa định dạng COCO và YOLO
+## Các kiểu nhãn
+| Kiểu | Dùng cho | Công sức tương đối |
+| nhãn ảnh | phân loại | thấp |
+| hộp | detection | vừa |
+| polygon, mask | segmentation | cao |
+| keypoint | tư thế người, mặt | cao |
+| track ID | video | cao |
+Keypoint theo quy ước COCO có 17 điểm cơ thể, mỗi điểm kèm cờ: không gán, bị che, nhìn thấy.
+## Định dạng hộp
+COCO lưu $[x, y, w, h]$ theo pixel, góc trên trái. YOLO lưu tâm và kích thước đã chuẩn hoá:
+$$ c_x = \frac{x + w/2}{W}, \quad c_y = \frac{y + h/2}{H}, \quad \bar w = \frac wW, \quad \bar h = \frac hH $$
+~~~py convert.py
+def coco_to_yolo(box, W, H):
+    x, y, w, h = box
+    return [(x + w/2) / W, (y + h/2) / H, w / W, h / H]
+
+def yolo_to_coco(box, W, H):
+    cx, cy, w, h = box
+    return [(cx - w/2) * W, (cy - h/2) * H, w * W, h * H]
+
+y = coco_to_yolo([100, 50, 200, 100], 640, 480)
+print([round(v, 4) for v in y])
+print([round(v, 1) for v in yolo_to_coco(y, 640, 480)])
+~~~
+~~~out
+[0.3125, 0.2083, 0.3125, 0.2083]
+[100.0, 50.0, 200.0, 100.0]
+~~~
+## Video: keyframe và nội suy
+Không cần vẽ từng khung: gán ở khung mốc rồi nội suy, sau đó sửa chỗ lệch.
+$$ b_t = b_a + \frac{t-a}{c-a}\,(b_c - b_a), \qquad a \le t \le c $$
+~~~py interpolate.py
+a, c = (0, [10, 10, 50, 50]), (10, [110, 30, 150, 70])
+for t in (0, 3, 5, 10):
+    r = (t - a[0]) / (c[0] - a[0])
+    print(f"khung {t:2d}: {[round(p + r * (q - p)) for p, q in zip(a[1], c[1])]}")
+~~~
+~~~out
+khung  0: [10, 10, 50, 50]
+khung  3: [40, 16, 80, 56]
+khung  5: [60, 20, 100, 60]
+khung 10: [110, 30, 150, 70]
+~~~
+!fig flow | Gán ID theo vết trong video
+gán hộp và ID ở khung mốc
+công cụ nội suy các khung giữa
+sửa nơi vật đổi hướng hoặc bị che
+kiểm không đổi ID sau che khuất
+!end
+!! Luôn vẽ lại nhãn lên ảnh sau khi chuyển định dạng. Lỗi nhầm $(x,y,w,h)$ với $(x_1,y_1,x_2,y_2)$ không làm code báo lỗi.
+?? Vật chuyển động cong thì nội suy tuyến tính sai ở đâu, sửa thế nào?
+=> Sai ở giữa hai mốc; thêm keyframe tại chỗ đổi hướng.
+
+=== 5
+@goal Tính Cohen's κ và hiểu vì sao hơn tỉ lệ trùng
+@goal Đo đồng thuận cho hộp và mask
+## Trùng nhau chưa đủ
+Nếu 90% ảnh là "bình thường", hai người đoán bừa cũng trùng rất nhiều. Kappa trừ đi phần trùng do may rủi:
+$$ \kappa = \frac{p_o - p_e}{1 - p_e}, \qquad p_e = \sum_k p_{A,k}\,p_{B,k} $$
+~~~py kappa.py
+from collections import Counter
+def kappa(a, b):
+    n = len(a)
+    po = sum(x == y for x, y in zip(a, b)) / n
+    ca, cb = Counter(a), Counter(b)
+    pe = sum(ca[k] * cb[k] for k in ca) / n**2
+    return po, (po - pe) / (1 - pe)
+
+A = ["ok"]*90 + ["loi"]*10
+B = ["ok"]*85 + ["loi"]*5 + ["ok"]*5 + ["loi"]*5
+po, k = kappa(A, B)
+print(f"trùng {po:.0%} | kappa {k:.2f}")
+~~~
+~~~out
+trùng 90% | kappa 0.44
+~~~
+Trùng 90% nhưng kappa chỉ ở mức vừa: hai người chưa thống nhất về lớp "lỗi".
+| Kappa | Cách đọc thường dùng |
+| dưới 0,4 | yếu, xem lại guideline |
+| 0,4 – 0,6 | vừa |
+| 0,6 – 0,8 | khá |
+| trên 0,8 | tốt |
+> Các mốc này là quy ước tham khảo; ngưỡng chấp nhận tuỳ rủi ro của bài toán.
+## Hộp và mask
+Ghép các vật giữa hai người theo IoU, rồi tính tỉ lệ vật khớp:
+$$ \text{agreement} = \frac{2 \cdot \text{số cặp khớp}}{n_A + n_B} $$
+!fig flow | Một vòng hiệu chỉnh
+mọi người gán cùng một bộ ảnh
+tính đồng thuận theo từng lớp
+họp các ca bất đồng
+sửa guideline → gán thử lại
+!end
+Nhiều người hơn hai hoặc có ô trống thì dùng Fleiss' kappa hoặc Krippendorff's alpha.
+!! Số trung bình che lớp khó. Luôn xem đồng thuận theo **từng lớp**.
+?? $p_o = p_e$ thì kappa bằng bao nhiêu và nghĩa là gì?
+=> Bằng 0: đồng thuận không hơn ngẫu nhiên.
+
+=== 6
+@goal Dùng gold set để đo người gán
+@goal Quyết định Release, Hold hay Rework bằng số liệu
+## Gold set
+Một tập nhỏ đã được người giỏi gán và đối chiếu kỹ. Trộn lẫn vào việc hằng ngày để đo chất lượng mà người gán không biết ảnh nào.
+## Kiểm mẫu
+Không xem hết được thì lấy mẫu. Nếu thấy $k$ lỗi trong $n$ mẫu, ước lượng $\hat p = k/n$ kèm khoảng tin cậy Wilson:
+$$ \text{khoảng} = \frac{m \pm h}{1 + z^2/n}, \qquad m = \hat p + \frac{z^2}{2n} $$
+$$ h = z\sqrt{\frac{\hat p(1-\hat p)}{n} + \frac{z^2}{4n^2}} $$
+~~~py wilson.py
+import math
+def wilson(k, n, z=1.96):
+    p = k / n
+    d = 1 + z*z/n
+    mid = (p + z*z/(2*n)) / d
+    half = z * math.sqrt(p*(1-p)/n + z*z/(4*n*n)) / d
+    return mid - half, mid + half
+
+for k, n in [(2, 50), (8, 200), (40, 1000)]:
+    lo, hi = wilson(k, n)
+    print(f"{k:3d}/{n:4d} = {k/n:.0%} → khoảng 95%: {lo:.1%} – {hi:.1%}")
+~~~
+~~~out
+  2/  50 = 4% → khoảng 95%: 1.1% – 13.5%
+  8/ 200 = 4% → khoảng 95%: 2.0% – 7.7%
+ 40/1000 = 4% → khoảng 95%: 3.0% – 5.4%
+~~~
+Cùng tỉ lệ 4% nhưng mẫu 50 để lại độ bất định rất rộng.
+!fig flow | Cổng chất lượng cho một lô
+lấy mẫu kiểm tra
+tính tỉ lệ lỗi và cận trên
+cận trên dưới ngưỡng → Release
+lỗi có hệ thống → Rework || chưa đủ chắc → Hold, kiểm thêm
+!end
+| Quyết định | Khi nào | Việc tiếp |
+| Release | chắc chắn dưới ngưỡng | đóng phiên bản |
+| Hold | chưa đủ bằng chứng | tăng mẫu kiểm |
+| Rework | vượt ngưỡng | sửa guideline, gán lại phần liên quan |
+!! Chốt ngưỡng **trước** khi xem số. Chọn ngưỡng sau khi thấy kết quả thì cổng nào cũng qua.
+?? Kiểm 30 mẫu không thấy lỗi, có kết luận lỗi bằng 0 không?
+=> Không; với n = 30 cận trên 95% vẫn khoảng 11%.
+
+=== 7
+@goal Viết các luật kiểm nhãn chạy tự động
+@goal Đưa cổng chất lượng vào pipeline
+## Máy kiểm luật, người kiểm nghĩa
+Lỗi có quy tắc rõ (hộp ra ngoài ảnh, lớp không tồn tại, trùng lặp) để máy bắt. Việc đúng sai về ý nghĩa vẫn cần người.
+~~~py autoqc.py
+def iou(a, b):
+    w = max(0, min(a[2], b[2]) - max(a[0], b[0])); h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = w * h
+    return inter / ((a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - inter or 1)
+
+def check(boxes, W, H, classes):
+    out = []
+    for i, (c, x1, y1, x2, y2) in enumerate(boxes):
+        if c not in classes: out.append((i, "lop_la"))
+        if x2 <= x1 or y2 <= y1: out.append((i, "hop_rong"))
+        if x1 < 0 or y1 < 0 or x2 > W or y2 > H: out.append((i, "ra_ngoai"))
+        for j in range(i):
+            if boxes[j][0] == c and iou(boxes[j][1:], (x1, y1, x2, y2)) > 0.9:
+                out.append((i, "trung_lap"))
+    return out
+
+boxes = [("car", 10, 10, 90, 60), ("car", 11, 10, 90, 61), ("cat", 0, 0, 20, 20), ("car", 600, 20, 700, 80)]
+for err in check(boxes, 640, 480, {"car"}):
+    print(err)
+~~~
+~~~out
+(1, 'trung_lap')
+(2, 'lop_la')
+(3, 'ra_ngoai')
+~~~
+## Ý kiến thứ hai
+Chạy một model độc lập rồi đánh dấu chỗ **bất đồng** với nhãn: model thấy mà nhãn không có, hoặc ngược lại. Đây là gợi ý để xem, không phải sự thật.
+!fig flow | Một lệnh chạy cả pipeline
+kiểm luật → sửa tự động các lỗi an toàn
+model đối chiếu → hàng đợi cho người xem
+người quyết định
+cổng: Release / Hold / Rework
+!end
+Trả mã thoát khác nhau cho từng quyết định để CI dừng đúng lúc:
+$$ \text{tỉ lệ cảnh báo} = \frac{\text{ảnh còn cảnh báo, kể cả chưa xem}}{\text{tổng ảnh}} $$
+~~~text exit-codes.txt
+0  → Release
+10 → Hold
+20 → Rework
+~~~
+!! Tự sửa chỉ dành cho lỗi không mơ hồ (cắt hộp về trong ảnh). Đổi lớp của một vật phải do người duyệt.
+?? Vì sao ảnh chưa được xem vẫn tính vào tỉ lệ cảnh báo?
+=> Để không thể "qua cổng" chỉ vì thiếu ngân sách review.
+
+=== 8
+@goal Dùng model để gán nháp và đo lợi ích thật
+@goal Tránh automation bias khi review
+## Pre-label
+Model (detector, SAM) đề xuất, người duyệt sửa. Lợi khi sửa nhanh hơn vẽ mới.
+$$ t = t_{\text{xem}} + p_{\text{sửa}}\, t_{\text{sửa}} + p_{\text{thiếu}}\, t_{\text{vẽ}} $$
+~~~py prelabel.py
+t_draw = 12.0                       # giây/vật khi vẽ tay (số giả định)
+def assisted(p_fix, p_miss, t_view=2.0, t_fix=8.0):
+    return t_view + p_fix * t_fix + p_miss * t_draw
+
+for name, fix, miss in [("model tốt", 0.15, 0.05), ("model vừa", 0.45, 0.20), ("model kém", 0.80, 0.50)]:
+    t = assisted(fix, miss)
+    print(f"{name}: {t:4.1f} s/vật → {'lợi' if t < t_draw else 'hại'} {abs(1 - t/t_draw):.0%}")
+~~~
+~~~out
+model tốt:  3.8 s/vật → lợi 68%
+model vừa:  8.0 s/vật → lợi 33%
+model kém: 14.4 s/vật → hại 20%
+~~~
+Model kém làm chậm hơn cả gán tay.
+!fig plot | Thời gian mỗi vật theo tỉ lệ phải sửa (số giả định)
+có pre-label = 2 + 8*x + 12*0.1
+vẽ tay = 12
+@x 0 1 tỉ lệ phải sửa
+@y giây
+!end
+## Automation bias
+Người duyệt dễ bấm "đồng ý" cho gợi ý trông hợp lý, nhất là khi mệt.
+| Cách giảm | Làm gì |
+| gài lỗi cố ý | xem người duyệt có bắt được |
+| review mù một phần | một số ảnh gán không có gợi ý để so |
+| đo theo người | tỉ lệ sửa bất thường thấp là dấu hiệu |
+!! Nhãn sinh từ model rồi train lại chính model đó sẽ củng cố lỗi cũ. Ghi rõ nguồn gốc từng nhãn: người, máy, hay máy có người duyệt.
+?? Vì sao cần lưu nguồn gốc nhãn?
+=> Để lọc, kiểm lại hoặc gỡ riêng phần do một phiên bản model tạo ra khi nó sai.
+
+=== 9
+@goal Tìm mẫu nghi nhãn sai
+@goal Chọn mẫu đáng gán nhất bằng active learning
+## Nhãn sai
+Dự đoán ngoài mẫu (cross-validation) mà rất tự tin **khác** nhãn thì đáng xem lại.
+$$ \text{nghi ngờ}_i = 1 - \hat p_i(y_i) $$
+~~~py label_errors.py
+items = [("a01", "mèo", {"mèo": 0.96, "chó": 0.04}), ("a02", "mèo", {"mèo": 0.03, "chó": 0.97}),
+         ("a03", "chó", {"mèo": 0.45, "chó": 0.55}), ("a04", "chó", {"mèo": 0.01, "chó": 0.99})]
+for name, y, p in sorted(items, key=lambda r: r[2][r[1]]):
+    print(f"{name}: nhãn {y:4s} | nghi ngờ {1 - p[y]:.2f}")
+~~~
+~~~out
+a02: nhãn mèo  | nghi ngờ 0.97
+a03: nhãn chó  | nghi ngờ 0.45
+a01: nhãn mèo  | nghi ngờ 0.04
+a04: nhãn chó  | nghi ngờ 0.01
+~~~
+## Active learning
+Có hàng vạn ảnh chưa gán, ngân sách vài trăm. Chọn theo độ không chắc chắn, ví dụ entropy:
+$$ H(p) = -\sum_k p_k \log p_k $$
+!fig cycle | Vòng active learning
+train trên tập đang có
+chấm ảnh chưa gán
+chọn ảnh khó và đa dạng
+người gán
+!end
+~~~py entropy.py
+import math
+pool = {"u1": [0.98, 0.01, 0.01], "u2": [0.34, 0.33, 0.33], "u3": [0.55, 0.44, 0.01], "u4": [0.80, 0.15, 0.05]}
+H = lambda p: -sum(x * math.log(x) for x in p if x > 0)
+ranked = sorted(pool, key=lambda k: -H(pool[k]))
+print([(k, round(H(pool[k]), 2)) for k in ranked])
+print("gán trước:", ranked[:2])
+~~~
+~~~out
+[('u2', 1.1), ('u3', 0.74), ('u4', 0.61), ('u1', 0.11)]
+gán trước: ['u2', 'u3']
+~~~
+Chỉ chọn theo độ khó sẽ lấy về nhiều ảnh gần giống nhau hoặc ảnh hỏng. Gom cụm embedding rồi chọn rải đều.
+!! Luôn so với **chọn ngẫu nhiên** cùng ngân sách. Active learning không phải lúc nào cũng thắng.
+?? Tập test có nên lấy từ các mẫu active learning chọn không?
+=> Không; chúng thiên về ca khó, test phải đại diện cho phân bố thật.
+
+=== 10
+@goal Biết dữ liệu tổng hợp giúp và hại ở đâu
+@goal Đo domain gap giữa nguồn và đích
+## Ba nguồn bổ sung
+| Nguồn | Hợp khi | Rủi ro |
+| augmentation | thiếu biến thiên ánh sáng, góc | tạo ảnh phi thực tế |
+| render 3D, mô phỏng | cần nhãn chính xác, ca hiếm | nhìn "giả" |
+| model sinh ảnh | cần đa dạng bối cảnh | nhãn sai, lặp mẫu |
+## Domain gap
+Train ban ngày, dùng ban đêm thì phân bố đầu vào đã khác. Đo nhanh bằng cách train một bộ phân loại "nguồn hay đích": AUC gần 0,5 là khó phân biệt, gần 1 là khác xa.
+$$ \text{gap} = \text{mAP}_{\text{nguồn}} - \text{mAP}_{\text{đích}} $$
+~~~py domain_gap.py
+import numpy as np
+rng = np.random.default_rng(0)
+day, night = rng.normal(140, 25, 500), rng.normal(60, 25, 500)     # độ sáng trung bình mỗi ảnh
+night_aug = rng.normal(140, 25, 500) * rng.uniform(0.3, 1.0, 500)  # ảnh ngày bị làm tối
+
+def auc(a, b):
+    return (a[:, None] > b[None, :]).mean()
+
+print(f"ngày so đêm          : AUC {auc(day, night):.2f}")
+print(f"ngày+tăng tối so đêm : AUC {auc(night_aug, night):.2f}")
+~~~
+~~~out
+ngày so đêm          : AUC 0.99
+ngày+tăng tối so đêm : AUC 0.76
+~~~
+AUC tiến về 0,5 nghĩa là đặc trưng này đã gần đích hơn. Ảnh đêm thật còn có nhiễu và đèn chói mà chỉ giảm sáng không tạo được.
+!fig flow | Thử nghiệm cho công bằng
+tập test lấy từ đích thật, khoá lại
+A: chỉ dữ liệu thật
+B: thật + tổng hợp
+cùng cấu hình, nhiều seed → so khoảng dao động
+!end
+!! Không bao giờ để ảnh tổng hợp trong tập test dùng để quyết định phát hành.
+?? Chênh 0,5 điểm mAP giữa A và B trong khi hai seed chênh 1 điểm thì kết luận gì?
+=> Chưa kết luận được; khác biệt nằm trong nhiễu.
+
+=== 11
+@goal Viết data contract cho một nguồn dữ liệu
+@goal Phát hiện drift bằng PSI
+## Data contract
+Thoả thuận giữa bên tạo và bên dùng dữ liệu: trường nào, kiểu gì, khoảng giá trị, độ tươi, ai chịu trách nhiệm.
+~~~yaml contract.yaml
+dataset: camera_events
+owner: team-thu-thap
+freshness: 1h
+fields:
+  camera_id: {type: string, required: true}
+  brightness: {type: float, min: 0, max: 255}
+on_violation: quarantine
+~~~
+~~~py validate.py
+schema = {"camera_id": (str, None), "brightness": (float, (0, 255))}
+def validate(row):
+    for name, (typ, rng) in schema.items():
+        if name not in row: return f"thiếu {name}"
+        if not isinstance(row[name], typ): return f"sai kiểu {name}"
+        if rng and not rng[0] <= row[name] <= rng[1]: return f"ngoài khoảng {name}"
+    return "ok"
+
+for r in [{"camera_id": "c1", "brightness": 120.0}, {"brightness": 90.0}, {"camera_id": "c2", "brightness": 999.0}]:
+    print(validate(r))
+~~~
+~~~out
+ok
+thiếu camera_id
+ngoài khoảng brightness
+~~~
+## Drift
+So phân bố hiện tại $q$ với phân bố lúc train $p$ theo từng khoảng:
+$$ \mathrm{PSI} = \sum_i (q_i - p_i)\ln\frac{q_i}{p_i} $$
+~~~py psi.py
+import math
+def psi(p, q):
+    return sum((b - a) * math.log(b / a) for a, b in zip(p, q))
+
+train = [0.10, 0.20, 0.40, 0.20, 0.10]
+print(f"tuần 1: {psi(train, [0.11, 0.19, 0.40, 0.20, 0.10]):.3f}")
+print(f"tuần 8: {psi(train, [0.30, 0.30, 0.25, 0.10, 0.05]):.3f}")
+~~~
+~~~out
+tuần 1: 0.001
+tuần 8: 0.435
+~~~
+!fig bars | Quy ước đọc PSI hay dùng (ngưỡng tham khảo)
+@unit PSI
+ổn định, dưới = 0.1 ; 0,1
+cần xem, đến = 0.25 ; 0,25
+!end
+Sáu chiều chất lượng hay kiểm: đủ, đúng, nhất quán, kịp thời, duy nhất, hợp lệ.
+!! Drift đầu vào không chắc làm model tệ đi, và không drift không bảo đảm vẫn tốt. Vẫn phải lấy mẫu gán nhãn để đo chất lượng thật.
+?? Bản ghi vi phạm contract nên xoá hay cách ly?
+=> Cách ly kèm lý do, để sửa nguồn và xử lý lại được.
+
+=== 12
+@goal Đóng gói dataset có phiên bản và truy vết được
+@goal Bàn giao kèm tài liệu và ràng buộc sử dụng
+## Phiên bản
+Dataset đã phát hành là **bất biến**. Sửa nhãn thì ra phiên bản mới, không ghi đè.
+~~~py manifest.py
+import hashlib, json
+files = {"images/001.jpg": b"anh-1", "labels/001.txt": b"0 0.5 0.5 0.2 0.3"}
+manifest = {"version": "clean_v1", "guideline": "v3",
+            "files": {k: hashlib.sha256(v).hexdigest()[:12] for k, v in files.items()}}
+manifest["digest"] = hashlib.sha256(json.dumps(manifest["files"], sort_keys=True).encode()).hexdigest()[:12]
+print(json.dumps(manifest, indent=1))
+~~~
+~~~out
+{
+ "version": "clean_v1",
+ "guideline": "v3",
+ "files": {
+  "images/001.jpg": "3195ae74196d",
+  "labels/001.txt": "6f68b49a3033"
+ },
+ "digest": "e6fbe0884348"
+}
+~~~
+Chỉ một byte đổi là digest đổi, nên biết model nào train trên đúng dữ liệu nào.
+## Lineage
+!fig flow | Truy từ model về nguồn
+ảnh thô :: nguồn, quyền dùng
+nhãn :: guideline, người gán, công cụ
+dataset clean_v1 :: manifest
+model :: commit, cấu hình, điểm test
+!end
+## Datasheet bàn giao
+| Mục | Trả lời câu hỏi |
+| mục đích | dùng và **không** nên dùng cho việc gì |
+| thành phần | số mẫu theo lớp, theo lát |
+| cách thu và gán | ai, khi nào, quy ước nào |
+| hạn chế | ca còn thiếu, thiên lệch đã biết |
+| quyền | giấy phép, đồng thuận, hạn lưu |
+## Riêng tư
+Làm mờ mặt và biển số nếu bài toán không cần; hạn chế quyền truy cập; có cách xoá dữ liệu của một người và biết phiên bản nào bị ảnh hưởng:
+$$ \text{phiên bản ảnh hưởng} = \{ v : \text{mẫu cần xoá} \in \text{manifest}(v) \} $$
+~~~py affected.py
+versions = {"v1": {"001", "002"}, "v2": {"001", "002", "003"}, "v3": {"003", "004"}}
+print("xoá mẫu 002 ảnh hưởng:", [v for v, s in versions.items() if "002" in s])
+~~~
+~~~out
+xoá mẫu 002 ảnh hưởng: ['v1', 'v2']
+~~~
+!! Người nhận chạy lại được bằng một lệnh và ra đúng số liệu trong báo cáo thì mới gọi là bàn giao xong.
+?? Vì sao không sửa trực tiếp nhãn trong phiên bản đã phát hành?
+=> Mất khả năng tái lập: model cũ sẽ không còn khớp với dữ liệu đã train nó.

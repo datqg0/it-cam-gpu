@@ -709,3 +709,147 @@ FPS thật 27 | nếu chỉ tính model 50
 !! Trên điện thoại, máy nóng sẽ hạ xung. Đo sau vài phút chạy liên tục, không chỉ vài khung đầu.
 ?? INT8 làm mAP giảm nhiều thì thử gì?
 => Đổi tập và cách hiệu chuẩn, giữ FP16 cho tầng nhạy, hoặc quantization-aware training.
+
+=== 13
+@goal Hiểu dữ liệu point cloud và hộp 3D
+@goal Lọc mặt đất và hạ mẫu bằng voxel
+## Point cloud
+LiDAR hoặc camera độ sâu cho một tập điểm $(x, y, z)$, thường kèm cường độ. Tập này **không có thứ tự** và thưa dần theo khoảng cách.
+!fig flow | Ba cách đưa vào mạng
+point cloud
+xử lý trực tiếp từng điểm :: PointNet || chia voxel 3D :: VoxelNet, SECOND
+ép xuống nhìn từ trên (BEV) :: PointPillars
+detector → hộp 3D
+!end
+PointNet dùng một hàm đối xứng nên đổi thứ tự điểm không đổi kết quả:
+$$ f(x_1,\dots,x_n) = g\big(\max_i h(x_i)\big) $$
+~~~py pointnet_idea.py
+import numpy as np
+rng = np.random.default_rng(0)
+pts = rng.standard_normal((100, 3)); W = rng.standard_normal((3, 8))
+feat = lambda p: np.maximum(p @ W, 0).max(axis=0)
+print("đổi thứ tự điểm, đặc trưng giữ nguyên:", np.allclose(feat(pts), feat(rng.permutation(pts))))
+~~~
+~~~out
+đổi thứ tự điểm, đặc trưng giữ nguyên: True
+~~~
+## Tiền xử lý
+~~~py voxel.py
+import numpy as np
+rng = np.random.default_rng(0)
+ground = np.c_[rng.uniform(-10, 10, (4000, 2)), rng.normal(0, 0.03, 4000)]
+car = rng.uniform([2, 1, 0.3], [6, 3, 1.7], (600, 3))
+pts = np.vstack([ground, car])
+above = pts[pts[:, 2] > 0.2]                       # bỏ mặt đất bằng ngưỡng cao độ
+vox = np.unique(np.floor(above / 0.2).astype(int), axis=0)
+print(f"{len(pts)} điểm → bỏ đất còn {len(above)} → {len(vox)} voxel 0,2 m")
+print("kích thước hộp bao:", np.round(above.max(0) - above.min(0), 1))
+~~~
+~~~out
+4600 điểm → bỏ đất còn 600 → 496 voxel 0,2 m
+kích thước hộp bao: [4.  2.  1.4]
+~~~
+> Đường thật có dốc nên thường khớp mặt phẳng bằng RANSAC thay cho một ngưỡng cố định.
+## Hộp 3D
+Một hộp gồm tâm, kích thước và góc xoay quanh trục đứng:
+$$ (x, y, z, l, w, h, \theta) $$
+Đánh giá dùng IoU 3D hoặc khoảng cách tâm trên mặt đất.
+!! Mỗi bộ dữ liệu có hệ trục và quy ước góc riêng. Vẽ hộp lên điểm để kiểm sau khi đổi định dạng.
+?? Vì sao vật ở xa khó phát hiện hơn với LiDAR?
+=> Số điểm rơi lên vật giảm mạnh theo khoảng cách.
+
+=== 14
+@goal Hiểu bước dự đoán và cập nhật của Kalman filter
+@goal Dùng nó để làm mượt và nối vết
+## Ý tưởng
+Có hai nguồn đều không chắc: mô hình chuyển động và phép đo. Kalman trộn chúng theo độ tin cậy.
+!fig cycle | Lặp mỗi khung hình
+trạng thái hiện tại
+dự đoán, độ bất định tăng
+nhận phép đo
+cập nhật, độ bất định giảm
+!end
+## Công thức
+Dự đoán:
+$$ \hat x^- = F\hat x, \qquad P^- = FPF^\top + Q $$
+Cập nhật:
+$$ K = P^-H^\top (HP^-H^\top + R)^{-1}, \quad \hat x = \hat x^- + K(z - H\hat x^-), \quad P = (I - KH)P^- $$
+$Q$ là nhiễu của mô hình, $R$ là nhiễu phép đo. $R$ lớn thì $K$ nhỏ: ít tin phép đo.
+~~~py kalman.py
+import numpy as np
+rng = np.random.default_rng(1)
+F = np.array([[1, 1], [0, 1.]]); H = np.array([[1, 0.]])
+Q = np.eye(2) * 0.01; R = np.array([[4.0]])
+x, P = np.zeros(2), np.eye(2) * 100
+raw, smooth = [], []
+for t in range(1, 51):
+    true = 2.0 * t
+    z = true + rng.normal(0, 2)
+    x, P = F @ x, F @ P @ F.T + Q
+    K = P @ H.T @ np.linalg.inv(H @ P @ H.T + R)
+    x = x + K @ (np.array([z]) - H @ x); P = (np.eye(2) - K @ H) @ P
+    if t > 10: raw.append(abs(z - true)); smooth.append(abs(x[0] - true))
+print(f"sai số đo {np.mean(raw):.2f} | sau Kalman {np.mean(smooth):.2f} | vận tốc ước lượng {x[1]:.2f}")
+~~~
+~~~out
+sai số đo 1.33 | sau Kalman 0.66 | vận tốc ước lượng 2.14
+~~~
+Bộ lọc còn suy ra được **vận tốc** dù chỉ đo vị trí.
+## Trong tracking
+Khi vật bị che vài khung, chỉ chạy bước dự đoán; $P$ lớn dần nên vùng tìm ghép rộng ra. Chuyển động hoặc phép đo phi tuyến thì dùng EKF hoặc UKF.
+!! Chỉnh $Q$, $R$ trên dữ liệu thật. $Q$ quá nhỏ làm bộ lọc tin mô hình và trễ khi vật đổi hướng.
+?? $R \to 0$ thì ước lượng theo gì?
+=> Theo gần như hoàn toàn phép đo.
+
+=== 15
+@goal Chiếu điểm LiDAR lên ảnh camera
+@goal Chọn mức ghép cảm biến
+## Mỗi cảm biến mạnh một kiểu
+| Cảm biến | Mạnh | Yếu |
+| camera | màu, chữ, phân loại | khoảng cách, đêm tối |
+| LiDAR | khoảng cách chính xác | thưa ở xa, giảm khi mưa, sương |
+| radar | vận tốc, thời tiết xấu | độ phân giải thấp |
+## Hiệu chuẩn ngoại tại
+$$ P_{\text{cam}} = R\,P_{\text{lidar}} + t, \qquad z\,p = K\,P_{\text{cam}} $$
+~~~py lidar_to_image.py
+import numpy as np
+K = np.array([[700, 0, 640], [0, 700, 360], [0, 0, 1.]])
+R = np.array([[0, -1, 0], [0, 0, -1], [1, 0, 0.]])     # LiDAR: x tới, y trái, z lên → camera: x phải, y xuống, z tới
+t = np.array([0.0, -0.1, 0.0])
+for p in ([10, 0, 0], [10, 2, 0], [-5, 0, 0]):
+    c = R @ np.array(p, float) + t
+    if c[2] <= 0: print(p, "nằm sau camera, bỏ"); continue
+    uvw = K @ c
+    print(p, "→ pixel", (round(uvw[0]/uvw[2]), round(uvw[1]/uvw[2])))
+~~~
+~~~out
+[10, 0, 0] → pixel (640, 353)
+[10, 2, 0] → pixel (500, 353)
+[-5, 0, 0] nằm sau camera, bỏ
+~~~
+## Ghép ở đâu
+!fig compare | Ba mức ghép
+# Sớm
+gộp dữ liệu thô
+cần đồng bộ rất chặt
+# Giữa
+gộp đặc trưng, ví dụ BEV
+mạnh nhưng train khó
+# Muộn
+mỗi cảm biến ra hộp rồi ghép
+đơn giản, dễ gỡ lỗi
+!end
+Ghép muộn hai ước lượng độc lập của cùng một đại lượng, trọng số nghịch đảo phương sai:
+$$ \hat x = \frac{x_1/\sigma_1^2 + x_2/\sigma_2^2}{1/\sigma_1^2 + 1/\sigma_2^2}, \qquad \sigma^2 = \Big(\frac1{\sigma_1^2} + \frac1{\sigma_2^2}\Big)^{-1} $$
+~~~py late_fusion.py
+x1, s1 = 20.8, 2.0     # khoảng cách từ camera (m) và độ lệch chuẩn
+x2, s2 = 20.1, 0.1     # từ LiDAR
+w1, w2 = 1/s1**2, 1/s2**2
+print(f"ghép: {(w1*x1 + w2*x2)/(w1+w2):.2f} m ± {(w1+w2)**-0.5:.3f}")
+~~~
+~~~out
+ghép: 20.10 m ± 0.100
+~~~
+!! Lệch thời gian vài chục mili giây đủ làm điểm trượt khỏi vật đang chạy. Đồng bộ đồng hồ và bù chuyển động.
+?? Cảm biến một bị bẩn, báo sai lớn nhưng vẫn khai phương sai nhỏ thì sao?
+=> Kết quả ghép bị kéo sai; cần phát hiện ngoại lai và kiểm sức khoẻ cảm biến.
