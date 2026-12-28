@@ -1,4 +1,5 @@
 import { buildCorsHeaders, jsonResponse } from '../lib/http.js';
+import { hasDatabaseConfig } from '../lib/db.js';
 
 export async function OPTIONS(request) {
   return new Response(null, { status: 204, headers: buildCorsHeaders(request) });
@@ -12,11 +13,14 @@ export async function GET(request) {
     endpoints: {
       health: 'GET /api/health',
       grade: 'POST /api/grade',
+      progress: 'GET | POST | DELETE /api/progress',
+      leaderboard: 'GET /api/leaderboard',
     },
     providers: {
-      gemini: Boolean(process.env.GEMINI_API_KEY),
-      groq: Boolean(process.env.GROQ_API_KEY),
+      gemini: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
+      groq: Boolean(String(process.env.GROQ_API_KEY || '').trim()),
     },
+    db: hasDatabaseConfig(),
     time: new Date().toISOString(),
   }, 200, request);
 }

@@ -20,8 +20,8 @@ export function buildCorsHeaders(request) {
   const allowOrigin = allowed.includes(origin) ? origin : allowed[0];
   return {
     'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -33,13 +33,14 @@ export function isOriginAllowed(request) {
   return getAllowedOrigins().includes(origin);
 }
 
-export function jsonResponse(body, status, request) {
+export function jsonResponse(body, status, request, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=UTF-8',
       'Cache-Control': 'no-store',
       ...buildCorsHeaders(request),
+      ...extraHeaders,
     },
   });
 }
@@ -47,9 +48,9 @@ export function jsonResponse(body, status, request) {
 // Rate limit theo IP trong bộ nhớ instance (giảm spam cơ bản trên gói Hobby)
 const buckets = new Map();
 const WINDOW_MS = 60_000;
-const MAX_REQ_PER_WINDOW = 30;
+const MAX_REQ_PER_WINDOW = 60;
 
-export function checkRateLimit(request) {
+export function checkRateLimit(request, maxPerMin = MAX_REQ_PER_WINDOW) {
   const ip = (request.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
   const now = Date.now();
   const cur = buckets.get(ip);
@@ -58,7 +59,7 @@ export function checkRateLimit(request) {
     buckets.set(ip, { count: 1, resetAt: now + WINDOW_MS });
     return true;
   }
-  if (cur.count >= MAX_REQ_PER_WINDOW) return false;
+  if (cur.count >= maxPerMin) return false;
   cur.count += 1;
   return true;
 }

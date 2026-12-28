@@ -38,11 +38,22 @@ export function isValidClientId(id) {
 }
 
 // ===== Cấu hình Chấm bài bằng AI (AN TOÀN — không bao giờ dán API key thật vào file này!) =====
-// Backend Vercel Functions (URL là công khai, API key Gemini/Groq nằm trong Vercel Environment Variables):
-export const DEFAULT_AI_GRADER_ENDPOINT = 'https://it-cam-gpu-api.vercel.app/api/grade';
+// Backend Vercel Functions (URL là công khai, API key Gemini/Groq & DATABASE_URL nằm trong Vercel Environment Variables):
+export const DEFAULT_API_BASE = 'https://it-cam-gpu-api.vercel.app';
+export const DEFAULT_AI_GRADER_ENDPOINT = `${DEFAULT_API_BASE}/api/grade`;
 
 const GRADER_ENDPOINT_KEY = 'it_cam_gpu_ai_endpoint';
 const BYOK_KEY = 'it_cam_gpu_ai_byok';
+
+export function getApiBaseUrl() {
+  const gradeUrl = getAiGraderEndpoint();
+  if (gradeUrl) {
+    try {
+      return new URL(gradeUrl).origin;
+    } catch { /* fallback */ }
+  }
+  return DEFAULT_API_BASE;
+}
 
 export function getAiGraderEndpoint() {
   if (DEFAULT_AI_GRADER_ENDPOINT && DEFAULT_AI_GRADER_ENDPOINT.trim()) {

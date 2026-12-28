@@ -29,6 +29,7 @@ import {
   renderPracticeDetailView,
   renderExamListView,
   renderLeaderboardView,
+  renderLeaderboardRowsHtml,
   renderRoadmapView,
   renderAuthView,
   renderQuizRunnerShell,
@@ -45,6 +46,8 @@ import {
   syncWithGoogleDrive,
   reconnectGoogleSync,
   scheduleCloudSync,
+  deleteCloudProgress,
+  fetchCloudLeaderboard,
   clearGoogleToken,
   hasDriveToken,
   preloadGoogle,
@@ -94,14 +97,14 @@ function updateSyncBanner() {
     bar.setAttribute('role', 'status');
     document.querySelector('header.dau').after(bar);
   }
-  bar.innerHTML = '<span>Tiến độ mới đang chỉ lưu trên máy này, chưa lên Drive.</span><button type="button" class="nut vang nho">Nối lại Drive</button>';
+  bar.innerHTML = '<span>Tiến độ mới đang chỉ lưu trên máy này, chưa đồng bộ cloud.</span><button type="button" class="nut vang nho">Nối lại Google</button>';
   bar.querySelector('button').addEventListener('click', async () => {
     const res = await reconnectGoogleSync();
     if (!res.ok) {
       showToast(res.error || 'Không kết nối lại được.');
       return;
     }
-    showToast('Đã nối lại và lưu lên Google Drive!');
+    showToast(res.target === 'neon' ? 'Đã nối lại và lưu lên Neon DB!' : 'Đã nối lại và lưu lên Google Drive!');
     if (res.changed) refreshAfterPull();
   });
 }
@@ -134,10 +137,11 @@ function updateHeaderAuth() {
       : st?.state === 'syncing' ? 'dang'
       : st?.state === 'expired' ? 'cho'
       : st?.state === 'error' ? 'loi' : '';
-    const dotTitle = st?.state === 'synced' ? `Đã đồng bộ Google Drive ${st.lastSyncAt || ''}`
-      : st?.state === 'syncing' ? 'Đang đồng bộ lên Google Drive...'
+    const targetName = st?.target === 'neon' ? 'Neon DB' : 'Google Drive';
+    const dotTitle = st?.state === 'synced' ? `Đã đồng bộ ${targetName} ${st.lastSyncAt || ''}`
+      : st?.state === 'syncing' ? `Đang đồng bộ lên ${targetName}...`
       : st?.state === 'expired' ? 'Phiên Google hết hạn — bấm để kết nối lại'
-      : st?.state === 'error' ? (st.error || 'Lỗi đồng bộ Google Drive') : '';
+      : st?.state === 'error' ? (st.error || 'Lỗi đồng bộ cloud') : '';
     host.innerHTML = `
       <a class="toi" href="#/vao" title="${escapeHtml(dotTitle || `Quản lý tài khoản ${user.name}`)}">
         ${renderAvatar(user.name, user.avatarColor, user.picture)}
@@ -158,12 +162,13 @@ onSyncStatusChange(() => {
   const privBadge = document.getElementById('privacy-sync-badge');
   if (authBadge || privBadge) {
     const st = getSyncStatus();
+    const targetName = st.target === 'neon' ? 'Neon DB' : st.target === 'drive' ? 'Google Drive' : 'cloud';
     const html = st.state === 'synced'
-      ? `<span class="nhan dung"><span class="cham-sync ok"></span>Đã lưu Google Drive${st.lastSyncAt ? ` · ${escapeHtml(st.lastSyncAt)}` : ''}</span>`
+      ? `<span class="nhan dung"><span class="cham-sync ok"></span>Đã lưu ${targetName}${st.lastSyncAt ? ` · ${escapeHtml(st.lastSyncAt)}` : ''}</span>`
       : st.state === 'syncing'
-      ? `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ cloud…</span>`
+      ? `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ ${targetName}…</span>`
       : st.state === 'expired'
-      ? `<span class="nhan vang"><span class="cham-sync cho"></span>Phiên Drive hết hạn — bấm kết nối lại</span>`
+      ? `<span class="nhan vang"><span class="cham-sync cho"></span>Phiên Google hết hạn — bấm kết nối lại</span>`
       : st.state === 'error'
       ? `<span class="nhan sai"><span class="cham-sync loi"></span>${escapeHtml(st.error || 'Lỗi đồng bộ')}</span>`
       : st.state === 'unconfigured'
@@ -645,6 +650,21 @@ function renderRoute() {
         location.hash = `#/xep-hang?tab=module&hp=${sel.value}`;
       });
     }
+    const wanted = location.hash;
+    fetchCloudLeaderboard(tab, hp).then((res) => {
+      if (location.hash !== wanted) return;
+      const tbody = document.getElementById('xh-tbody');
+      const note = document.getElementById('xh-note');
+      if (!tbody || !note) return;
+      if (res.ok && res.rows.length) {
+        tbody.innerHTML = renderLeaderboardRowsHtml(res.rows, tab, hp);
+        note.textContent = `Bảng xếp hạng thời gian thực từ Neon Postgres (${res.rows.length} học viên).`;
+      } else if (res.ok && res.db) {
+        note.textContent = 'Neon Postgres đã sẵn sàng — chưa có điểm thi thật nào, đang hiện dữ liệu mẫu để minh hoạ.';
+      } else {
+        note.textContent = 'Dữ liệu hiện hiển thị cục bộ trên trình duyệt (các dòng “mẫu” để minh hoạ thang điểm).';
+      }
+    });
     window.scrollTo({ top: 0 });
     return;
   }
@@ -735,6 +755,16 @@ function renderRoute() {
       renderRoute();
     });
     bindGoogleButtons('#/du-lieu');
+    document.getElementById('btn-delete-cloud')?.addEventListener('click', async () => {
+      if (!window.confirm('Xoá toàn bộ tài khoản và tiến độ của bạn khỏi Neon Postgres? (Dữ liệu cục bộ trên trình duyệt này vẫn giữ nguyên.)')) return;
+      const res = await deleteCloudProgress();
+      if (!res.ok) {
+        showToast(res.error || 'Không xoá được dữ liệu cloud.');
+        return;
+      }
+      showToast('Đã xoá toàn bộ dữ liệu trên Neon Postgres.');
+      renderRoute();
+    });
     document.getElementById('btn-save-ai-endpoint')?.addEventListener('click', () => {
       const url = (document.getElementById('ai-endpoint-input')?.value || '').trim();
       if (url && !/^https?:\/\//i.test(url)) {
@@ -824,7 +854,7 @@ function bindGoogleButtons(defaultNext = '#/') {
     if (res.expired) {
       showToast('Phiên Google hết hạn, bấm "Kết nối lại Google".');
     } else if (res.ok) {
-      showToast('Đã đồng bộ tiến trình lên Google Drive!');
+      showToast(res.target === 'neon' ? 'Đã đồng bộ tiến trình lên Neon Postgres!' : 'Đã đồng bộ tiến trình lên Google Drive!');
       renderRoute();
     } else if (!res.skipped) {
       showToast(res.error || 'Chưa đồng bộ được.');
@@ -837,7 +867,7 @@ function bindGoogleButtons(defaultNext = '#/') {
     const res = await reconnectGoogleSync();
     btn.disabled = false;
     if (res.ok) {
-      showToast('Đã kết nối lại và đồng bộ Google Drive!');
+      showToast(res.target === 'neon' ? 'Đã kết nối lại và đồng bộ Neon Postgres!' : 'Đã kết nối lại và đồng bộ Google Drive!');
       renderRoute();
     } else {
       showToast(res.error || 'Không kết nối lại được.');

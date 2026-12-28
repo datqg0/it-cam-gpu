@@ -627,22 +627,58 @@ export function renderExamListView(modId = 'ai01') {
 }
 
 // 7. XẾP HẠNG
-export function renderLeaderboardView(mode = 'score', modId = 'ai01') {
-  const rows = getLeaderboardRows(mode, modId);
-  const examMods = MODULES.filter((m) => m.rounds.length > 0);
-  const colLabel = mode === 'progress' ? 'Tiến độ' : 'Điểm';
+export function renderLeaderboardRowsHtml(rows, mode = 'score', modId = 'ai01') {
+  const user = getCurrentUser();
+  const list = rows.map((r) => {
+    if (r.primary !== undefined) return r;
+    const isMe = Boolean(user && r.name && r.name === user.name && !r.isDemo);
+    if (mode === 'progress') {
+      return {
+        ...r,
+        isMe: r.isMe ?? isMe,
+        primary: `${r.lessonsDone || 0} bài`,
+        secondary: `${r.roundsDone || 0} vòng thi`,
+        timeText: r.totalTimeSec ? formatDuration(r.totalTimeSec) : '—',
+      };
+    }
+    if (mode === 'module') {
+      const mod = getModule(modId);
+      const pm = r.perModule?.[mod.id];
+      return {
+        ...r,
+        isMe: r.isMe ?? isMe,
+        primary: pm ? String(pm.score) : '0',
+        secondary: pm ? `${mod.code} · đã thi` : `${mod.code} · chưa thi`,
+        timeText: pm ? formatDuration(pm.timeSec) : '—',
+      };
+    }
+    return {
+      ...r,
+      isMe: r.isMe ?? isMe,
+      primary: String(r.totalScore || 0),
+      secondary: `${r.roundsDone || 0} vòng, ${r.modulesTouched || 0} học phần`,
+      timeText: r.totalTimeSec ? formatDuration(r.totalTimeSec) : '—',
+    };
+  });
 
-  const bodyRows = rows.map((r, i) => {
+  if (!list.length) {
+    return `<tr><td colspan="4" class="mo" style="text-align:center;padding:24px">Chưa có học viên nào hoàn thành bài thi ở mục này.</td></tr>`;
+  }
+
+  return list.map((r, i) => {
     const rank = i + 1;
     const medalCls = rank === 1 ? 'h1' : rank === 2 ? 'h2' : rank === 3 ? 'h3' : '';
+    const tag = r.isMe
+      ? '<span class="nhan">Bạn</span>'
+      : (r.isDemo ? '<span class="nhan" style="background:var(--nhat);color:var(--mo)">mẫu</span>' : '');
     return `
       <tr class="${r.isMe ? 'cua-toi' : ''}">
         <td style="width:76px"><span class="huy-chuong ${medalCls}">${rank}</span></td>
         <td>
           <div class="nguoi-choi">
-            ${renderAvatar(r.name, r.avatarColor)}
+            ${renderAvatar(r.name, r.avatarColor, r.picture || '')}
             <div>
-              <div class="ten">${escapeHtml(r.name)} ${r.isMe ? '<span class="nhan">Bạn</span>' : '<span class="nhan" style="background:var(--nhat);color:var(--mo)">mẫu</span>'}</div>
+              <div class="ten">${escapeHtml(r.name)} ${tag}</div>
               <div class="phu">${escapeHtml(r.secondary)}</div>
             </div>
           </div>
@@ -652,6 +688,12 @@ export function renderLeaderboardView(mode = 'score', modId = 'ai01') {
       </tr>
     `;
   }).join('');
+}
+
+export function renderLeaderboardView(mode = 'score', modId = 'ai01') {
+  const rows = getLeaderboardRows(mode, modId);
+  const examMods = MODULES.filter((m) => m.rounds.length > 0);
+  const colLabel = mode === 'progress' ? 'Tiến độ' : 'Điểm';
 
   return `
     <div class="dau-trang-hp" style="margin-bottom:12px">
@@ -679,10 +721,10 @@ export function renderLeaderboardView(mode = 'score', modId = 'ai01') {
         <thead>
           <tr><th>Hạng</th><th>Học viên</th><th>${colLabel}</th><th>Thời gian</th></tr>
         </thead>
-        <tbody>${bodyRows}</tbody>
+        <tbody id="xh-tbody">${renderLeaderboardRowsHtml(rows, mode, modId)}</tbody>
       </table>
     </div>
-    <p class="mo" style="margin-top:12px;font-size:.88rem">Dữ liệu hiện lưu cục bộ trên trình duyệt của bạn. Các dòng gắn nhãn “mẫu” để minh hoạ thang điểm.</p>
+    <p class="mo" id="xh-note" style="margin-top:12px;font-size:.88rem">Đang hiển thị dữ liệu cục bộ; sẽ tự cập nhật từ Neon Postgres khi DB sẵn sàng.</p>
   `;
 }
 
@@ -733,14 +775,15 @@ export function renderRoadmapView() {
 
 function renderSyncBadgeHtml() {
   const st = getSyncStatus();
+  const targetName = st.target === 'neon' ? 'Neon DB' : st.target === 'drive' ? 'Google Drive' : 'cloud';
   if (st.state === 'synced') {
-    return `<span class="nhan dung"><span class="cham-sync ok"></span>Đã lưu Google Drive${st.lastSyncAt ? ` · ${escapeHtml(st.lastSyncAt)}` : ''}</span>`;
+    return `<span class="nhan dung"><span class="cham-sync ok"></span>Đã lưu ${targetName}${st.lastSyncAt ? ` · ${escapeHtml(st.lastSyncAt)}` : ''}</span>`;
   }
   if (st.state === 'syncing') {
-    return `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ cloud…</span>`;
+    return `<span class="nhan"><span class="cham-sync dang"></span>Đang đồng bộ ${targetName}…</span>`;
   }
   if (st.state === 'expired') {
-    return `<span class="nhan vang"><span class="cham-sync cho"></span>Phiên Drive hết hạn — bấm kết nối lại</span>`;
+    return `<span class="nhan vang"><span class="cham-sync cho"></span>Phiên Google hết hạn — bấm kết nối lại</span>`;
   }
   if (st.state === 'error') {
     return `<span class="nhan sai"><span class="cham-sync loi"></span>${escapeHtml(st.error || 'Lỗi đồng bộ')}</span>`;
@@ -766,11 +809,11 @@ export function renderAuthView(tab = 'dang-nhap', nextRoute = '#/') {
         ${isGoogle ? `
           <p class="mo" style="font-size:.92rem;margin:4px 0 12px">${escapeHtml(user.email || '')}</p>
           <div style="margin-bottom:18px" id="auth-sync-badge">${renderSyncBadgeHtml()}</div>
-          <p class="mo-ta">Tiến trình học được lưu cục bộ và tự động sao lưu vào thư mục ẩn <code>appDataFolder</code> trên Google Drive của bạn (không cần CSDL).</p>
+          <p class="mo-ta">Tiến trình học được lưu cục bộ (offline cache) và tự động đồng bộ lên <b>Neon Postgres</b> qua backend Vercel (dự phòng Google Drive <code>appDataFolder</code> nếu DB chưa sẵn sàng).</p>
           <div class="hang-nut" style="justify-content:center;margin-bottom:12px">
             ${st.state === 'expired'
               ? `<button type="button" class="nut vang nho" id="btn-google-reconnect">${renderGoogleIcon()} Kết nối lại Google</button>`
-              : `<button type="button" class="nut phu nho" id="btn-google-sync">Đồng bộ Drive ngay</button>`
+              : `<button type="button" class="nut phu nho" id="btn-google-sync">Đồng bộ Cloud ngay</button>`
             }
           </div>
         ` : `
@@ -788,7 +831,7 @@ export function renderAuthView(tab = 'dang-nhap', nextRoute = '#/') {
   return `
     <div class="the hop-vao">
       <h1>${isReg ? 'Tạo tài khoản' : 'Đăng nhập'}</h1>
-      <p class="mo-ta">Đăng nhập Google để tự lưu tiến trình lên <b>Google Drive ẩn của bạn</b> (đổi máy vẫn giữ nguyên, không cần CSDL).</p>
+      <p class="mo-ta">Đăng nhập Google để tự lưu tiến trình lên <b>Neon Postgres</b> qua backend Vercel (đổi máy vẫn giữ nguyên &amp; lên bảng xếp hạng thật).</p>
 
       <div id="auth-error" class="loi-form" hidden></div>
 
@@ -902,19 +945,20 @@ export function renderPrivacyView() {
   return `
     <div class="dau-trang-hp" style="margin-bottom:24px">
       <h1>Dữ liệu cá nhân &amp; Đồng bộ Cloud</h1>
-      <p>Mặc định dữ liệu lưu trong <code>localStorage</code>. Khi đăng nhập Google, tiến trình được tự sao lưu vào file ẩn <code>it-cam-gpu-progress.json</code> trong <b>Google Drive <code>appDataFolder</code> của chính bạn</b> — miễn phí và không cần database.</p>
+      <p>Tiến trình được cache cục bộ trong <code>localStorage</code> để mở nhanh/offline. Khi đăng nhập Google, dữ liệu tự đồng bộ lên <b>Neon Postgres</b> qua backend Vercel (và tự di chuyển/dự phòng từ Google Drive <code>appDataFolder</code> nếu cần).</p>
     </div>
 
     <div style="display:grid;gap:22px;max-width:760px">
       <div class="the" style="display:grid;gap:16px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-          <h2 style="font-size:1.3rem">Đồng bộ Google Drive (không cần CSDL)</h2>
+          <h2 style="font-size:1.3rem">Đồng bộ Cloud (Neon Postgres + Drive dự phòng)</h2>
           <div id="privacy-sync-badge">${renderSyncBadgeHtml()}</div>
         </div>
         <div class="hang-nut">
           ${user?.authType === 'google' ? `
             <button type="button" class="nut nho" id="btn-google-sync">Đồng bộ ngay</button>
             <button type="button" class="nut phu nho" id="btn-google-reconnect">${renderGoogleIcon()} Kết nối lại Google</button>
+            <button type="button" class="nut nguy nho" id="btn-delete-cloud">Xoá dữ liệu Neon DB</button>
           ` : `
             <button type="button" class="nut-google" style="width:auto;padding:0 20px" id="btn-google-login" data-next="#/du-lieu">
               ${renderGoogleIcon()}
@@ -980,8 +1024,8 @@ export function renderPrivacyView() {
             <div class="truong" style="margin:0">
               <label for="ai-provider-select">Ưu tiên</label>
               <select id="ai-provider-select">
-                <option value="gemini" ${getAiByokSettings().provider === 'gemini' ? 'selected' : ''}>Gemini (gemini-2.5-flash)</option>
-                <option value="groq" ${getAiByokSettings().provider === 'groq' ? 'selected' : ''}>Groq (llama-3.3-70b-versatile)</option>
+                <option value="gemini" ${getAiByokSettings().provider === 'gemini' ? 'selected' : ''}>Gemini (gemini-3.5-flash-lite)</option>
+                <option value="groq" ${getAiByokSettings().provider === 'groq' ? 'selected' : ''}>Groq (openai/gpt-oss-120b)</option>
               </select>
             </div>
             <div class="truong" style="margin:0">

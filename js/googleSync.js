@@ -1,6 +1,6 @@
-// Đăng nhập Google (Google Identity Services) & lưu tiến trình trên Google Drive appDataFolder
-// Không cần backend, không cần database: mỗi học viên lưu 1 file JSON ẩn trong Drive của chính họ.
-import { getGoogleClientId, isValidClientId } from './config.js';
+// Đăng nhập Google (Google Identity Services) & lưu tiến trình trên Neon Postgres (qua Vercel Backend)
+// Tự động giữ Google Drive appDataFolder làm phương án dự phòng & di chuyển dữ liệu cũ.
+import { getGoogleClientId, isValidClientId, getApiBaseUrl } from './config.js';
 import {
   PROGRESS_KEYS,
   emptyProgress,
@@ -23,6 +23,7 @@ let pendingAgain = false;
 const listeners = new Set();
 let statusState = {
   state: 'idle', // idle | syncing | synced | expired | error | unconfigured
+  target: '', // 'neon' | 'drive' | ''
   lastSyncAt: null,
   error: '',
 };
@@ -337,6 +338,69 @@ function extractCurrentProgress(state) {
   return out;
 }
 
+async function postNeonProgress(token, progressObj) {
+  const res = await fetch(`${getApiBaseUrl()}/api/progress`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ progress: progressObj }),
+  });
+  if (res.status === 401) {
+    dropToken();
+    emitStatus({ state: 'expired', target: 'neon', error: 'Phiên Google đã hết hạn, bấm kết nối lại để đồng bộ.' });
+    const err = new Error('Phiên Google đã hết hạn.');
+    err.status = 401;
+    throw err;
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data?.error || `Lỗi Neon API (${res.status}).`);
+    err.status = res.status;
+    err.unavailable = res.status === 503;
+    throw err;
+  }
+  return data;
+}
+
+export async function deleteCloudProgress() {
+  const user = getCurrentUser();
+  if (!user || user.authType !== 'google') {
+    return { ok: false, error: 'Hãy đăng nhập Google trước khi xoá dữ liệu cloud.' };
+  }
+  const token = getStoredToken();
+  if (!token) {
+    emitStatus({ state: 'expired', target: 'neon', error: 'Phiên Google đã hết hạn.' });
+    return { ok: false, expired: true, error: 'Phiên Google đã hết hạn, bấm kết nối lại rồi thử lại.' };
+  }
+  const res = await fetch(`${getApiBaseUrl()}/api/progress`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    dropToken();
+    emitStatus({ state: 'expired', target: 'neon' });
+    return { ok: false, expired: true, error: 'Phiên Google đã hết hạn.' };
+  }
+  if (!res.ok) return { ok: false, error: data?.error || `Không xoá được dữ liệu cloud (${res.status}).` };
+  emitStatus({ state: 'idle', target: 'neon', lastSyncAt: null, error: '' });
+  return { ok: true };
+}
+
+export async function fetchCloudLeaderboard(mode = 'score', modId = 'ai01') {
+  try {
+    const qs = new URLSearchParams({ mode, modId });
+    const res = await fetch(`${getApiBaseUrl()}/api/leaderboard?${qs.toString()}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) return { ok: false, db: Boolean(data?.db), rows: [] };
+    return { ok: true, db: true, rows: Array.isArray(data.rows) ? data.rows : [] };
+  } catch {
+    return { ok: false, db: false, rows: [] };
+  }
+}
+
 export async function syncWithGoogleDrive(explicitToken = null) {
   const user = getCurrentUser();
   if (!user || user.authType !== 'google') return { ok: false, skipped: true };
@@ -355,34 +419,72 @@ export async function syncWithGoogleDrive(explicitToken = null) {
   emitStatus({ state: 'syncing', error: '' });
 
   try {
-    const existing = await findCloudFile(token);
-    let cloudData = null;
-    if (existing?.id) {
-      const raw = await downloadCloudJson(token, existing.id);
-      cloudData = raw?.progress || raw || null;
-    }
-
-    // Đăng xuất hoặc đổi tài khoản giữa chừng thì dừng, không trộn dữ liệu sang người khác
-    if (getCurrentUser()?.sub !== user.sub) return { ok: false, skipped: true };
-
     const s = loadState();
     const before = extractCurrentProgress(s);
-    const merged = mergeProgress(before, cloudData);
-    const changed = stableJson(before) !== stableJson(merged);
-    applyMergedProgress(s.owner, merged);
 
-    await uploadCloudJson(token, existing?.id || null, {
-      version: 1,
-      updatedAt: new Date().toISOString(),
-      account: { email: user.email, name: user.name },
-      progress: merged,
-    });
+    // 1) Ưu tiên đồng bộ lên Neon Postgres qua Vercel backend
+    let neonUnavailable = false;
+    try {
+      let neonRes = await postNeonProgress(token, before);
 
-    const nowStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-    emitStatus({ state: 'synced', lastSyncAt: nowStr, error: '' });
-    return { ok: true, syncedAt: nowStr, hadCloud: Boolean(cloudData), changed };
+      // Đăng xuất hoặc đổi tài khoản giữa chừng thì dừng
+      if (getCurrentUser()?.sub !== user.sub) return { ok: false, skipped: true };
+
+      // Lần đầu lên Neon DB: nếu có bản sao cũ trên Google Drive thì tự di chuyển sang Neon
+      if (!neonRes.hadCloud) {
+        try {
+          const oldFile = await findCloudFile(token);
+          if (oldFile?.id) {
+            const oldRaw = await downloadCloudJson(token, oldFile.id);
+            const oldProg = oldRaw?.progress || oldRaw || null;
+            if (oldProg) {
+              const migrated = mergeProgress(neonRes.progress || before, oldProg);
+              neonRes = await postNeonProgress(token, migrated);
+            }
+          }
+        } catch { /* Drive migration is best-effort */ }
+      }
+
+      const merged = neonRes.progress || before;
+      const changed = stableJson(before) !== stableJson(merged);
+      applyMergedProgress(s.owner, merged);
+      const nowStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      emitStatus({ state: 'synced', target: 'neon', lastSyncAt: nowStr, error: '' });
+      return { ok: true, target: 'neon', syncedAt: nowStr, hadCloud: Boolean(neonRes.hadCloud), changed };
+    } catch (neonErr) {
+      if (neonErr.status === 401) throw neonErr;
+      neonUnavailable = true;
+    }
+
+    // 2) Dự phòng Google Drive appDataFolder nếu backend chưa gắn DATABASE_URL hoặc mất kết nối DB
+    if (neonUnavailable) {
+      const existing = await findCloudFile(token);
+      let cloudData = null;
+      if (existing?.id) {
+        const raw = await downloadCloudJson(token, existing.id);
+        cloudData = raw?.progress || raw || null;
+      }
+
+      if (getCurrentUser()?.sub !== user.sub) return { ok: false, skipped: true };
+
+      const merged = mergeProgress(before, cloudData);
+      const changed = stableJson(before) !== stableJson(merged);
+      applyMergedProgress(s.owner, merged);
+
+      await uploadCloudJson(token, existing?.id || null, {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        account: { email: user.email, name: user.name },
+        progress: merged,
+      });
+
+      const nowStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      emitStatus({ state: 'synced', target: 'drive', lastSyncAt: nowStr, error: '' });
+      return { ok: true, target: 'drive', syncedAt: nowStr, hadCloud: Boolean(cloudData), changed };
+    }
+    return { ok: false, error: 'Không đồng bộ được cloud.' };
   } catch (err) {
-    emitStatus({ state: getStoredToken() ? 'error' : 'expired', error: err.message || 'Lỗi đồng bộ Google Drive.' });
+    emitStatus({ state: getStoredToken() ? 'error' : 'expired', error: err.message || 'Lỗi đồng bộ cloud.' });
     return { ok: false, error: err.message };
   } finally {
     inFlight = false;

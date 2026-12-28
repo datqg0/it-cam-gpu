@@ -6,5 +6,8 @@
   "description": "Backend API tren Vercel cho nen tang hoc IT cam GPU (frontend tren GitHub Pages).",
   "engines": {
     "node": ">=22"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2"
   }
 }
