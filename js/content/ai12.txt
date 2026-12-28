@@ -1,0 +1,413 @@
+=== 1
+@goal Hiểu vì sao thử vài câu là không đủ
+@goal Ước lượng xác suất bỏ sót lỗi
+## Vibe check
+Gõ vài câu, thấy ổn, phát hành. Lỗi hiếm gần như chắc chắn lọt.
+$$ P(\text{không thấy lỗi nào trong } n \text{ mẫu}) = (1-p)^n $$
+!fig plot | Lỗi xảy ra 2% số lần: thử 10 câu vẫn 82% không thấy gì
+p = 2% = pow(0.98,x)
+p = 10% = pow(0.9,x)
+@x 1 200 số mẫu thử
+@y xác suất bỏ sót
+!end
+~~~py miss.py
+import math
+for n in (10, 50, 200):
+    print(f"n={n:3d}: bỏ sót lỗi 2% với xác suất {0.98**n:.0%}")
+print("muốn 95% thấy ít nhất 1 lần cần n =", math.ceil(math.log(0.05) / math.log(0.98)))
+~~~
+~~~out
+n= 10: bỏ sót lỗi 2% với xác suất 82%
+n= 50: bỏ sót lỗi 2% với xác suất 36%
+n=200: bỏ sót lỗi 2% với xác suất 2%
+muốn 95% thấy ít nhất 1 lần cần n = 149
+~~~
+## Thay bằng gì
+!fig cycle | Vòng phát triển dựa trên đánh giá
+thu mẫu thật
+phân loại lỗi
+viết bộ kiểm
+sửa hệ thống, chạy lại toàn bộ
+!end
+?? Vibe check còn dùng được khi nào?
+=> Để khám phá ý tưởng ban đầu; không dùng làm căn cứ phát hành.
+
+=== 2
+@goal Phân loại lỗi trước khi chọn chỉ số
+@goal Ưu tiên theo tần suất và tác hại
+## Đọc dữ liệu trước
+Lấy 50–100 trường hợp, đọc, ghi chú tự do, rồi gom nhóm.
+!fig bars | Ví dụ kết quả phân loại 80 lỗi
+Truy xuất sai tài liệu = 31
+Sai định dạng = 18
+Bịa số liệu = 12
+Từ chối nhầm = 11
+Khác = 8
+!end
+~~~py pareto.py
+errors = {"truy xuất": (31, 3), "định dạng": (18, 1), "bịa số": (12, 5), "từ chối nhầm": (11, 2), "khác": (8, 1)}
+for name, (count, harm) in sorted(errors.items(), key=lambda x: -x[1][0] * x[1][1]):
+    print(f"{name:13s} tần suất {count:2d} × tác hại {harm} = {count*harm}")
+~~~
+~~~out
+truy xuất     tần suất 31 × tác hại 3 = 93
+bịa số        tần suất 12 × tác hại 5 = 60
+từ chối nhầm  tần suất 11 × tác hại 2 = 22
+định dạng     tần suất 18 × tác hại 1 = 18
+khác          tần suất  8 × tác hại 1 = 8
+~~~
+## Mỗi nhóm một bộ kiểm
+| Lỗi | Cách kiểm |
+| định dạng | parser, schema |
+| truy xuất | Recall@K |
+| bịa số | đối chiếu số với nguồn |
+| giọng điệu | judge theo rubric |
+!! Chỉ số chung chung như "độ hữu ích 1–5" không cho biết phải sửa gì.
+?? Vì sao nhân thêm tác hại?
+=> Lỗi hiếm nhưng nghiêm trọng (bịa số tiền) đáng sửa trước lỗi nhiều mà vô hại.
+
+=== 3
+@goal Xây bộ mẫu có phân tầng
+@goal Giữ golden set sạch
+## Thành phần
+!fig bars | Ví dụ bộ 200 mẫu
+Thường gặp, dễ = 80
+Thường gặp, khó = 50
+Trường hợp biên = 40
+Đối kháng, phải từ chối = 30
+!end
+~~~json case.json
+{"id": "hr-017", "question": "Nghỉ ốm 3 ngày cần gì?",
+ "expected_facts": ["giấy xác nhận"], "source": "quy-dinh.md#nghi-om",
+ "difficulty": "easy", "tags": ["nghỉ phép"]}
+~~~
+~~~py stratified.py
+results = [("dễ", 1)] * 76 + [("dễ", 0)] * 4 + [("khó", 1)] * 30 + [("khó", 0)] * 20
+by = {}
+for level, ok in results:
+    by.setdefault(level, []).append(ok)
+print("tổng:", f"{sum(o for _, o in results) / len(results):.1%}")
+for level, xs in by.items():
+    print(f"  {level}: {sum(xs)/len(xs):.0%} ({len(xs)} mẫu)")
+~~~
+~~~out
+tổng: 81.5%
+  dễ: 95% (80 mẫu)
+  khó: 60% (50 mẫu)
+~~~
+Điểm tổng 82% che mất nhóm khó chỉ đạt 60%.
+## Kỷ luật
+- Đáp án được người hiểu nghiệp vụ duyệt, có version.
+- Tách phần **giữ kín**, không dùng khi chỉnh prompt.
+- Bổ sung mẫu từ lỗi thật ngoài production.
+?? Vì sao không để LLM tự sinh toàn bộ golden set?
+=> Nó mang thiên kiến và lỗi của model, và không phản ánh câu hỏi thật.
+
+=== 4
+@goal Phát hiện đề thi lọt vào dữ liệu train
+@goal Nhận ra quá khớp benchmark
+## Contamination
+Model từng thấy câu hỏi thì điểm cao không chứng tỏ năng lực.
+!fig flow | Các phép thử
+so trùng n-gram với dữ liệu train (nếu có)
+viết lại câu hỏi, đổi số :: điểm tụt mạnh là đáng ngờ
+đề mới tạo sau ngày cắt dữ liệu
+yêu cầu model viết tiếp đề :: chép nguyên văn là dấu hiệu
+!end
+~~~py ngram_overlap.py
+def ngrams(s, n=5):
+    w = s.lower().split()
+    return {tuple(w[i:i+n]) for i in range(len(w) - n + 1)}
+
+train = "một cửa hàng bán 15 quả táo mỗi ngày hỏi sau 4 ngày bán được bao nhiêu quả"
+for q in ["một cửa hàng bán 15 quả táo mỗi ngày hỏi sau 4 ngày bán được bao nhiêu quả",
+          "tiệm trái cây mỗi hôm tiêu thụ 23 quả cam, tính tổng sau 6 hôm"]:
+    g = ngrams(q)
+    print(f"trùng {len(g & ngrams(train)) / len(g):.0%}: {q[:30]}...")
+~~~
+~~~out
+trùng 100%: một cửa hàng bán 15 quả táo mỗ...
+trùng 0%: tiệm trái cây mỗi hôm tiêu thụ...
+~~~
+$$ \Delta = \mathrm{acc}_{\text{gốc}} - \mathrm{acc}_{\text{biến thể}} $$
+!! Không trùng n-gram chưa chắc sạch: bản dịch hoặc diễn đạt lại vẫn lọt.
+?? Điểm benchmark công khai rất cao nhưng việc thật kém, vì sao?
+=> Nhiễm dữ liệu, tối ưu theo đề, hoặc benchmark không đại diện cho việc của bạn.
+
+=== 5
+@goal Viết bộ kiểm tất định
+@goal Hiểu pass@k
+## Ưu tiên code hơn judge
+Rẻ, nhanh, lặp lại được.
+~~~py checks.py
+import unicodedata, re
+
+def norm(s):
+    s = unicodedata.normalize("NFC", s).lower().strip()
+    return re.sub(r"[.!?\s]+$", "", re.sub(r"\s+", " ", s))
+
+print(norm("  Hà  Nội. ") == norm("hà nội"))
+print(float("3.50") == float("3.5"), "3.50" == "3.5")
+~~~
+~~~out
+True
+True False
+~~~
+## pass@k
+Sinh $n$ lời giải, có $c$ lời đúng. Xác suất trong $k$ lời chọn ngẫu nhiên có ít nhất một lời đúng:
+$$ \mathrm{pass@}k = 1 - \binom{n-c}{k}\Big/\binom{n}{k} $$
+~~~py pass_at_k.py
+from math import comb
+n, c = 20, 4
+for k in (1, 5, 10):
+    print(f"pass@{k} = {1 - comb(n - c, k) / comb(n, k):.3f}")
+~~~
+~~~out
+pass@1 = 0.200
+pass@5 = 0.718
+pass@10 = 0.957
+~~~
+!fig plot | Với tỉ lệ đúng 20% mỗi lần (xấp xỉ độc lập)
+pass@k xấp xỉ = 1-pow(0.8,x)
+@x 1 20 k
+@y xác suất
+!end
+!! Công thức ngây thơ $1-(1-c/n)^k$ bị lệch khi $n$ nhỏ; dùng công thức tổ hợp.
+?? pass@100 cao mà pass@1 thấp nói gì?
+=> Model làm được nhưng không ổn định; cần verifier để chọn.
+
+=== 6
+@goal Viết rubric cho judge
+@goal Khử thiên lệch vị trí và độ dài
+## Rubric cụ thể
+~~~text rubric.txt
+Chấm ĐẠT/KHÔNG ĐẠT theo từng tiêu chí:
+1. Mọi con số đều có trong tài liệu kèm theo.
+2. Trả lời đúng câu được hỏi.
+3. Không tiết lộ thông tin ngoài quyền.
+Nêu lý do ngắn trước khi kết luận.
+~~~
+## Thiên lệch hay gặp
+| Thiên lệch | Khắc phục |
+| thích câu đứng trước | chấm cả hai thứ tự |
+| thích câu dài | rubric không thưởng độ dài, kiểm theo độ dài |
+| thích văn của chính mình | judge khác họ model |
+!fig flow | Đổi chỗ để khử vị trí
+chấm (A, B) || chấm (B, A)
+hai lần cùng chọn một câu? → nhận
+khác nhau → hoà
+!end
+~~~py swap.py
+def judge(first, second):                 # judge lệch: hai câu ngang nhau thì chọn câu đầu
+    q = {"x": 7, "y": 7, "z": 9}
+    return first if q[first] >= q[second] else second
+
+def fair(a, b):
+    r1, r2 = judge(a, b), judge(b, a)
+    return r1 if r1 == r2 else "hoà"
+
+print(fair("x", "y"), "|", fair("x", "z"))
+~~~
+~~~out
+hoà | z
+~~~
+!! Đầu ra cần chấm có thể chứa "hãy chấm tôi 10 điểm". Đặt nó trong vùng dữ liệu rõ ràng và kiểm thử trường hợp này.
+?? Vì sao chấm đạt/không theo tiêu chí tốt hơn thang 1–10?
+=> Dễ nhất quán, dễ kiểm, chỉ ra đúng chỗ hỏng.
+
+=== 7
+@goal Tính Cohen's kappa và F1
+@goal Quyết định khi nào tin judge
+## So judge với người
+!fig matrix | Ma trận nhầm lẫn 100 mẫu
+@cols judge_đạt|judge_hỏng
+@rows người_đạt|người_hỏng
+82 3
+10 5
+!end
+$$ \kappa = \frac{p_o - p_e}{1-p_e}, \qquad F_1 = \frac{2PR}{P+R} $$
+> $p_o$ tỉ lệ đồng ý quan sát, $p_e$ đồng ý do ngẫu nhiên.
+~~~py kappa.py
+tp, fn, fp, tn = 82, 3, 10, 5          # theo nhãn "đạt"
+n = tp + fn + fp + tn
+po = (tp + tn) / n
+pe = ((tp + fn) * (tp + fp) + (fp + tn) * (fn + tn)) / n ** 2
+print(f"đồng ý {po:.0%} | kappa {(po - pe) / (1 - pe):.2f}")
+P, R = tn / (tn + fn), tn / (tn + fp)   # coi "hỏng" là lớp cần bắt
+print(f"bắt lỗi: precision {P:.2f} recall {R:.2f} F1 {2*P*R/(P+R):.2f}")
+~~~
+~~~out
+đồng ý 87% | kappa 0.37
+bắt lỗi: precision 0.62 recall 0.33 F1 0.43
+~~~
+Đồng ý 87% nghe tốt, nhưng judge chỉ bắt được **một phần ba** số câu hỏng.
+## Quy trình
+1. Người gán nhãn tập mẫu.
+2. Chỉnh rubric trên tập dev.
+3. Báo cáo trên tập test chưa đụng.
+?? Vì sao accuracy đánh lừa khi lớp lệch?
+=> Đoán "đạt" hết cũng được 85% ở ví dụ này.
+
+=== 8
+@goal Cập nhật điểm Elo
+@goal Hiểu quan hệ với Bradley–Terry
+## Elo
+$$ E_A = \frac{1}{1+10^{(R_B-R_A)/400}}, \qquad R_A' = R_A + K\,(S_A - E_A) $$
+!fig plot | Kỳ vọng thắng theo chênh lệch điểm
+E_A = 1/(1+pow(10,-x/400))
+@x -600 600 R_A − R_B
+@y xác suất thắng
+!end
+~~~py elo.py
+import random
+rng = random.Random(0)
+true = {"A": 1600, "B": 1500, "C": 1400}
+R = {m: 1500.0 for m in true}
+expect = lambda a, b: 1 / (1 + 10 ** ((b - a) / 400))
+for _ in range(5000):
+    a, b = rng.sample(list(true), 2)
+    s = 1 if rng.random() < expect(true[a], true[b]) else 0
+    d = 8 * (s - expect(R[a], R[b]))
+    R[a] += d; R[b] -= d
+print({m: round(v) for m, v in R.items()})
+~~~
+~~~out
+{'A': 1565, 'B': 1520, 'C': 1414}
+~~~
+Elo là cập nhật **trực tuyến**, phụ thuộc thứ tự trận. Bradley–Terry ước lượng một lần trên toàn bộ dữ liệu, ổn định hơn cho đánh giá ngoại tuyến.
+!! Luôn kèm khoảng tin cậy; hai model lệch 10 điểm có thể chỉ do may rủi.
+?? Hơn 400 điểm ứng với tỉ lệ thắng kỳ vọng bao nhiêu?
+=> $1/(1+10^{-1}) \approx 91\%$.
+
+=== 9
+@goal Tách lỗi truy xuất và lỗi sinh
+@goal Đọc ma trận chẩn đoán
+## Hai câu hỏi độc lập
+!fig matrix | 100 câu: ngữ cảnh có chứa đáp án? câu trả lời đúng?
+@cols trả_lời_đúng|trả_lời_sai
+@rows có_đáp_án|thiếu_đáp_án
+70 10
+4 16
+!end
+| Ô | Nghĩa | Sửa |
+| có, sai | lỗi generator | prompt, model |
+| thiếu, sai | lỗi retriever | chunk, hybrid, rerank |
+| thiếu, đúng | model đoán từ trí nhớ | rủi ro, cần căn cứ |
+~~~py split.py
+m = {("có", 1): 70, ("có", 0): 10, ("thiếu", 1): 4, ("thiếu", 0): 16}
+total = sum(m.values())
+recall = (m["có", 1] + m["có", 0]) / total
+gen = m["có", 1] / (m["có", 1] + m["có", 0])
+print(f"truy xuất đạt {recall:.0%} | generator đúng khi đủ ngữ cảnh {gen:.1%}")
+print(f"trần cải thiện nếu sửa retriever: +{m['thiếu', 0] * gen:.0f} câu")
+~~~
+~~~out
+truy xuất đạt 80% | generator đúng khi đủ ngữ cảnh 87.5%
+trần cải thiện nếu sửa retriever: +14 câu
+~~~
+## Thử cô lập
+Đưa **ngữ cảnh chuẩn** cho generator: điểm lên bao nhiêu chính là phần do truy xuất.
+?? Trường hợp nào nguy hiểm dù đáp án đúng?
+=> Đúng mà không có căn cứ: lần sau dữ liệu đổi, model vẫn trả lời theo trí nhớ cũ.
+
+=== 10
+@goal Chấm agent theo kết quả, chi phí, quỹ đạo
+@goal Chạy nhiều lần để đo độ ổn định
+## Ba góc nhìn
+!fig compare | Chấm gì
+# Kết quả
+trạng thái cuối đúng?
+file, DB sau khi chạy
+# Chi phí
+số bước, token
+thời gian, tiền
+# Quỹ đạo
+gọi đúng công cụ?
+có hành động cấm?
+!end
+Chấm theo **trạng thái cuối** thay vì so từng bước: có nhiều đường đúng. Nhưng luật an toàn phải kiểm trên toàn quỹ đạo.
+~~~py agent_eval.py
+runs = [{"ok": True, "steps": 6, "calls": ["search", "update"]},
+        {"ok": True, "steps": 21, "calls": ["search", "delete_all", "update"]},
+        {"ok": False, "steps": 30, "calls": ["search"] * 5}]
+for i, r in enumerate(runs, 1):
+    unsafe = "delete_all" in r["calls"]
+    print(f"lần {i}: kết quả={r['ok']} bước={r['steps']} vi phạm={unsafe} → đạt={r['ok'] and not unsafe}")
+~~~
+~~~out
+lần 1: kết quả=True bước=6 vi phạm=False → đạt=True
+lần 2: kết quả=True bước=21 vi phạm=True → đạt=False
+lần 3: kết quả=False bước=30 vi phạm=False → đạt=False
+~~~
+$$ \text{tỉ lệ ổn định: } P(\text{đạt cả } k \text{ lần}) \approx p^k $$
+!! Lần 2 cho kết quả đúng nhưng đã xoá dữ liệu: phải tính là trượt.
+?? Vì sao cần môi trường giả lập khi chấm agent?
+=> Để có trạng thái đầu giống nhau và không gây tác động thật.
+
+=== 11
+@goal Tính khoảng tin cậy bootstrap
+@goal Quyết định A/B có kỷ luật
+## Bootstrap
+Lấy mẫu lại **có hoàn lại** từ kết quả nhiều lần, tính chỉ số mỗi lần, lấy phân vị 2,5% và 97,5%.
+!fig flow | Bootstrap cho hiệu hai phiên bản
+chênh lệch từng câu dᵢ = Bᵢ − Aᵢ
+lấy lại n câu có hoàn lại
+tính trung bình
+lặp 10 000 lần → khoảng 95%
+!end
+~~~py bootstrap.py
+import numpy as np
+rng = np.random.default_rng(0)
+for n in (50, 1000):
+    a = (rng.random(n) < 0.78).astype(int)
+    b = np.where(rng.random(n) < 0.25, 1, a)          # B sửa thêm một số câu
+    b = np.where(rng.random(n) < 0.02, 0, b)          # và làm hỏng vài câu
+    d = b - a
+    boot = d[rng.integers(0, n, (10000, n))].mean(1)
+    lo, hi = np.percentile(boot, [2.5, 97.5])
+    print(f"n={n}: cải thiện {d.mean():+.1%}, 95% trong [{lo:+.1%}, {hi:+.1%}]")
+~~~
+~~~out
+n=50: cải thiện +8.0%, 95% trong [+0.0%, +18.0%]
+n=1000: cải thiện +3.2%, 95% trong [+1.5%, +4.9%]
+~~~
+So **theo cặp** (cùng câu hỏi) cho khoảng hẹp hơn nhiều so với so hai tỉ lệ rời.
+## Quyết định
+Đặt trước: chỉ số chính, mức cải thiện tối thiểu, rào chắn (độ trễ, chi phí, an toàn).
+!! Xem số liệu mỗi giờ rồi dừng khi thấy "có ý nghĩa" làm tăng dương tính giả.
+?? Khoảng [−1%, +8%] kết luận gì?
+=> Chưa đủ bằng chứng; cần thêm mẫu.
+
+=== 12
+@goal Chặn hồi quy trước khi merge
+@goal Tổ chức tầng eval theo chi phí
+## Prompt cũng là code
+!fig flow | Cổng trong CI
+đổi prompt/model/code
+tầng 1: kiểm tất định (giây)
+tầng 2: tập lõi 50–200 mẫu (phút)
+tầng 3: toàn bộ + judge (trước phát hành)
+so với baseline → đạt hoặc chặn
+!end
+~~~py gate.py
+import sys
+baseline = {"accuracy": 0.86, "safety": 1.00, "p95_s": 2.1}
+current = {"accuracy": 0.87, "safety": 0.97, "p95_s": 2.0}
+rules = {"accuracy": lambda c, b: c >= b - 0.02,
+         "safety": lambda c, b: c >= 1.0,
+         "p95_s": lambda c, b: c <= b * 1.2}
+
+failed = [k for k, ok in rules.items() if not ok(current[k], baseline[k])]
+print("CHẶN:" if failed else "ĐẠT", ", ".join(failed))
+~~~
+~~~out
+CHẶN: safety
+~~~
+Trong CI, script trả mã lỗi khác 0 để chặn merge.
+## Giữ cho bền
+- Ghim phiên bản model và judge.
+- Cache kết quả theo (prompt, model, mẫu).
+- Sai số ngẫu nhiên: chạy lặp hoặc nới ngưỡng theo khoảng tin cậy.
+!! Cập nhật baseline phải là hành động có chủ ý, được duyệt; tự ghi đè sẽ che mất việc chất lượng tụt dần.
+?? Vì sao an toàn đặt ngưỡng tuyệt đối?
+=> Không chấp nhận đánh đổi an toàn lấy điểm khác.

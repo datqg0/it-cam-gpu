@@ -1,0 +1,446 @@
+=== 1
+@goal Vẽ pipeline index và truy vấn
+@goal Định vị lỗi thuộc tầng nào
+## Hai đường chạy
+!fig flow | Offline: lập chỉ mục
+tài liệu
+parse và làm sạch
+chia chunk + metadata
+embedding + chỉ mục từ khoá
+!end
+!fig flow | Online: trả lời
+câu hỏi
+truy xuất top-K ứng viên
+rerank, chọn top-n
+ghép ngữ cảnh + hướng dẫn
+LLM trả lời kèm trích dẫn
+!end
+## Điểm nghẽn
+Một câu trả lời đúng cần **mọi** tầng đúng:
+$$ P(\text{đúng}) \approx P_{\text{parse}} \cdot P_{\text{retrieve}} \cdot P_{\text{rerank}} \cdot P_{\text{generate}} $$
+~~~py funnel.py
+stages = {"parse": 0.97, "retrieve": 0.85, "rerank": 0.95, "generate": 0.92}
+p = 1.0
+for name, s in stages.items():
+    p *= s
+    print(f"sau {name:9s}: {p:.1%}")
+~~~
+~~~out
+sau parse    : 97.0%
+sau retrieve : 82.5%
+sau rerank   : 78.3%
+sau generate : 72.1%
+~~~
+> Giả định các tầng độc lập, chỉ để thấy lỗi **cộng dồn**. Mỗi tầng 85–97% mà toàn hệ thống còn khoảng 72%.
+!! Đo từng tầng riêng trước khi đổi model. Phần lớn lỗi RAG đến từ truy xuất hoặc parse, không phải LLM.
+?? Câu trả lời sai, việc đầu tiên nên kiểm gì?
+=> Đoạn đúng có nằm trong ngữ cảnh đưa cho LLM không.
+
+=== 2
+@goal Xử lý bảng và bố cục khi parse
+@goal Chia chunk theo cấu trúc
+## Parse
+PDF lưu vị trí ký tự, không lưu "đoạn" hay "bảng". Cần kiểm: thứ tự đọc nhiều cột, header/footer lặp, bảng, công thức, ảnh quét.
+!fig compare | Chia theo ký tự hay theo cấu trúc
+# Cắt đều 500 ký tự
+cắt giữa câu
+tách tiêu đề khỏi nội dung
+bảng mất hàng tiêu đề
+# Theo cấu trúc
+theo mục, đoạn, bảng
+giữ đường dẫn tiêu đề
+bảng giữ nguyên hoặc lặp header
+!end
+~~~py chunk.py
+doc = """# Nghỉ phép
+## Phép năm
+Nhân viên có 12 ngày phép mỗi năm.
+## Nghỉ ốm
+Cần giấy xác nhận nếu nghỉ quá 2 ngày."""
+
+path, chunks = [], []
+for line in doc.splitlines():
+    if line.startswith("#"):
+        level = len(line) - len(line.lstrip("#"))
+        path = path[:level - 1] + [line.lstrip("# ")]
+    elif line.strip():
+        chunks.append(f"[{' > '.join(path)}] {line}")
+print("\n".join(chunks))
+~~~
+~~~out
+[Nghỉ phép > Phép năm] Nhân viên có 12 ngày phép mỗi năm.
+[Nghỉ phép > Nghỉ ốm] Cần giấy xác nhận nếu nghỉ quá 2 ngày.
+~~~
+## Cỡ chunk
+$$ \text{số chunk} \approx \left\lceil\frac{L - o}{s - o}\right\rceil $$
+> $L$ độ dài tài liệu, $s$ cỡ chunk, $o$ phần gối đầu.
+Chunk nhỏ: khớp chính xác hơn nhưng thiếu bối cảnh. Chunk to: đủ ý nhưng loãng embedding. Chọn bằng cách đo Recall trên câu hỏi thật.
+?? L = 10 000 token, s = 500, o = 50 thì khoảng bao nhiêu chunk?
+=> $\lceil 9950/450\rceil = 23$.
+
+=== 3
+@goal Viết công thức BM25 và hiểu từng phần
+@goal Biết khi nào từ khoá thắng embedding
+## TF-IDF
+Từ xuất hiện nhiều trong tài liệu (TF) và hiếm trong kho (IDF) thì quan trọng.
+## BM25
+$$ \mathrm{score}(q,d) = \sum_{t\in q} \mathrm{IDF}(t)\cdot\frac{f_{t,d}(k_1+1)}{f_{t,d} + k_1\big(1-b+b\frac{|d|}{\text{avgdl}}\big)} $$
+!fig plot | TF bão hoà: lặp từ 20 lần không tốt gấp 20 lần (|d| = avgdl)
+TF thô = x
+BM25, k1 = 1,2 = x*2.2/(x+1.2)
+@x 0 8 số lần xuất hiện
+@y đóng góp
+!end
+~~~py bm25.py
+import math
+from collections import Counter
+docs = ["lỗi E4012 khi thanh toán thẻ", "hướng dẫn thanh toán bằng ví", "chính sách đổi trả hàng"]
+toks = [d.lower().split() for d in docs]
+N, avg = len(toks), sum(map(len, toks)) / len(toks)
+
+def bm25(q, d, k1=1.2, b=0.75):
+    f, s = Counter(d), 0.0
+    for t in q.lower().split():
+        df = sum(t in x for x in toks)
+        idf = math.log(1 + (N - df + 0.5) / (df + 0.5))
+        s += idf * f[t] * (k1 + 1) / (f[t] + k1 * (1 - b + b * len(d) / avg))
+    return s
+
+for d, t in zip(docs, toks):
+    print(f"{bm25('lỗi E4012 thanh toán', t):.3f}  {d}")
+~~~
+~~~out
+2.833  lỗi E4012 khi thanh toán thẻ
+0.918  hướng dẫn thanh toán bằng ví
+0.000  chính sách đổi trả hàng
+~~~
+## Vì sao vẫn sống khoẻ
+Mã lỗi, mã sản phẩm, tên riêng, số điều luật: cần khớp **đúng chuỗi**, embedding dễ bỏ lỡ.
+!! Tiếng Việt: tách theo khoảng trắng coi "thanh toán" thành hai từ. Cân nhắc tách từ và chuẩn hoá Unicode.
+?? b = 0 nghĩa là gì?
+=> Không phạt tài liệu dài.
+
+=== 4
+@goal Hiểu HNSW tìm gần đúng
+@goal Tính bộ nhớ của PQ và SQ
+## Tìm láng giềng gần nhất
+Quét toàn bộ tốn $O(Nd)$. **HNSW** dựng đồ thị nhiều tầng: tầng trên thưa để nhảy xa, tầng dưới dày để tinh chỉnh.
+!fig flow | Tìm kiếm trên HNSW
+vào ở tầng trên cùng :: ít nút, bước dài
+đi tham lam tới nút gần q nhất
+xuống tầng dưới, lặp lại
+tầng 0: giữ danh sách efSearch ứng viên
+!end
+Tăng `efSearch` thì recall cao hơn, chậm hơn.
+## Lượng tử hoá vector
+| Cách | Mỗi vector 768 chiều |
+| FP32 | 3072 byte |
+| SQ8 | 768 byte |
+| PQ (96 mảnh, 8 bit) | 96 byte |
+| Binary | 96 byte |
+**PQ** chia vector thành $m$ đoạn, mỗi đoạn thay bằng chỉ số tâm cụm gần nhất:
+$$ x \approx [c^1_{i_1}, c^2_{i_2}, \dots, c^m_{i_m}] $$
+~~~py memory_index.py
+n, d = 10_000_000, 768
+for name, b in [("FP32", 4 * d), ("SQ8", d), ("PQ96", 96)]:
+    print(f"{name:5s}: {n * b / 1e9:6.2f} GB")
+print(f"cạnh HNSW (M=32, khoảng 64 liên kết × 4 byte): {n * 64 * 4 / 1e9:.2f} GB thêm")
+~~~
+~~~out
+FP32 :  30.72 GB
+SQ8  :   7.68 GB
+PQ96 :   0.96 GB
+cạnh HNSW (M=32, khoảng 64 liên kết × 4 byte): 2.56 GB thêm
+~~~
+Cách hay dùng: tìm bằng vector nén, rồi **chấm lại** top ứng viên bằng vector gốc.
+?? Vì sao PQ làm giảm recall?
+=> Khoảng cách được tính trên bản xấp xỉ, thứ tự các điểm gần nhau có thể đảo.
+
+=== 5
+@goal Kết hợp BM25 và vector bằng RRF
+@goal Hiểu vai trò hằng số k
+## Vấn đề cộng điểm
+Điểm BM25 không chặn trên, cosine nằm trong [−1, 1]: cộng thẳng không có nghĩa.
+## Reciprocal Rank Fusion
+Chỉ dùng **thứ hạng**:
+$$ \mathrm{RRF}(d) = \sum_{r\in\text{bộ tìm}} \frac{1}{k + \mathrm{rank}_r(d)}, \qquad k = 60 \text{ thường dùng} $$
+!fig flow | Lai ghép
+câu hỏi
+BM25 top 50 || vector top 50
+trộn bằng RRF
+top ứng viên đưa rerank
+!end
+~~~py rrf.py
+def rrf(rankings, k=60):
+    score = {}
+    for r in rankings:
+        for rank, d in enumerate(r, 1):
+            score[d] = score.get(d, 0) + 1 / (k + rank)
+    return sorted(score.items(), key=lambda x: -x[1])
+
+bm25 = ["A", "B", "C", "D"]
+dense = ["C", "A", "E", "B"]
+for d, s in rrf([bm25, dense]):
+    print(d, round(s, 5))
+~~~
+~~~out
+A 0.03252
+C 0.03227
+B 0.03175
+E 0.01587
+D 0.01562
+~~~
+Tài liệu được **cả hai** đồng ý (A, C) đứng đầu.
+## Biến thể
+Chuẩn hoá điểm rồi cộng có trọng số $\alpha$ cũng tốt, nhưng cần tập đánh giá để chỉnh $\alpha$.
+?? k lớn làm gì?
+=> Làm phẳng khác biệt giữa các hạng đầu, nên sự đồng thuận quan trọng hơn vị trí số một.
+
+=== 6
+@goal So sánh bi-encoder và cross-encoder
+@goal Chọn số ứng viên rerank
+## Hai kiểu encoder
+!fig compare | Đọc riêng hay đọc chung
+# Bi-encoder
+mã hoá q và d riêng
+tính trước được vector tài liệu
+rất nhanh
+# Cross-encoder
+đưa [q, d] vào cùng một model
+attention giữa từng từ
+chính xác hơn, chạy lúc truy vấn
+!end
+## Hai tầng
+$$ \text{độ trễ} \approx t_{\text{ANN}} + K\cdot t_{\text{cặp}} / \text{batch} $$
+~~~py rerank_cost.py
+import math
+t_ann, batch_ms, batch = 20, 30, 32
+for K in (20, 100, 500):
+    print(f"K={K:3d}: {t_ann + math.ceil(K / batch) * batch_ms} ms")
+~~~
+~~~out
+K= 20: 50 ms
+K=100: 140 ms
+K=500: 500 ms
+~~~
+!fig plot | Minh hoạ: recall của tầng đầu bão hoà theo K, độ trễ thì tăng đều
+recall = 0.97-0.45*exp(-x/40)
+@x 5 300 số ứng viên K
+@y recall
+!end
+Rerank không cứu được tài liệu **không nằm trong** K ứng viên.
+!! Cross-encoder cắt bớt đầu vào dài. Chunk quá to thì phần liên quan có thể bị cắt mất.
+?? Vì sao không dùng cross-encoder cho cả kho?
+=> Phải chạy model cho từng tài liệu mỗi câu hỏi: quá đắt.
+
+=== 7
+@goal Thêm ngữ cảnh cho chunk mồ côi
+@goal Sinh metadata để lọc
+## Chunk mất bối cảnh
+"Doanh thu tăng 3% so với quý trước" — công ty nào, quý nào?
+## Contextual retrieval
+Dùng LLM viết một câu định vị rồi **ghép trước chunk** khi index (cả BM25 lẫn embedding).
+!fig flow | Lúc lập chỉ mục
+toàn tài liệu + một chunk
+LLM viết 1–2 câu bối cảnh
+câu bối cảnh + chunk
+embedding và chỉ mục từ khoá
+!end
+## Metadata
+~~~json chunk_meta.json
+{"doc_id": "bc-q2", "company": "Cty ABC", "period": "2025-Q2",
+ "section": "Doanh thu", "acl": ["finance"], "updated_at": "2025-07-20"}
+~~~
+~~~py meta_filter.py
+chunks = [
+    {"id": 1, "company": "ABC", "period": "2025-Q1"},
+    {"id": 2, "company": "ABC", "period": "2025-Q2"},
+    {"id": 3, "company": "XYZ", "period": "2025-Q2"},
+]
+want = {"company": "ABC", "period": "2025-Q2"}
+print([c["id"] for c in chunks if all(c[k] == v for k, v in want.items())])
+~~~
+~~~out
+[2]
+~~~
+!! Chi phí là một lượt LLM cho mỗi chunk. Dùng prompt caching cho phần tài liệu lặp lại. Câu bối cảnh bịa sẽ làm bẩn chỉ mục, cần kiểm mẫu.
+?? Vì sao lọc metadata trước tìm kiếm tốt hơn lọc sau?
+=> Lọc sau có thể loại gần hết top-K, còn lại quá ít kết quả.
+
+=== 8
+@goal Viết lại câu hỏi hội thoại thành câu độc lập
+@goal Dùng multi-query và HyDE đúng lúc
+## Câu hỏi người dùng thường thiếu
+"Thế còn gói kia thì sao?" không truy xuất được gì.
+!fig flow | Ba kỹ thuật
+câu hỏi gốc + lịch sử
+viết lại: câu độc lập, đủ chủ ngữ
+multi-query: vài cách hỏi khác || HyDE: viết câu trả lời giả
+truy xuất từng cái rồi trộn (RRF)
+!end
+## HyDE
+Embedding của **đoạn trả lời giả định** thường gần tài liệu thật hơn embedding của câu hỏi ngắn:
+$$ e_{\text{HyDE}} = \mathrm{Embed}(\mathrm{LLM}(q)) $$
+~~~py multi_query.py
+index = {"giá gói Pro là bao nhiêu": ["d1"], "chi phí hàng tháng gói Pro": ["d2", "d1"],
+         "bảng giá": ["d3", "d2"]}
+score = {}
+for q, docs in index.items():
+    for rank, d in enumerate(docs, 1):
+        score[d] = score.get(d, 0) + 1 / (60 + rank)
+print(sorted(score, key=score.get, reverse=True))
+~~~
+~~~out
+['d1', 'd2', 'd3']
+~~~
+!! Câu trả lời giả có thể sai hoàn toàn và kéo truy xuất đi lạc, nhất là với mã số, tên riêng. Luôn giữ cả câu gốc trong tập truy vấn.
+?? Chi phí thêm của các kỹ thuật này là gì?
+=> Một lượt LLM trước truy xuất và nhiều truy vấn hơn: tăng độ trễ.
+
+=== 9
+@goal Hiểu MaxSim của ColBERT
+@goal Biết đánh đổi lưu trữ
+## Một vector mỗi token
+Một vector cho cả đoạn phải nén mọi ý. ColBERT giữ **mỗi token một vector**.
+$$ s(q,d) = \sum_{i\in q}\max_{j\in d} \; q_i\cdot d_j $$
+!fig matrix | MaxSim: mỗi token câu hỏi lấy ô lớn nhất trên hàng
+@cols phép|năm|được|12|ngày
+@rows nghỉ|phép|bao_nhiêu
+0.6 0.3 0.1 0.1 0.2
+0.9 0.4 0.1 0.2 0.3
+0.1 0.2 0.3 0.8 0.5
+!end
+~~~py maxsim.py
+import numpy as np
+S = np.array([[.6, .3, .1, .1, .2], [.9, .4, .1, .2, .3], [.1, .2, .3, .8, .5]])
+print("điểm MaxSim:", round(float(S.max(1).sum()), 2))
+docs, tokens, dim = 1_000_000, 200, 128
+print(f"lưu {docs*tokens*dim*4/1e9:.0f} GB ở FP32 so với {docs*768*4/1e9:.1f} GB một vector 768 chiều")
+~~~
+~~~out
+điểm MaxSim: 2.3
+lưu 102 GB ở FP32 so với 3.1 GB một vector 768 chiều
+~~~
+## Late interaction nằm giữa
+| | Bi-encoder | ColBERT | Cross-encoder |
+| Tính trước tài liệu | có | có | không |
+| Độ mịn | cả đoạn | từng token | đầy đủ |
+| Lưu trữ | nhỏ | lớn | không |
+Nén mạnh (lượng tử hoá, phần dư) giúp giảm đáng kể bộ nhớ.
+?? Vì sao gọi là "late" interaction?
+=> Hai bên mã hoá riêng, chỉ tương tác ở bước chấm điểm cuối.
+
+=== 10
+@goal Biết câu hỏi nào cần đồ thị
+@goal Duyệt đa bước trên quan hệ
+## Khi top-K không đủ
+"Sếp của người phụ trách dự án X là ai?" cần **nối** nhiều tài liệu.
+!fig flow | Đi theo quan hệ
+Dự án X
+do phụ trách → Lan
+Lan báo cáo cho → Minh
+trả lời: Minh
+!end
+## GraphRAG
+1. LLM trích thực thể và quan hệ từ tài liệu.
+2. Lưu đồ thị, gom cụm, tóm tắt từng cụm.
+3. Truy vấn: đi từ thực thể liên quan, hoặc dùng tóm tắt cụm cho câu hỏi tổng quát.
+~~~py graph_hop.py
+from collections import deque
+edges = {"Dự án X": [("phụ trách bởi", "Lan")], "Lan": [("báo cáo cho", "Minh")],
+         "Minh": [("thuộc", "Khối Sản phẩm")]}
+
+def paths(start, max_hop=2):
+    q = deque([(start, [start])])
+    while q:
+        node, path = q.popleft()
+        if len(path) // 2 >= max_hop:
+            continue
+        for rel, nxt in edges.get(node, []):
+            new = path + [rel, nxt]
+            print(" → ".join(new))
+            q.append((nxt, new))
+
+paths("Dự án X")
+~~~
+~~~out
+Dự án X → phụ trách bởi → Lan
+Dự án X → phụ trách bởi → Lan → báo cáo cho → Minh
+~~~
+!! Trích sai quan hệ thì suy luận sai có vẻ rất chắc chắn. Dựng đồ thị tốn nhiều lượt LLM và khó cập nhật. Thử truy xuất lặp trên văn bản trước.
+?? Loại câu hỏi nào đồ thị giúp rõ nhất?
+=> Đa bước qua thực thể, và tổng hợp chủ đề trên toàn kho.
+
+=== 11
+@goal Lọc quyền trước khi truy xuất
+@goal Đồng bộ thêm, sửa, xoá
+## Quyền là việc của hệ thống
+Không bao giờ nhờ LLM "đừng tiết lộ". Tài liệu người dùng không có quyền thì **không được vào ngữ cảnh**.
+!fig flow | Truy vấn có phân quyền
+xác thực người dùng → nhóm quyền
+truy vấn chỉ mục kèm bộ lọc ACL
+kiểm lại quyền ở tầng ứng dụng
+ghép ngữ cảnh
+!end
+~~~py acl.py
+docs = [("lương.pdf", {"hr"}), ("quy_định.pdf", {"all"}), ("kế_hoạch.pdf", {"lead", "hr"})]
+
+def visible(groups):
+    return [d for d, acl in docs if acl & (groups | {"all"})]
+
+print(visible({"dev"}))
+print(visible({"lead"}))
+~~~
+~~~out
+['quy_định.pdf']
+['quy_định.pdf', 'kế_hoạch.pdf']
+~~~
+## Cập nhật
+| Sự kiện | Việc cần làm |
+| thêm | parse, chunk, embed, upsert |
+| sửa | xoá chunk cũ theo `doc_id` rồi thêm |
+| xoá, thu quyền | gỡ ngay khỏi chỉ mục **và cache** |
+$$ \text{độ cũ} = t_{\text{truy vấn thấy được}} - t_{\text{tài liệu đổi}} $$
+Đặt SLO cho độ cũ và theo dõi bằng tài liệu thăm dò.
+!! Cache câu trả lời phải gắn khoá theo quyền, nếu không người B nhận câu trả lời tạo từ tài liệu của người A.
+?? Vì sao hash nội dung có ích khi đồng bộ?
+=> Chỉ embed lại chunk thật sự thay đổi.
+
+=== 12
+@goal Tính Recall@K, MRR, NDCG
+@goal Đo faithfulness
+## Chỉ số truy xuất
+$$ \mathrm{Recall@K} = \frac{|\text{đúng trong top K}|}{|\text{đúng}|}, \qquad \mathrm{MRR} = \frac1{|Q|}\sum_q \frac1{\mathrm{rank}_q} $$
+$$ \mathrm{DCG@K} = \sum_{i=1}^{K}\frac{rel_i}{\log_2(i+1)}, \qquad \mathrm{NDCG} = \frac{\mathrm{DCG}}{\mathrm{IDCG}} $$
+!fig bars | Trọng số 1/log₂(i+1) theo vị trí
+hạng 1 = 1
+hạng 2 = 0.63
+hạng 3 = 0.5
+hạng 4 = 0.43
+hạng 5 = 0.39
+!end
+~~~py metrics.py
+import math
+def recall(r, rel, k): return len(set(r[:k]) & rel) / len(rel)
+def rr(r, rel): return next((1 / i for i, d in enumerate(r, 1) if d in rel), 0.0)
+def ndcg(r, rel, k):
+    dcg = sum(1 / math.log2(i + 1) for i, d in enumerate(r[:k], 1) if d in rel)
+    idcg = sum(1 / math.log2(i + 1) for i in range(1, min(len(rel), k) + 1))
+    return dcg / idcg
+
+ranking, relevant = ["d3", "d1", "d7", "d2", "d9"], {"d1", "d2"}
+print("Recall@3:", recall(ranking, relevant, 3))
+print("RR      :", rr(ranking, relevant))
+print("NDCG@5  :", round(ndcg(ranking, relevant, 5), 3))
+~~~
+~~~out
+Recall@3: 0.5
+RR      : 0.5
+NDCG@5  : 0.651
+~~~
+## Faithfulness
+Tách câu trả lời thành các khẳng định, kiểm từng cái có được ngữ cảnh chứng minh không:
+$$ \text{faithfulness} = \frac{\text{số khẳng định có căn cứ}}{\text{tổng số khẳng định}} $$
+!! Trung thành với ngữ cảnh **không** đồng nghĩa đúng: ngữ cảnh cũ hoặc sai thì câu trả lời sai vẫn đạt 1,0.
+?? Recall cao mà MRR thấp nói gì?
+=> Có lấy được tài liệu đúng nhưng nằm thấp; cần reranker.

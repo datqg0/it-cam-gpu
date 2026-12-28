@@ -1,0 +1,491 @@
+=== 1
+@goal Hiểu BPE học từ vựng bằng cách gộp cặp thường gặp
+@goal Ước lượng chi phí token của tiếng Việt
+## Từ chữ đến số
+Model chỉ đọc số. Tokenizer cắt văn bản thành **token** (từ, mảnh từ hoặc byte) rồi tra ID.
+!fig flow | Đường đi của một câu
+"Học máy rất thú vị"
+chuẩn hoá Unicode (NFC)
+cắt thành token
+tra bảng ID :: ví dụ [812, 95, 301, 77, 1204]
+!end
+## BPE
+Bắt đầu từ ký tự (hoặc byte), lặp lại: đếm mọi cặp kề nhau, **gộp cặp nhiều nhất** thành một token mới.
+~~~py bpe.py
+from collections import Counter
+
+words = Counter({("l","o","w"): 5, ("l","o","w","e","r"): 2,
+                 ("n","e","w","e","s","t"): 6, ("w","i","d","e","s","t"): 3})
+
+for step in range(4):
+    pairs = Counter()
+    for w, c in words.items():
+        for p in zip(w, w[1:]):
+            pairs[p] += c
+    best = max(pairs, key=pairs.get)
+    merged = Counter()
+    for w, c in words.items():
+        out, i = [], 0
+        while i < len(w):
+            if w[i:i+2] == best:
+                out.append(w[i] + w[i+1]); i += 2
+            else:
+                out.append(w[i]); i += 1
+        merged[tuple(out)] += c
+    words = merged
+    print(step + 1, "gộp", best, "xuất hiện", pairs[best])
+~~~
+~~~out
+1 gộp ('e', 's') xuất hiện 9
+2 gộp ('es', 't') xuất hiện 9
+3 gộp ('l', 'o') xuất hiện 7
+4 gộp ('lo', 'w') xuất hiện 7
+~~~
+**Unigram** làm ngược lại: bắt đầu từ từ vựng lớn rồi bỏ dần token ít đóng góp vào xác suất của kho ngữ liệu.
+## Chi phí tiếng Việt
+Chữ có dấu chiếm nhiều byte hơn; tokenizer học chủ yếu trên tiếng Anh sẽ cắt tiếng Việt vụn hơn.
+~~~py bytes_vi.py
+import unicodedata
+for s in ["machine learning", "học máy"]:
+    print(f"{s!r}: {len(s)} ký tự, {len(s.encode())} byte UTF-8")
+s = "Việt"
+print("NFC:", len(unicodedata.normalize("NFC", s)), "| NFD:", len(unicodedata.normalize("NFD", s)))
+~~~
+~~~out
+'machine learning': 16 ký tự, 16 byte UTF-8
+'học máy': 7 ký tự, 10 byte UTF-8
+NFC: 4 | NFD: 6
+~~~
+$$ \text{chi phí} \approx \frac{\text{số token vào}\times p_{in} + \text{số token ra}\times p_{out}}{10^6} $$
+!! Hai chuỗi nhìn giống hệt nhau (NFC và NFD) cho token khác nhau. Chuẩn hoá trước khi tokenize, cả lúc train lẫn lúc dùng.
+?? Vì sao đo độ dài ngữ cảnh bằng số ký tự là sai?
+=> Model tính theo token; tỉ lệ token/ký tự thay đổi theo ngôn ngữ và loại văn bản. Hãy đếm bằng đúng tokenizer của model.
+
+=== 2
+@goal Hiểu embedding là phép tra bảng
+@goal Tính tham số tiết kiệm khi weight tying
+## Bảng tra
+Ma trận $\mathbf E\in\mathbb R^{V\times D}$; token $i$ lấy hàng thứ $i$:
+$$ \mathbf x = \mathbf E[i] = \mathrm{onehot}(i)^\top \mathbf E $$
+!fig flow | Vào và ra dùng cùng không gian D chiều
+token ID
+tra hàng trong E (V × D)
+các block Transformer :: (T, D)
+nhân Eᵀ :: logits (T, V)
+!end
+## Weight tying
+Dùng chung $\mathbf E$ cho lớp ra: $\text{logits} = \mathbf h\,\mathbf E^\top$. Tiết kiệm $V\times D$ tham số.
+~~~py tying.py
+for V, D in [(32000, 4096), (128256, 4096)]:
+    n = V * D
+    print(f"V={V:6d} D={D}: {n/1e6:.0f} triệu tham số, {n*2/1e9:.2f} GB ở BF16")
+~~~
+~~~out
+V= 32000 D=4096: 131 triệu tham số, 0.26 GB ở BF16
+V=128256 D=4096: 525 triệu tham số, 1.05 GB ở BF16
+~~~
+| Nên tie | Nên tách |
+| model nhỏ, thiếu dữ liệu | model rất lớn |
+| embedding chiếm tỉ trọng lớn | muốn lớp vào và ra tự do hơn |
+## Không gian ngữ nghĩa
+Token dùng trong ngữ cảnh giống nhau sẽ có vector gần nhau. Đây là hệ quả của huấn luyện, không ai gán tay.
+!! Embedding trong LLM là vector của **token**, chưa mang ngữ cảnh: "đường" (ăn) và "đường" (đi) giống nhau ở đầu vào, chỉ tách ra sau các lớp attention.
+?? Thêm 10 token đặc biệt mới thì phải làm gì với ma trận embedding?
+=> Mở rộng thêm hàng (resize), khởi tạo hàng mới và cho phép huấn luyện chúng; nếu tie thì lớp ra đổi theo.
+
+=== 3
+@goal Viết được công thức attention và shape từng bước
+@goal Giải thích vì sao chia √dₖ
+## Ý tưởng
+Mỗi token phát ra một **query** (tôi cần gì), một **key** (tôi có gì) và một **value** (nội dung gửi đi).
+$$ \mathrm{Attention}(Q,K,V) = \mathrm{softmax}\!\Big(\frac{QK^\top}{\sqrt{d_k}}\Big)V $$
+!fig flow | Shape qua từng bước, chuỗi T token
+Q (T, dₖ) · Kᵀ (dₖ, T) = điểm (T, T)
+chia √dₖ
+softmax theo từng hàng :: mỗi hàng cộng bằng 1
+nhân V (T, dᵥ) :: ra (T, dᵥ)
+!end
+## Vì sao chia √dₖ
+Nếu các thành phần của $q, k$ độc lập, trung bình 0, phương sai 1 thì $\mathrm{Var}(q\cdot k) = d_k$. Điểm quá lớn làm softmax gần one-hot, gradient gần 0.
+~~~py attention.py
+import numpy as np
+rng = np.random.default_rng(0)
+
+def softmax(x):
+    e = np.exp(x - x.max(-1, keepdims=True))
+    return e / e.sum(-1, keepdims=True)
+
+for dk in (4, 64, 1024):
+    q = rng.standard_normal((1000, dk))
+    k = rng.standard_normal((1000, 8, dk))
+    s = (k * q[:, None]).sum(-1)
+    print(f"dk={dk:4d} std(q·k)={s.std():6.2f} | max prob: không chia {softmax(s).max(-1).mean():.2f},"
+          f" có chia {softmax(s / np.sqrt(dk)).max(-1).mean():.2f}")
+~~~
+~~~out
+dk=   4 std(q·k)=  1.99 | max prob: không chia 0.53, có chia 0.34
+dk=  64 std(q·k)=  7.96 | max prob: không chia 0.87, có chia 0.36
+dk=1024 std(q·k)= 32.22 | max prob: không chia 0.97, có chia 0.36
+~~~
+## Ví dụ ma trận trọng số
+!fig matrix | Trọng số attention (mỗi hàng là một query)
+@cols tôi|thích|học|máy
+@rows tôi|thích|học|máy
+0.70 0.10 0.10 0.10
+0.30 0.40 0.20 0.10
+0.05 0.20 0.45 0.30
+0.05 0.05 0.50 0.40
+!end
+> Số minh hoạ. Chi phí thời gian và bộ nhớ của bảng này là $O(T^2)$.
+?? Softmax được lấy theo chiều nào?
+=> Theo chiều key (chiều cuối), để mỗi query phân bổ tổng trọng số 1 lên các key.
+
+=== 4
+@goal Dựng được causal mask
+@goal Phân biệt teacher forcing khi train và sinh tuần tự khi dùng
+## Không được nhìn tương lai
+Vị trí $t$ chỉ được nhìn vị trí $\le t$. Cộng $-\infty$ vào các ô phía trên đường chéo **trước** softmax.
+$$ M_{ij} = \begin{cases} 0 & j \le i \\ -\infty & j > i \end{cases}, \qquad A = \mathrm{softmax}\Big(\frac{QK^\top}{\sqrt{d_k}} + M\Big) $$
+!fig matrix | Mask 4 × 4
+@cols t1|t2|t3|t4
+@rows t1|t2|t3|t4
+0 -inf -inf -inf
+0 0 -inf -inf
+0 0 0 -inf
+0 0 0 0
+!end
+~~~py mask.py
+import numpy as np
+T = 4
+scores = np.ones((T, T))
+scores[np.triu_indices(T, k=1)] = -np.inf
+w = np.exp(scores); w /= w.sum(1, keepdims=True)
+print(np.round(w, 2))
+~~~
+~~~out
+[[1.   0.   0.   0.  ]
+ [0.5  0.5  0.   0.  ]
+ [0.33 0.33 0.33 0.  ]
+ [0.25 0.25 0.25 0.25]]
+~~~
+## Train song song, sinh tuần tự
+!fig compare | Cùng một mask, hai cách chạy
+# Huấn luyện
+Đưa cả chuỗi một lần
+T bài toán dự đoán cùng lúc
+Đầu vào luôn là token thật
+# Sinh văn bản
+Mỗi bước thêm một token
+Đầu vào là token model vừa sinh
+Dùng KV cache để không tính lại
+!end
+!! Lỗi kinh điển: quên mask. Loss train giảm đẹp bất thường (model chép đáp án ở vị trí sau) nhưng sinh ra rác.
+?? Vì sao cộng −∞ trước softmax thay vì gán 0 sau softmax?
+=> Gán 0 sau softmax làm tổng mỗi hàng nhỏ hơn 1 và thông tin tương lai đã ảnh hưởng tới mẫu số.
+
+=== 5
+@goal Chia head đúng shape
+@goal So sánh MHA, MQA, GQA về kích thước KV cache
+## Nhiều head
+Thay vì một phép attention $D$ chiều, chia thành $H$ head mỗi head $d_h = D/H$, chạy song song rồi nối lại và nhân $W_O$.
+$$ \mathrm{head}_h = \mathrm{Attention}(XW_Q^h, XW_K^h, XW_V^h) $$
+!fig compare | Ba cách chia sẻ key/value (H = 8 head query)
+# MHA
+8 nhóm K, V
+chất lượng cao nhất
+KV cache lớn nhất
+# GQA
+2 nhóm K, V
+mỗi nhóm phục vụ 4 query
+cân bằng, phổ biến nhất
+# MQA
+1 nhóm K, V
+cache nhỏ nhất
+chất lượng có thể giảm
+!end
+## Bộ nhớ KV cache
+$$ \text{bytes} = 2 \times L \times n_{kv} \times d_h \times T \times b $$
+~~~py kv_heads.py
+L, D, H, T = 32, 4096, 32, 8192
+dh = D // H
+for name, nkv in [("MHA", 32), ("GQA-8", 8), ("MQA", 1)]:
+    gb = 2 * L * nkv * dh * T * 2 / 1e9
+    print(f"{name:6s}: {gb:.3f} GB cho một chuỗi {T} token (BF16)")
+~~~
+~~~out
+MHA   : 4.295 GB cho một chuỗi 8192 token (BF16)
+GQA-8 : 1.074 GB cho một chuỗi 8192 token (BF16)
+MQA   : 0.134 GB cho một chuỗi 8192 token (BF16)
+~~~
+## Lỗi hay gặp
+- `reshape` thành $(B,T,H,d_h)$ rồi quên đổi trục sang $(B,H,T,d_h)$: chạy được nhưng sai.
+- Với GQA, quên lặp K/V cho đủ số head query.
+?? D = 4096, 32 head thì mỗi head bao nhiêu chiều?
+=> $4096/32 = 128$.
+
+=== 6
+@goal Hiểu vì sao cần thông tin vị trí
+@goal Giải thích RoPE là phép quay
+## Attention không biết thứ tự
+Đảo thứ tự token (không có mask/vị trí) thì đầu ra chỉ đảo theo. Cần tiêm vị trí.
+| Cách | Tiêm ở đâu | Đặc điểm |
+| Sinusoidal | cộng vào embedding | không tham số |
+| Learned | cộng vào embedding | không vượt được độ dài đã học |
+| ALiBi | cộng bias vào điểm attention | phạt tuyến tính theo khoảng cách |
+| RoPE | quay q và k | chuẩn của LLM hiện nay |
+$$ PE(p, 2i) = \sin\frac{p}{10000^{2i/d}}, \qquad PE(p, 2i+1) = \cos\frac{p}{10000^{2i/d}} $$
+## RoPE
+Coi mỗi cặp chiều là một vector 2D, quay nó góc $p\,\theta_i$ với $\theta_i = 10000^{-2i/d}$:
+$$ R(p\theta_i) = \begin{pmatrix}\cos p\theta_i & -\sin p\theta_i \\ \sin p\theta_i & \cos p\theta_i\end{pmatrix}, \qquad \langle R_m q, R_n k\rangle = \langle q, R_{n-m}k\rangle $$
+> Tích vô hướng chỉ phụ thuộc **khoảng cách tương đối** $n-m$.
+!fig plot | Cặp chiều đầu quay nhanh, cặp cuối quay rất chậm
+i nhỏ (θ = 1) = cos(x)
+i vừa (θ = 0,1) = cos(0.1*x)
+i lớn (θ = 0,01) = cos(0.01*x)
+@x 0 60 vị trí p
+@y cos(pθ)
+@ymin -1
+!end
+~~~py rope.py
+import numpy as np
+def rot(v, p, theta=0.1):
+    c, s = np.cos(p * theta), np.sin(p * theta)
+    return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]])
+
+q, k = np.array([1.0, 2.0]), np.array([0.5, -1.0])
+for m, n in [(0, 3), (10, 13), (100, 103)]:
+    print(f"m={m:3d} n={n:3d} → điểm {rot(q, m) @ rot(k, n):.6f}")
+~~~
+~~~out
+m=  0 n=  3 → điểm -0.841964
+m= 10 n= 13 → điểm -0.841964
+m=100 n=103 → điểm -0.841964
+~~~
+?? RoPE áp lên q, k hay cả v?
+=> Chỉ q và k: vị trí ảnh hưởng tới việc chú ý vào đâu, không đổi nội dung được gửi đi.
+
+=== 7
+@goal Hiểu vì sao kéo dài ngữ cảnh RoPE bị hỏng
+@goal Phân biệt Position Interpolation, NTK-aware và YaRN
+## Vấn đề
+Model train tới $L$ token, khi dùng $sL$ token thì góc quay $p\theta_i$ ở các cặp chiều chậm đạt giá trị chưa từng thấy.
+## Ba cách sửa
+$$ \text{PI: } p \to \frac{p}{s} \qquad\qquad \text{NTK-aware: } \text{base} \to \text{base}\cdot s^{\frac{d}{d-2}} $$
+!fig compare | Nội suy đều hay theo dải tần
+# PI
+Nén mọi tần số như nhau
+Token gần nhau bị khó phân biệt
+# NTK-aware
+Đổi base
+Tần số cao gần như giữ nguyên
+# YaRN
+Tần số cao giữ nguyên
+Tần số thấp nội suy đủ
+Đoạn giữa chuyển dần
+Chỉnh thêm nhiệt độ attention
+!end
+~~~py yarn.py
+base, d, s = 10000.0, 128, 4
+new_base = base * s ** (d / (d - 2))
+for i in (0, 16, 32, 63):
+    t_old = base ** (-2 * i / d)
+    t_ntk = new_base ** (-2 * i / d)
+    print(f"cặp {i:2d}: tỉ lệ tần số mới/cũ NTK = {t_ntk / t_old:.3f} (PI luôn {1/s})")
+~~~
+~~~out
+cặp  0: tỉ lệ tần số mới/cũ NTK = 1.000 (PI luôn 0.25)
+cặp 16: tỉ lệ tần số mới/cũ NTK = 0.703 (PI luôn 0.25)
+cặp 32: tỉ lệ tần số mới/cũ NTK = 0.495 (PI luôn 0.25)
+cặp 63: tỉ lệ tần số mới/cũ NTK = 0.250 (PI luôn 0.25)
+~~~
+Cặp đầu (nhanh) giữ tỉ lệ 1, cặp cuối (chậm) tiến tới $1/s$: đúng ý "giữ chi tiết gần, giãn tầm xa".
+!! Kéo dài vị trí không tự làm model dùng tốt ngữ cảnh dài. Cần fine-tune trên dữ liệu dài và đo bằng bài truy xuất ở nhiều độ sâu.
+?? Đổi từ 8K lên 32K thì hệ số s bằng bao nhiêu?
+=> $s = 4$.
+
+=== 8
+@goal Mô tả MLP position-wise
+@goal Đếm tham số của một block Transformer
+## MLP xử lý từng vị trí
+Attention trộn thông tin **giữa** các token; MLP biến đổi **từng** token độc lập.
+!fig flow | Một block Decoder Pre-Norm
+x
+RMSNorm → Attention
+x = x + attention
+RMSNorm → SwiGLU MLP
+x = x + mlp
+!end
+$$ \mathrm{MLP}(x) = W_{down}\big(\mathrm{SiLU}(W_g x)\odot W_{up}x\big), \qquad h \approx \tfrac83 D $$
+## Đếm tham số một block
+~~~py block_params.py
+D, H, n_kv = 4096, 32, 8
+h = 11008
+attn = D * D + 2 * D * (n_kv * D // H) + D * D     # Wq, Wk, Wv, Wo
+mlp = 3 * D * h
+print(f"attention: {attn/1e6:.1f} M | MLP: {mlp/1e6:.1f} M")
+print(f"MLP chiếm {mlp / (attn + mlp):.0%} mỗi block")
+total = 32 * (attn + mlp + 2 * D) + 2 * 128256 * D + D
+print(f"cả model 32 block, V=128256, không tie: {total/1e9:.2f} tỷ tham số")
+~~~
+~~~out
+attention: 41.9 M | MLP: 135.3 M
+MLP chiếm 76% mỗi block
+cả model 32 block, V=128256, không tie: 6.72 tỷ tham số
+~~~
+MLP chiếm phần lớn tham số, nên MoE nhân bản đúng phần này.
+?? Vì sao bỏ hết MLP thì model yếu hẳn?
+=> Attention chủ yếu là tổ hợp tuyến tính các value; phần biến đổi phi tuyến và lưu nhiều "tri thức" nằm ở MLP.
+
+=== 9
+@goal Giải thích KV cache bỏ được phép tính nào
+@goal Tính dung lượng cache theo batch và độ dài
+## Vấn đề khi sinh
+Ở bước $t$, key và value của $t-1$ token trước không đổi. Cache lại, mỗi bước chỉ tính q, k, v cho token mới.
+!fig compare | Số token phải qua phép chiếu ở mỗi bước
+# Không cache
+bước t tính lại t token
+tổng cỡ T²/2
+# Có cache
+bước t tính 1 token
+tổng cỡ T
+đổi lại tốn VRAM
+!end
+!fig plot | Tổng token đã xử lý khi sinh tới x token
+không cache = x*(x+1)/2
+có cache = x
+@x 1 200 số token sinh
+@y token đã chiếu
+!end
+$$ \text{KV bytes} = 2 \cdot L \cdot n_{kv} \cdot d_h \cdot T \cdot B \cdot b $$
+~~~py kv_mem.py
+L, n_kv, dh, b = 32, 8, 128, 2
+for T, B in [(2048, 1), (8192, 32), (131072, 8)]:
+    print(f"T={T:6d} batch={B:2d}: {2*L*n_kv*dh*T*B*b/1e9:8.2f} GB")
+~~~
+~~~out
+T=  2048 batch= 1:     0.27 GB
+T=  8192 batch=32:    34.36 GB
+T=131072 batch= 8:   137.44 GB
+~~~
+## Prefill và decode
+- **Prefill**: xử lý cả prompt một lần, nặng tính toán.
+- **Decode**: từng token, nghẽn ở băng thông bộ nhớ vì phải đọc toàn bộ trọng số và cache.
+?? Sinh token mới thì attention vẫn tốn bao nhiêu theo độ dài T?
+=> $O(T)$ mỗi bước: 1 query đọc $T$ key/value đã cache.
+
+=== 10
+@goal Hiểu nút thắt HBM của attention ngây thơ
+@goal Nắm ý tưởng chia ô và softmax trực tuyến
+## Nút thắt là bộ nhớ
+Ghi ma trận $T\times T$ ra HBM rồi đọc lại tốn thời gian hơn chính phép nhân.
+!fig flow | FlashAttention giữ mọi thứ trung gian trong SRAM trên chip
+HBM: Q, K, V
+nạp từng ô Q, K, V vào SRAM
+tính điểm, softmax trực tuyến, cộng dồn đầu ra
+chỉ ghi kết quả (T × d) về HBM
+!end
+## Softmax trực tuyến
+Xử lý từng khối, giữ cực đại $m$, tổng $\ell$ và đầu ra tạm $o$. Khi gặp khối có max lớn hơn, **scale lại** phần cũ:
+$$ m' = \max(m, m_{new}), \quad \ell' = e^{m-m'}\ell + \sum e^{s-m'}, \quad o' = e^{m-m'}o + \sum e^{s-m'}v $$
+~~~py online_softmax.py
+import numpy as np
+rng = np.random.default_rng(0)
+s, v = rng.standard_normal(1000) * 5, rng.standard_normal(1000)
+
+m, l, o = -np.inf, 0.0, 0.0
+for i in range(0, 1000, 64):
+    sb, vb = s[i:i+64], v[i:i+64]
+    m_new = max(m, sb.max())
+    scale = np.exp(m - m_new)
+    e = np.exp(sb - m_new)
+    l = l * scale + e.sum()
+    o = o * scale + e @ vb
+    m = m_new
+
+p = np.exp(s - s.max()); p /= p.sum()
+print(f"theo khối: {o / l:.8f} | một lần: {p @ v:.8f}")
+~~~
+~~~out
+theo khối: -0.11219046 | một lần: -0.11219046
+~~~
+> Kết quả **chính xác** (không phải xấp xỉ): độ phức tạp tính toán vẫn $O(T^2)$, nhưng bộ nhớ thêm chỉ $O(T)$.
+?? FlashAttention có làm giảm số phép nhân không?
+=> Không. Nó giảm lượng dữ liệu đi qua HBM.
+
+=== 11
+@goal So sánh cửa sổ trượt, attention thưa và state space
+@goal Biết đánh đổi của từng cách
+## Cắt chi phí O(T²)
+!fig compare | Ba hướng
+# Sliding Window
+mỗi token nhìn w token gần nhất
+chi phí O(T·w)
+xếp nhiều lớp thì tầm nhìn tăng
+# Sparse
+cửa sổ cộng vài token toàn cục
+hoặc nhảy cóc theo mẫu
+# State space (Mamba)
+nén quá khứ vào trạng thái cố định
+chi phí O(T)
+!end
+$$ \text{tầm nhìn sau } L \text{ lớp} \approx L\,(w-1)+1 $$
+State space mô hình bằng phương trình truy hồi:
+$$ h_t = \bar A_t h_{t-1} + \bar B_t x_t, \qquad y_t = C_t h_t $$
+> Ở Mamba, $\bar A, \bar B, C$ phụ thuộc đầu vào (selective): model tự chọn giữ hay quên.
+~~~py window.py
+T, w, L = 32768, 4096, 32
+full = T * T // 2
+slide = sum(min(t + 1, w) for t in range(T))
+print(f"full causal: {full/1e6:.0f} M ô | cửa sổ: {slide/1e6:.0f} M ô ({slide/full:.0%})")
+print("tầm nhìn lý thuyết:", L * (w - 1) + 1)
+~~~
+~~~out
+full causal: 537 M ô | cửa sổ: 126 M ô (23%)
+tầm nhìn lý thuyết: 131041
+~~~
+!! Tầm nhìn lý thuyết qua nhiều lớp không bảo đảm truy xuất chính xác một chi tiết ở xa: thông tin bị nén dần qua mỗi lớp. Mô hình lai (vài lớp full attention) thường được dùng.
+?? Mô hình state space nhớ quá khứ ở đâu?
+=> Trong trạng thái ẩn kích thước cố định, không lưu toàn bộ key/value.
+
+=== 12
+@goal Ghép các mảnh thành một mô hình decoder-only
+@goal Hiểu temperature, top-k, top-p
+## Sơ đồ toàn bộ
+!fig flow | Decoder-only LLM
+token IDs (B, T)
+embedding (B, T, D)
+N × block: RMSNorm, attention causal + RoPE, RMSNorm, SwiGLU
+RMSNorm cuối
+lớp ra: logits (B, T, V)
+!end
+## Loss
+Dự đoán token kế tiếp; nhãn là chính chuỗi đó dịch một ô:
+$$ \mathcal L = -\frac{1}{T-1}\sum_{t=1}^{T-1}\log p_\theta(x_{t+1}\mid x_{\le t}) $$
+## Sinh văn bản
+$$ p_i = \mathrm{softmax}(z/\tau)_i $$
+| Tham số | Tác dụng |
+| temperature $\tau$ | thấp: chắc chắn; cao: đa dạng |
+| top-k | chỉ giữ $k$ token cao nhất |
+| top-p | giữ tập nhỏ nhất có tổng xác suất ≥ $p$ |
+~~~py sampling.py
+import numpy as np
+z = np.array([3.0, 2.0, 1.0, 0.0, -1.0])
+
+def probs(z, t):
+    e = np.exp((z - z.max()) / t)
+    return e / e.sum()
+
+for t in (0.5, 1.0, 2.0):
+    print(f"τ={t}:", np.round(probs(z, t), 3))
+p = probs(z, 1.0)
+keep = np.searchsorted(np.cumsum(p), 0.9) + 1      # p đã xếp giảm dần
+print("top-p 0,9 giữ", keep, "token")
+~~~
+~~~out
+τ=0.5: [0.865 0.117 0.016 0.002 0.   ]
+τ=1.0: [0.636 0.234 0.086 0.032 0.012]
+τ=2.0: [0.429 0.26  0.158 0.096 0.058]
+top-p 0,9 giữ 3 token
+~~~
+?? temperature tiến về 0 thì tương đương cách sinh nào?
+=> Greedy: luôn chọn token xác suất cao nhất.

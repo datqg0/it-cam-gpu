@@ -17,6 +17,7 @@ import {
   exportProgressJson,
   clearAllData,
 } from './storage.js';
+import { loadModuleContent } from './lessonDoc.js';
 import { escapeHtml, showToast, renderAvatar } from './components.js';
 import { iconSvg } from './icons.js';
 import {
@@ -470,8 +471,17 @@ function renderRoute() {
       const num = Number(parts[3]) || 1;
       markLessonRead(mod.id, num);
       document.title = `Bài ${num} · ${mod.code} · IT cầm GPU`;
-      main.innerHTML = renderLessonView(mod.id, num);
-      mountLessonScrollSpy();
+      // Nội dung bài nằm ở file riêng theo học phần, tải xong mới dựng trang
+      const wanted = location.hash;
+      loadModuleContent(mod.id).catch((e) => console.error(e)).then(() => {
+        if (location.hash !== wanted) return;
+        stopTimers();
+        main.innerHTML = renderLessonView(mod.id, num);
+        mountLessonScrollSpy();
+        animatePageIn(main);
+        window.scrollTo({ top: 0 });
+      });
+      return;
     } else {
       document.title = `${mod.code} · ${mod.title} · IT cầm GPU`;
       main.innerHTML = renderModuleView(mod.id);

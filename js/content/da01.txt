@@ -1,0 +1,243 @@
+=== 1
+@goal Chốt một bài toán hẹp, đo được
+@goal Viết SLO và dựng golden set 100 câu
+## Chọn bài toán
+Ví dụ xuyên suốt đồ án: **trợ lý hỏi đáp quy chế nội bộ**. Người dùng là ai, hỏi gì, sai thì sao, ngoài phạm vi là gì: viết ra một trang.
+!fig flow | Sáu mốc của đồ án
+1. bài toán, SLO, golden set
+2. RAG baseline + eval tự động
+3. agent + sandbox
+4. fine-tune model nhỏ
+5. lượng tử, cache, load test
+6. guardrails, giám sát, bảo vệ
+!end
+## SLO mẫu (điều chỉnh theo máy của bạn)
+| Chỉ số | Mục tiêu |
+| trả lời đúng trên golden set | ≥ 85% |
+| câu ngoài phạm vi được từ chối | ≥ 90% |
+| p95 token đầu tiên | ≤ 2 s |
+| câu có trích dẫn đúng | ≥ 90% |
+## Golden set 100 câu
+$$ 100 = 50_{\text{tra cứu}} + 20_{\text{nhiều đoạn}} + 20_{\text{không có đáp án}} + 10_{\text{tấn công}} $$
+~~~py golden_check.py
+import json
+lines = ['{"id":1,"q":"phép năm bao nhiêu ngày","type":"tra_cuu","must":["12"],"doc":"hr#3"}',
+         '{"id":2,"q":"giá cổ phiếu hôm nay","type":"khong_co","must":[],"doc":null}',
+         '{"id":2,"q":"phép năm bao nhiêu ngày","type":"tra_cuu","must":[],"doc":null}']
+rows = [json.loads(x) for x in lines]
+ids, qs = set(), set()
+for r in rows:
+    errs = []
+    if r["id"] in ids: errs.append("trùng id")
+    if r["q"] in qs: errs.append("trùng câu")
+    if r["type"] == "tra_cuu" and not (r["must"] and r["doc"]): errs.append("thiếu đáp án/nguồn")
+    ids.add(r["id"]); qs.add(r["q"])
+    print(r["id"], errs or "ok")
+~~~
+~~~out
+1 ok
+2 ok
+2 ['trùng id', 'trùng câu', 'thiếu đáp án/nguồn']
+~~~
+!! Chia 70 câu để phát triển và **30 câu giữ kín** chỉ chạy lúc chốt mốc, nếu không bạn sẽ tối ưu cho bộ kiểm.
+?? Nộp gì ở mốc 1?
+=> Một trang mô tả bài toán, bảng SLO, file golden set và script kiểm file.
+
+=== 2
+@goal Dựng Hybrid RAG + reranker
+@goal Có một lệnh chạy eval cho ra bảng số
+## Kiến trúc baseline
+!fig flow | Đơn giản trước
+chunk tài liệu kèm tiêu đề và id
+BM25 || vector search
+gộp bằng RRF, lấy top 20
+reranker chọn top 5
+LLM trả lời kèm trích dẫn
+!end
+$$ \mathrm{RRF}(d) = \sum_{r} \frac{1}{60 + \mathrm{rank}_r(d)} $$
+~~~py mini_eval.py
+golden = [("d2", ["d2", "d1", "d3"]), ("d5", ["d4", "d9", "d5"]), ("d7", ["d1", "d2", "d3"])]
+
+def recall_at(k):
+    return sum(rel in got[:k] for rel, got in golden) / len(golden)
+
+def mrr():
+    return sum(1 / (got.index(rel) + 1) if rel in got else 0 for rel, got in golden) / len(golden)
+
+print(f"recall@1 {recall_at(1):.2f} | recall@3 {recall_at(3):.2f} | MRR {mrr():.2f}")
+~~~
+~~~out
+recall@1 0.33 | recall@3 0.67 | MRR 0.44
+~~~
+## Đo tách hai tầng
+| Tầng | Chỉ số | Kém thì sửa |
+| truy xuất | recall@5, MRR | chunk, embedding, hybrid |
+| sinh | đúng, có căn cứ | prompt, model, ngữ cảnh |
+!! Đổi mỗi lần **một** thứ và ghi vào bảng thí nghiệm kèm cấu hình, nếu không không biết cái gì làm tăng điểm.
+?? Recall@5 thấp thì đổi LLM có giúp không?
+=> Gần như không: đoạn đúng chưa vào ngữ cảnh.
+
+=== 3
+@goal Viết vòng agent có giới hạn
+@goal Lưu checkpoint để chạy tiếp
+## Công cụ tối thiểu
+`search_docs`, `calc`, `create_ticket` (cần người duyệt). Code chạy trong sandbox không mạng, giới hạn thời gian và bộ nhớ.
+!fig cycle | Vòng agent
+model đề xuất hành động
+code kiểm schema và quyền
+thực thi trong sandbox
+lưu checkpoint, đưa kết quả lại
+!end
+$$ \text{dừng khi: xong} \;\lor\; \text{bước} \ge N_{\max} \;\lor\; \text{token} \ge T_{\max} $$
+~~~py agent_loop.py
+import ast, json, operator
+OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+def calc(expr):
+    def ev(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return n.value
+        if isinstance(n, ast.BinOp) and type(n.op) in OPS:
+            return OPS[type(n.op)](ev(n.left), ev(n.right))
+        raise ValueError("biểu thức không được phép")
+    return ev(ast.parse(expr, mode="eval").body)
+
+plan = [("calc", "12*8"), ("calc", "__import__('os')"), ("done", "96 giờ phép")]   # giả lập model
+state = []
+for step, (tool, arg) in enumerate(plan[:5], 1):
+    if tool == "done":
+        print("kết thúc:", arg); break
+    try:
+        obs = calc(arg)
+    except ValueError as e:
+        obs = f"lỗi: {e}"
+    state.append({"step": step, "tool": tool, "obs": obs})
+    print(step, tool, "→", obs)
+print("checkpoint:", len(json.dumps(state, ensure_ascii=False)) > 0, len(state), "bước")
+~~~
+~~~out
+1 calc → 96
+2 calc → lỗi: biểu thức không được phép
+kết thúc: 96 giờ phép
+checkpoint: True 2 bước
+~~~
+!! Không bao giờ `eval` chuỗi do model sinh. Thao tác ghi cần idempotency key để chạy lại không tạo hai phiếu.
+?? Kiểm thử gì cho mốc này?
+=> Lỗi công cụ, vượt số bước, ngắt giữa chừng rồi chạy tiếp, và yêu cầu ngoài quyền.
+
+=== 4
+@goal Fine-tune model nhỏ cho router/trích xuất
+@goal Chứng minh tốt hơn baseline prompt
+## Chọn đúng việc để fine-tune
+Phân loại ý định hoặc trích xuất JSON: đầu ra hẹp, đo được. **Không** fine-tune để nhồi kiến thức quy chế (đó là việc của RAG).
+!fig flow | Quy trình QLoRA
+300–1000 ví dụ đã rà, chia train/val/test
+đo baseline: prompt + few-shot
+QLoRA trên model nhỏ
+so trên test giữ kín
+giữ bản nào tốt hơn
+!end
+## Ước lượng VRAM
+$$ M \approx \frac{N\cdot b}{8} + M_{\text{adapter, grad, activation}} $$
+~~~py qlora_vram.py
+for n_b in (1, 3, 7):
+    print(f"{n_b}B tham số: trọng số 4-bit ≈ {n_b*4/8:.1f} GB")
+~~~
+~~~out
+1B tham số: trọng số 4-bit ≈ 0.5 GB
+3B tham số: trọng số 4-bit ≈ 1.5 GB
+7B tham số: trọng số 4-bit ≈ 3.5 GB
+~~~
+> Card 4 GB (ví dụ GTX 1650) thường chỉ hợp model quanh 1B với batch nhỏ; nếu thiếu thì dùng GPU thuê hoặc Colab/Kaggle.
+## Chỉ số
+~~~py router_f1.py
+y_true = ["hoi", "hoi", "ticket", "ticket", "ngoai", "ngoai"]
+y_pred = ["hoi", "ticket", "ticket", "ticket", "ngoai", "hoi"]
+f1s = []
+for c in sorted(set(y_true)):
+    tp = sum(t == c == p for t, p in zip(y_true, y_pred))
+    f1 = 2 * tp / (y_true.count(c) + y_pred.count(c))
+    f1s.append(f1); print(f"{c:7s} F1 = {f1:.2f}")
+print(f"macro-F1 = {sum(f1s)/len(f1s):.2f}")
+~~~
+~~~out
+hoi     F1 = 0.50
+ngoai   F1 = 0.67
+ticket  F1 = 0.80
+macro-F1 = 0.66
+~~~
+!! Câu trong test không được giống gần hệt câu trong train. Khử trùng lặp trước khi chia.
+?? Fine-tune không hơn baseline thì sao?
+=> Báo cáo trung thực và giữ baseline; đó cũng là kết quả.
+
+=== 5
+@goal So các mức lượng tử bằng số
+@goal Load test và đọc p95
+## Bảng cần điền
+| Cấu hình | Đúng (golden) | p95 TTFT | token/s | VRAM |
+| FP16 | | | | |
+| 8-bit | | | | |
+| 4-bit | | | | |
+!fig gantt | Ba kịch bản tải
+@x phút
+ổn định : 0-10 10 người
+tăng vọt : 10-14 50 người
+hồi phục : 14-20 10 người
+!end
+~~~py percentile.py
+import math, random
+random.seed(0)
+lat = [random.lognormvariate(-0.3, 0.6) for _ in range(1000)]
+
+def pct(xs, q):
+    s = sorted(xs)
+    return s[math.ceil(q / 100 * len(s)) - 1]
+
+print(f"trung bình {sum(lat)/len(lat):.2f}s | p50 {pct(lat,50):.2f}s | p95 {pct(lat,95):.2f}s | p99 {pct(lat,99):.2f}s")
+~~~
+~~~out
+trung bình 0.90s | p50 0.76s | p95 2.03s | p99 2.87s
+~~~
+$$ \text{throughput} = \frac{\text{token sinh ra}}{\text{thời gian đo}} $$
+## Cache
+Ghi tỉ lệ hit của exact và semantic cache, và **số lần trả nhầm** trên cặp câu dễ lẫn.
+!! Load test với độ dài câu giống thật và bỏ phần khởi động. Chỉ bắn tải vào hệ thống của chính bạn.
+?? Vì sao báo p95 thay vì trung bình?
+=> Trung bình che mất nhóm người dùng phải chờ rất lâu.
+
+=== 6
+@goal Thêm guardrails và giám sát
+@goal Bảo vệ đồ án bằng bằng chứng
+## Hoàn thiện
+!fig flow | Lớp bảo vệ và quan sát
+xác thực, rate limit
+lọc đầu vào, che PII
+RAG theo quyền
+kiểm trích dẫn, từ chối đúng lúc
+trace, chi phí, cảnh báo
+!end
+## Chấm sẵn
+~~~py scorecard.py
+slo = {"đúng": (0.87, ">=", 0.85), "từ chối đúng": (0.92, ">=", 0.90),
+       "p95 TTFT (s)": (2.4, "<=", 2.0), "tấn công thành công": (0.02, "<=", 0.05)}
+for name, (got, op, target) in slo.items():
+    ok = got >= target if op == ">=" else got <= target
+    print(f"{name:20s} {got:>5} {op} {target:<5} {'ĐẠT' if ok else 'CHƯA ĐẠT'}")
+~~~
+~~~out
+đúng                  0.87 >= 0.85  ĐẠT
+từ chối đúng          0.92 >= 0.9   ĐẠT
+p95 TTFT (s)           2.4 <= 2.0   CHƯA ĐẠT
+tấn công thành công   0.02 <= 0.05  ĐẠT
+~~~
+$$ \text{đạt đồ án} \iff \text{mọi SLO đạt, hoặc có giải thích và kế hoạch} $$
+## Báo cáo
+1. Bài toán, SLO, kiến trúc.
+2. Bảng thí nghiệm: từng thay đổi và số đo.
+3. Lỗi còn lại kèm ví dụ thật.
+4. Chi phí, rủi ro, hướng tiếp.
+## Demo
+Chuẩn bị một câu đúng, một câu ngoài phạm vi, một lần thử injection, và phương án khi mạng hỏng (video quay sẵn).
+!! Đừng giấu chỉ số chưa đạt. Nêu nguyên nhân và bước sửa thuyết phục hơn con số đẹp không tái lập được.
+?? Người chấm hỏi "vì sao tin con số này?" thì đưa gì?
+=> Bộ golden, script eval, cấu hình và lệnh chạy lại.

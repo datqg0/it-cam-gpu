@@ -1,0 +1,423 @@
+=== 1
+@goal Tính cường độ số học của một phép
+@goal Xác định nghẽn do tính hay do băng thông
+## Hai trần
+Tốc độ đạt được bị chặn bởi năng lực tính hoặc băng thông bộ nhớ:
+$$ P = \min(P_{\text{đỉnh}},\ I\times B), \qquad I = \frac{\text{FLOP}}{\text{byte đọc/ghi}} $$
+!fig plot | Roofline GPU 1000 TFLOPs, 2 TB/s: điểm gãy ở I = 500
+trần đạt được (TFLOP/s) = min(1000, 2*x)
+@x 1 2000 cường độ I (FLOP/byte)
+@y TFLOP/s
+!end
+~~~py roofline.py
+peak, bw = 1000e12, 2e12
+for name, I in [("decode batch 1 (BF16)", 1), ("decode batch 64", 64), ("prefill / train batch lớn", 1000)]:
+    p = min(peak, I * bw)
+    print(f"{name:26s} I={I:5d}: {p/1e12:6.0f} TFLOP/s ({'compute' if p == peak else 'memory'}-bound)")
+~~~
+~~~out
+decode batch 1 (BF16)      I=    1:      2 TFLOP/s (memory-bound)
+decode batch 64            I=   64:    128 TFLOP/s (memory-bound)
+prefill / train batch lớn  I= 1000:   1000 TFLOP/s (compute-bound)
+~~~
+Sinh từng token với batch 1: đọc một trọng số BF16 (2 byte) chỉ làm 2 FLOP, $I \approx 1$. GPU chạy dưới 1% đỉnh.
+## Hệ quả
+- Decode: tăng batch, lượng tử hoá, băng thông cao.
+- Prefill: cần FLOPS.
+?? Lượng tử INT8 giúp decode memory-bound vì sao?
+=> Byte phải đọc giảm một nửa so với BF16, nên $I$ tăng gấp đôi.
+
+=== 2
+@goal Định nghĩa TTFT, ITL, TPOT
+@goal Ước lượng tốc độ decode
+## Hai pha
+!fig gantt | Một yêu cầu: chờ, prefill, rồi decode từng token
+@x thời gian
+yêu cầu : 0-2 queue, 2-5 prefill, 5-6 t2, 6-7 t3, 7-8 t4, 8-9 t5
+!end
+$$ \mathrm{TPOT} = \frac{T_{\text{tổng}} - \mathrm{TTFT}}{N_{\text{ra}}-1}, \qquad \text{độ trễ} = \mathrm{TTFT} + (N_{\text{ra}}-1)\cdot\mathrm{TPOT} $$
+| Chỉ số | Người dùng cảm thấy |
+| TTFT | đợi chữ đầu tiên |
+| ITL | khoảng cách giữa hai token |
+| TPOT | ITL trung bình của một yêu cầu |
+| throughput | token/s của cả máy chủ |
+~~~py latency.py
+weights_gb, bw_gbs = 16, 2000        # 8B BF16, HBM 2 TB/s
+step = weights_gb / bw_gbs
+print(f"trần decode batch 1: {1/step:.0f} token/s (mỗi bước ≥ {step*1000:.0f} ms)")
+ttft, tpot, n = 0.4, 0.02, 300
+print(f"trả lời {n} token mất {ttft + (n-1)*tpot:.2f} s")
+~~~
+~~~out
+trần decode batch 1: 125 token/s (mỗi bước ≥ 8 ms)
+trả lời 300 token mất 6.38 s
+~~~
+!! Báo cáo trung bình che mất đuôi. Đặt SLO theo p95/p99.
+?? Giảm TTFT bằng cách nào?
+=> Giảm hàng đợi, rút ngắn prompt, cache prefix, tăng tài nguyên prefill.
+
+=== 3
+@goal Cộng đủ các khoản VRAM
+@goal Tìm batch tối đa
+## Công thức
+$$ \text{VRAM} = \underbrace{N b_w}_{\text{trọng số}} + \underbrace{2 L n_{kv} d_h b_{kv}\sum_r T_r}_{\text{KV cache}} + \text{activation} + \text{dự phòng} $$
+!fig bars | Model 8B trên GPU 24 GB (BF16, KV cho 64 nghìn token)
+@unit GB
+Trọng số = 16
+KV cache = 8.4
+Vượt quá 24 GB = 0.4 ; thiếu chỗ
+!end
+~~~py vram.py
+def kv_per_token(L=32, n_kv=8, dh=128, b=2):
+    return 2 * L * n_kv * dh * b
+
+per = kv_per_token()
+print("KV mỗi token:", per / 1024, "KiB")
+for gpu in (24, 48, 80):
+    free = gpu * 0.9 * 1e9 - 8e9 * 2           # chừa 10%, trừ trọng số BF16
+    tokens = max(0, free / per)
+    print(f"GPU {gpu} GB: {tokens:8.0f} token KV ≈ {int(tokens // 4096)} chuỗi 4K")
+~~~
+~~~out
+KV mỗi token: 128.0 KiB
+GPU 24 GB:    42725 token KV ≈ 10 chuỗi 4K
+GPU 48 GB:   207520 token KV ≈ 50 chuỗi 4K
+GPU 80 GB:   427246 token KV ≈ 104 chuỗi 4K
+~~~
+!! Ví dụ bỏ qua activation và bộ nhớ của runtime; luôn đo thực tế và chừa dự phòng.
+?? Cách nào giảm KV mà không đổi model nhiều nhất?
+=> Lượng tử KV (FP8 giảm một nửa), giới hạn độ dài ngữ cảnh, giảm số yêu cầu đồng thời.
+
+=== 4
+@goal Hiểu phân mảnh khi cấp phát liền khối
+@goal Mô tả bảng trang của KV
+## Vấn đề
+Cấp sẵn một vùng liền khối theo `max_tokens` thì phần chưa dùng bị bỏ phí.
+!fig gantt | Cấp liền khối (trên) và theo trang (dưới)
+@x bộ nhớ KV
+liền khối : 0-20 A, 20-50 -, 50-65 B, 65-100 -
+theo trang : 0-20 A, 20-35 B, 35-45 A, 45-55 C, 55-100 -
+!end
+## PagedAttention
+Như bộ nhớ ảo: KV chia thành **khối** cố định, mỗi chuỗi giữ bảng ánh xạ.
+$$ \text{phí mỗi chuỗi} < \text{một khối} $$
+~~~py paging.py
+import math
+lengths, max_len, block = [120, 900, 350, 2000, 60], 4096, 16
+used = sum(lengths)
+contig = max_len * len(lengths)
+paged = sum(math.ceil(n / block) * block for n in lengths)
+print(f"liền khối: dùng {used/contig:.1%} | theo trang: dùng {used/paged:.1%}")
+~~~
+~~~out
+liền khối: dùng 16.7% | theo trang: dùng 99.2%
+~~~
+## Lợi ích thêm
+- Chia sẻ khối giữa các chuỗi có chung prefix (copy-on-write).
+- Nhận nhiều yêu cầu đồng thời hơn, throughput cao hơn.
+- Hết khối thì tạm đẩy một chuỗi ra (swap hoặc tính lại).
+?? Khối to quá thì sao?
+=> Phí ở khối cuối tăng và khó chia sẻ prefix lẻ.
+
+=== 5
+@goal So sánh static và continuous batching
+@goal Hiểu chunked prefill
+## Static batching lãng phí
+Cả batch chờ chuỗi dài nhất xong.
+!fig gantt | Trên: static. Dưới: continuous điền chỗ trống ngay
+@x bước decode
+slot 1 (static) : 0-8 A, 8-10 -
+slot 2 (static) : 0-3 B, 3-10 -
+slot 1 (cont.) : 0-8 A, 8-10 E
+slot 2 (cont.) : 0-3 B, 3-7 C, 7-10 D
+!end
+~~~py batching.py
+import random
+rng = random.Random(0)
+lens = [rng.randint(10, 400) for _ in range(256)]
+B = 16
+
+static = sum(max(lens[i:i+B]) for i in range(0, len(lens), B))
+slots = [0] * B
+for n in lens:
+    i = slots.index(min(slots))
+    slots[i] += n
+print(f"static {static} bước | continuous {max(slots)} bước ({static/max(slots):.1f} lần nhanh hơn)")
+~~~
+~~~out
+static 5935 bước | continuous 3475 bước (1.7 lần nhanh hơn)
+~~~
+## Chunked prefill
+Một prompt rất dài chiếm cả bước, làm các chuỗi đang decode bị khựng. Cắt prompt thành khúc và trộn cùng decode:
+$$ \text{token mỗi bước} = n_{\text{decode}} + \text{khúc prefill} \le \text{ngân sách} $$
+ITL ổn định hơn, TTFT của prompt dài tăng nhẹ.
+?? Continuous batching quyết định thêm/bớt yêu cầu ở mức nào?
+=> Sau mỗi bước sinh token.
+
+=== 6
+@goal Biết điều kiện dùng lại được cache
+@goal Thiết kế prompt để tăng hit
+## Cùng tiền tố, cùng KV
+Nhiều yêu cầu bắt đầu bằng cùng system prompt: tính một lần, dùng lại.
+!fig compare | Thứ tự quyết định tỉ lệ hit
+# Kém
+giờ hiện tại
+tên người dùng
+system prompt dài
+câu hỏi
+# Tốt
+system prompt dài
+tài liệu dùng chung
+thông tin người dùng
+câu hỏi
+!end
+Chỉ cần **một token khác** ở vị trí $i$ thì mọi thứ từ $i$ trở đi phải tính lại.
+~~~py prefix.py
+def shared(a, b, block=4):
+    n = 0
+    while n + block <= min(len(a), len(b)) and a[n:n+block] == b[n:n+block]:
+        n += block
+    return n
+
+sys_prompt = list(range(100))
+a, b = sys_prompt + [201, 202, 203], sys_prompt + [301, 302]
+print("system trước: dùng lại", shared(a, b), "token")
+print("giờ trước   : dùng lại", shared([1111] + a, [2222] + b), "token")
+~~~
+~~~out
+system trước: dùng lại 100 token
+giờ trước   : dùng lại 0 token
+~~~
+$$ \text{token phải prefill} = (1-h)\cdot T_{\text{prompt}} $$
+!! Cache dùng chung giữa các khách hàng có thể lộ thông tin qua thời gian phản hồi. Cách ly theo tenant khi cần.
+?? Vì sao so theo khối chứ không theo từng token?
+=> Cache quản lý theo khối KV.
+
+=== 7
+@goal Hiểu lượng tử hoá trọng số
+@goal Phân biệt GPTQ, AWQ, SmoothQuant
+## Lượng tử affine
+$$ q = \mathrm{round}\Big(\frac{x}{s}\Big) + z, \qquad \hat x = s\,(q-z), \qquad |x-\hat x| \le \frac s2 $$
+!fig plot | Làm tròn về các bậc: s càng nhỏ, sai số càng nhỏ
+x gốc = x
+lượng tử s = 1 = floor(x+0.5)
+@x -3 3 x
+@y x̂
+@ymin -3
+!end
+| Phương pháp | Ý chính |
+| GPTQ | lượng tử từng cột, bù sai số bằng thông tin bậc hai |
+| AWQ | bảo vệ kênh **activation** lớn bằng cách scale |
+| SmoothQuant | chuyển độ khó từ activation sang trọng số (W8A8) |
+~~~py awq_idea.py
+import numpy as np
+rng = np.random.default_rng(0)
+x = rng.standard_normal((2000, 64)); x[:, 0] *= 30     # một kênh activation rất lớn
+w = rng.standard_normal(64)
+
+def q4(v):
+    s = np.abs(v).max() / 7
+    return np.round(v / s) * s
+
+ref = x @ w
+scale = np.ones(64); scale[0] = 4                       # phóng to trọng số của kênh quan trọng
+for name, wq in [("thường", q4(w)), ("bảo vệ kênh 0", q4(w * scale) / scale)]:
+    print(f"{name:14s} sai số đầu ra: {np.linalg.norm(x @ wq - ref) / np.linalg.norm(ref):.3f}")
+~~~
+~~~out
+thường         sai số đầu ra: 0.080
+bảo vệ kênh 0  sai số đầu ra: 0.043
+~~~
+!! Luôn đánh giá chất lượng sau lượng tử trên bài toán của bạn, đừng chỉ nhìn perplexity.
+?? Vì sao GPTQ/AWQ cần dữ liệu hiệu chỉnh?
+=> Để biết phân bố activation thật; dữ liệu lệch miền cho kết quả kém.
+
+=== 8
+@goal Tính tiết kiệm khi nén KV
+@goal Biết rủi ro chất lượng
+## KV là khoản phình theo độ dài
+$$ \text{KV} = 2\cdot L\cdot n_{kv}\cdot d_h\cdot b\cdot \sum_r T_r $$
+!fig bars | KV cache cho 100 nghìn token (32 lớp, 8 head KV, 128 chiều)
+@unit GB
+BF16 = 13.1
+FP8 = 6.6
+INT4 = 3.3
+!end
+~~~py kv_quant.py
+import numpy as np
+rng = np.random.default_rng(0)
+kv = rng.standard_normal((1000, 128))
+kv[::97, 3] = 25                               # ngoại lai
+
+for bits, levels in [(8, 127), (4, 7)]:
+    for axis_name, s in [("mỗi vector", np.abs(kv).max(1, keepdims=True) / levels),
+                         ("mỗi chiều", np.abs(kv).max(0, keepdims=True) / levels)]:
+        err = np.sqrt((((np.round(kv / s) * s) - kv) ** 2).mean())
+        print(f"{bits} bit, scale {axis_name:10s}: RMS = {err:.4f}")
+~~~
+~~~out
+8 bit, scale mỗi vector: RMS = 0.0088
+8 bit, scale mỗi chiều : RMS = 0.0093
+4 bit, scale mỗi vector: RMS = 0.1509
+4 bit, scale mỗi chiều : RMS = 0.1632
+~~~
+> Mô phỏng lượng tử số nguyên để thấy ảnh hưởng của cách chọn scale; FP8 dùng mũ nên chịu ngoại lai tốt hơn.
+## FP8 cho suy luận
+Phần cứng mới nhân ma trận FP8 nhanh hơn và trọng số, KV nhỏ một nửa so với BF16.
+!! Sai số trong KV tích luỹ theo chuỗi dài. Kiểm cả bài ngữ cảnh dài, không chỉ câu ngắn.
+?? Chuyển KV từ BF16 sang INT4 thì số chuỗi đồng thời tăng tối đa mấy lần (nếu KV là nghẽn)?
+=> 4 lần.
+
+=== 9
+@goal Tính tốc độ kỳ vọng của speculative decoding
+@goal Phân biệt draft model, Medusa, EAGLE
+## Đoán trước, kiểm sau
+Một model nhỏ đề xuất $k$ token; model lớn kiểm cả $k$ trong **một** lượt.
+!fig flow | Một vòng
+draft đề xuất k token
+model đích chấm k vị trí song song
+nhận tiền tố khớp, bỏ phần sau
+thêm 1 token của model đích
+!end
+Với xác suất chấp nhận mỗi token $\alpha$:
+$$ \mathbb E[\text{token mỗi vòng}] = \frac{1-\alpha^{k+1}}{1-\alpha} $$
+!fig plot | Số token nhận được mỗi vòng theo α (k = 5)
+token mỗi vòng = (1-pow(x,6))/(1-x)
+@x 0 0.99 tỉ lệ chấp nhận α
+@y token
+!end
+~~~py speculative.py
+for a in (0.3, 0.6, 0.8, 0.95):
+    print(f"α={a}: {(1 - a**6) / (1 - a):.2f} token/vòng")
+~~~
+~~~out
+α=0.3: 1.43 token/vòng
+α=0.6: 2.38 token/vòng
+α=0.8: 3.69 token/vòng
+α=0.95: 5.30 token/vòng
+~~~
+| Cách | Người đề xuất |
+| Draft model | model nhỏ riêng |
+| Medusa | thêm nhiều đầu dự đoán vào model đích |
+| EAGLE | draft nhẹ dùng feature của model đích |
+Cách chấp nhận chuẩn giữ **đúng phân bố** của model đích.
+!! Lợi nhiều khi batch nhỏ (memory-bound). Máy đã đầy batch thì tính thêm có thể làm giảm throughput.
+?? α = 0 thì mỗi vòng được mấy token?
+=> Một (token của model đích), và phí công draft.
+
+=== 10
+@goal Hiểu vì sao tách prefill và decode
+@goal Ước lượng thời gian chuyển KV
+## Hai pha, hai nhu cầu
+!fig compare | Tách cụm
+# Prefill
+compute-bound
+tối ưu TTFT
+batch nhỏ, GPU mạnh
+# Decode
+memory-bound
+tối ưu ITL
+batch lớn, nhiều VRAM
+!end
+!fig flow | Đường đi của một yêu cầu
+router
+nút prefill: tạo KV
+chuyển KV qua mạng nhanh
+nút decode: sinh token
+!end
+$$ t_{\text{chuyển}} = \frac{\text{KV mỗi token}\times T}{\text{băng thông}} $$
+~~~py transfer.py
+per_token = 2 * 32 * 8 * 128 * 2
+for T in (2000, 32000):
+    for name, bw in [("100 Gbps", 12.5e9), ("400 Gbps", 50e9)]:
+        print(f"prompt {T:5d}, {name}: {per_token * T / bw * 1000:6.1f} ms")
+~~~
+~~~out
+prompt  2000, 100 Gbps:   21.0 ms
+prompt  2000, 400 Gbps:    5.2 ms
+prompt 32000, 100 Gbps:  335.5 ms
+prompt 32000, 400 Gbps:   83.9 ms
+~~~
+Chỉ đáng khi lưu lượng lớn: thêm độ phức tạp, và phải giữ tỉ lệ hai cụm khớp với tải.
+?? Lợi ích chính so với gộp chung?
+=> Prefill dài không còn làm khựng decode, mỗi pha mở rộng độc lập.
+
+=== 11
+@goal Hiểu vì sao fuse phép toán
+@goal Đọc được một kernel đơn giản
+## Vì sao fuse
+Viết norm bằng nhiều phép rời thì mỗi phép đọc và ghi bộ nhớ một lần.
+!fig compare | RMSNorm trên tensor lớn
+# Phép rời
+x² → ghi ra
+mean → ghi ra
+sqrt, chia, nhân → ghi ra
+nhiều lần qua HBM
+# Kernel gộp
+đọc x một lần
+giữ trung gian trên chip
+ghi kết quả một lần
+!end
+~~~py fused_rmsnorm.py
+import numpy as np
+
+def rmsnorm_rows(x, w, eps=1e-6):
+    out = np.empty_like(x)
+    for r in range(x.shape[0]):            # mỗi hàng giống một "program" trên GPU
+        row = x[r]                          # load một lần
+        inv = 1.0 / np.sqrt(np.dot(row, row) / row.size + eps)
+        out[r] = row * inv * w             # store một lần
+    return out
+
+x = np.arange(12, dtype=np.float32).reshape(3, 4)
+ref = x / np.sqrt((x ** 2).mean(1, keepdims=True) + 1e-6)
+print("khớp:", np.allclose(rmsnorm_rows(x, np.ones(4, np.float32)), ref))
+~~~
+~~~out
+khớp: True
+~~~
+## Khung Triton
+~~~text rmsnorm_triton.py
+@triton.jit
+def kernel(x_ptr, w_ptr, out_ptr, N, eps, BLOCK: tl.constexpr):
+    row = tl.program_id(0)
+    offs = tl.arange(0, BLOCK)
+    mask = offs < N
+    x = tl.load(x_ptr + row * N + offs, mask=mask, other=0).to(tl.float32)
+    inv = tl.rsqrt(tl.sum(x * x) / N + eps)
+    w = tl.load(w_ptr + offs, mask=mask, other=0)
+    tl.store(out_ptr + row * N + offs, x * inv * w, mask=mask)
+~~~
+> Đoạn Triton là khung để đọc, cần GPU để chạy.
+!! Đo trước khi tự viết kernel: trình biên dịch có thể đã fuse sẵn.
+?? Vì sao ép sang float32 trong kernel?
+=> Cộng bình phương ở BF16/FP16 mất chính xác hoặc tràn.
+
+=== 12
+@goal Đọc đường cong tải – độ trễ
+@goal Tính chi phí trên một triệu token
+## Load test
+Tăng dần số yêu cầu/giây với phân bố độ dài giống thật.
+!fig plot | Gần bão hoà thì độ trễ đuôi vọt lên
+p95 (mô hình hàng đợi) = 0.5/(1-x/20)
+SLO = 2
+@x 1 18.5 yêu cầu/giây
+@y giây
+!end
+Điểm vận hành là tải lớn nhất **còn đạt SLO**.
+## Chi phí
+$$ \text{USD / 1M token} = \frac{\text{giá GPU mỗi giờ}}{\text{token/s}\times 3600}\times 10^6 $$
+~~~py cost_per_m.py
+options = [("GPU A", 2.0, 2500), ("GPU B", 4.5, 7000), ("GPU C", 1.2, 900)]   # số giả định
+for name, price, tps in options:
+    print(f"{name}: {price / (tps * 3600) * 1e6:.3f} USD/1M token")
+~~~
+~~~out
+GPU A: 0.222 USD/1M token
+GPU B: 0.179 USD/1M token
+GPU C: 0.370 USD/1M token
+~~~
+GPU đắt hơn theo giờ vẫn có thể rẻ hơn theo token.
+!! Chi phí thật phải tính tỉ lệ sử dụng: máy chạy 30% tải thì giá mỗi token gấp hơn 3 lần con số khi đầy.
+?? Vì sao load test bằng prompt ngắn cố định là sai lệch?
+=> Không phản ánh KV cache, batching và prefill của lưu lượng thật.

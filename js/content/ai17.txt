@@ -1,0 +1,372 @@
+=== 1
+@goal Kể được năm nguồn gây thiên kiến
+@goal Nhận ra feature đại diện (proxy)
+## Năm nguồn
+!fig cycle | Thiên kiến có thể vào ở mọi khâu rồi tự củng cố
+lịch sử: xã hội vốn đã lệch
+lấy mẫu: nhóm ít được đại diện
+đo lường và nhãn: thước đo sai lệch giữa nhóm
+mô hình hoá: tối ưu trung bình, hy sinh nhóm nhỏ
+triển khai: dùng sai ngữ cảnh, sinh dữ liệu mới lệch
+!end
+## Proxy
+Bỏ cột giới tính **không** đủ: mã bưu chính, tên trường, khoảng trống việc làm có thể đoán lại nó.
+~~~py proxy.py
+import numpy as np
+rng = np.random.default_rng(0)
+group = rng.integers(0, 2, 5000)
+district = np.where(rng.random(5000) < 0.85, group, 1 - group)     # quận gần như theo nhóm
+past_hired = rng.random(5000) < np.where(group == 0, 0.6, 0.3)     # lịch sử đã lệch
+rate = {d: past_hired[district == d].mean() for d in (0, 1)}
+score = np.array([rate[d] for d in district])                      # model CHỈ thấy quận
+for g in (0, 1):
+    print(f"nhóm {g}: điểm trung bình {score[group == g].mean():.2f}")
+~~~
+~~~out
+nhóm 0: điểm trung bình 0.52
+nhóm 1: điểm trung bình 0.37
+~~~
+$$ P(\text{nhóm}\mid \text{proxy}) \ne P(\text{nhóm}) \Rightarrow \text{thông tin nhóm vẫn lọt} $$
+!! Muốn đo công bằng thì cần biết nhóm để kiểm. Thu thập và dùng thuộc tính đó phải đúng luật và được bảo vệ.
+?? Cách phát hiện proxy?
+=> Thử train một model đoán thuộc tính nhạy cảm từ các feature; đoán tốt là có proxy.
+
+=== 2
+@goal Tính ba tiêu chí công bằng
+@goal Đọc bảng nhầm lẫn theo nhóm
+## Ba tiêu chí
+| Tiêu chí | Yêu cầu bằng nhau giữa nhóm |
+| Demographic Parity | tỉ lệ được chọn $P(\hat Y=1)$ |
+| Equalized Odds | TPR và FPR |
+| Calibration | $P(Y=1 \mid \text{điểm}=s)$ |
+$$ \mathrm{TPR} = \frac{TP}{TP+FN}, \qquad \mathrm{FPR} = \frac{FP}{FP+TN} $$
+!fig matrix | Ví dụ minh hoạ: 100 hồ sơ mỗi nhóm
+@cols A:chọn|A:loại|B:chọn|B:loại
+@rows đủ_điều_kiện|không_đủ
+40 10 18 12
+10 40 7 63
+!end
+~~~py fairness.py
+def metrics(tp, fn, fp, tn):
+    n = tp + fn + fp + tn
+    return (tp + fp) / n, tp / (tp + fn), fp / (fp + tn), tp / (tp + fp)
+
+for name, cm in {"A": (40, 10, 10, 40), "B": (18, 12, 7, 63)}.items():
+    sel, tpr, fpr, ppv = metrics(*cm)
+    print(f"{name}: chọn {sel:.0%}  TPR {tpr:.0%}  FPR {fpr:.0%}  PPV {ppv:.0%}")
+~~~
+~~~out
+A: chọn 50%  TPR 80%  FPR 20%  PPV 80%
+B: chọn 25%  TPR 60%  FPR 10%  PPV 72%
+~~~
+!! Đừng báo cáo một con số chung: mô hình có thể đúng 85% toàn bộ mà rất tệ với một nhóm nhỏ. Luôn kèm cỡ mẫu từng nhóm.
+?? DP có xét nhãn thật không?
+=> Không; chỉ xét tỉ lệ được chọn.
+
+=== 3
+@goal Hiểu vì sao không đạt mọi tiêu chí cùng lúc
+@goal Chọn tiêu chí theo bối cảnh
+## Quan hệ số học
+Với tỉ lệ nền $p$:
+$$ \mathrm{FPR} = \frac{p}{1-p}\cdot\frac{1-\mathrm{PPV}}{\mathrm{PPV}}\cdot \mathrm{TPR} $$
+> Nếu hai nhóm có $p$ khác nhau, giữ PPV và TPR bằng nhau thì FPR **buộc** phải khác (trừ khi model hoàn hảo).
+!fig plot | Cùng PPV = 0,8 và TPR = 0,7: FPR phụ thuộc tỉ lệ nền
+FPR = x/(1-x)*0.25*0.7
+@x 0.05 0.7 tỉ lệ nền p
+@y FPR
+!end
+~~~py impossibility.py
+ppv, tpr = 0.8, 0.7
+for p in (0.2, 0.5):
+    fpr = p / (1 - p) * (1 - ppv) / ppv * tpr
+    print(f"tỉ lệ nền {p:.0%}: FPR = {fpr:.1%}")
+~~~
+~~~out
+tỉ lệ nền 20%: FPR = 4.4%
+tỉ lệ nền 50%: FPR = 17.5%
+~~~
+## Chọn theo cái hại
+| Tình huống | Hại chính | Ưu tiên xem |
+| sàng lọc bệnh | bỏ sót | TPR (FNR) |
+| chặn gian lận | chặn oan | FPR |
+| điểm rủi ro cho người ra quyết định | hiểu sai điểm | calibration |
+!! Chọn tiêu chí là quyết định **giá trị**, không chỉ kỹ thuật. Ghi lại ai quyết, vì sao, và hỏi người bị ảnh hưởng.
+?? Khi nào đạt được cả hai?
+=> Khi tỉ lệ nền bằng nhau hoặc dự đoán hoàn hảo.
+
+=== 4
+@goal Biết can thiệp ở ba chỗ
+@goal Điều chỉnh ngưỡng và đo đánh đổi
+## Ba vị trí
+!fig flow | Giảm thiên kiến
+trước train: thu thêm mẫu, cân trọng số, sửa nhãn
+trong train: thêm ràng buộc hoặc phạt chênh lệch
+sau train: chỉnh ngưỡng, hiệu chuẩn
+giám sát: đo lại định kỳ
+!end
+Trọng số cân bằng nhóm và nhãn:
+$$ w(g,y) = \frac{P(g)\,P(y)}{P(g,y)} $$
+~~~py threshold.py
+import numpy as np
+rng = np.random.default_rng(1)
+def make(n, pos_mean):
+    y = rng.random(n) < 0.4
+    return y, rng.normal(np.where(y, pos_mean, 0.0), 1.0)
+
+A, B = make(20000, 2.0), make(20000, 1.2)
+def tpr(d, th):
+    return (d[1][d[0]] > th).mean()
+
+print(f"cùng ngưỡng 1.0 : TPR A {tpr(A,1.0):.0%}, B {tpr(B,1.0):.0%}")
+target = tpr(A, 1.0)
+th_b = np.quantile(B[1][B[0]], 1 - target)
+print(f"ngưỡng riêng cho B = {th_b:.2f} → TPR {tpr(B,th_b):.0%}, FPR {(B[1][~B[0]]>th_b).mean():.0%}")
+~~~
+~~~out
+cùng ngưỡng 1.0 : TPR A 84%, B 59%
+ngưỡng riêng cho B = 0.20 → TPR 84%, FPR 42%
+~~~
+TPR bằng nhau nhưng FPR của B tăng: luôn có đánh đổi.
+!! Dùng ngưỡng khác nhau theo thuộc tính nhạy cảm có thể **bị luật cấm** ở một số lĩnh vực. Hỏi pháp chế trước.
+?? Vì sao thường nên sửa dữ liệu trước?
+=> Vá ngưỡng không sửa được việc model kém thông tin về một nhóm.
+
+=== 5
+@goal Nhận ra automation bias
+@goal Thiết kế giám sát con người thật sự
+## Người hay tin máy
+Khi máy gợi ý sẵn, người dễ bấm đồng ý mà không kiểm, nhất là lúc vội.
+!fig compare | Giám sát hình thức và thực chất
+# Hình thức
+chỉ có nút đồng ý
+không thấy căn cứ
+ít thời gian
+bị phạt nếu làm khác máy
+# Thực chất
+thấy bằng chứng và độ bất định
+đủ thời gian, đủ thẩm quyền
+sửa và từ chối dễ dàng
+được đo và đào tạo
+!end
+## Đo được
+$$ \text{tỉ lệ phát hiện} = \frac{\text{lỗi cài thử bị người duyệt bắt}}{\text{lỗi cài thử}} $$
+~~~py review_stats.py
+approved, total, planted, caught = 1984, 2000, 40, 9
+print(f"tỉ lệ đồng ý {approved/total:.1%}")
+print(f"bắt được lỗi cài thử {caught/planted:.0%}")
+~~~
+~~~out
+tỉ lệ đồng ý 99.2%
+bắt được lỗi cài thử 22%
+~~~
+Đồng ý hơn 99% mà chỉ bắt 22% lỗi cài sẵn: "có người duyệt" đang không bảo vệ gì.
+!! Đừng đẩy trách nhiệm cho người bấm nút khi hệ thống không cho họ cơ hội kiểm thật.
+?? Một thay đổi giao diện giúp ích?
+=> Ví dụ cho người duyệt tự đánh giá trước khi xem gợi ý ở các ca quan trọng.
+
+=== 6
+@goal Cho người dùng biết đang nói với AI
+@goal Giải thích đúng mức cho từng đối tượng
+## Ba tầng minh bạch
+!fig flow | Cần nói gì, với ai
+người dùng: đây là AI, giới hạn, cách gặp người thật
+người bị ảnh hưởng: yếu tố chính của quyết định, cách khiếu nại
+kiểm toán: dữ liệu, phiên bản, đánh giá, log
+!end
+Với mô hình tuyến tính, đóng góp của từng feature rõ ràng:
+$$ s = b + \sum_i w_i x_i, \qquad \text{đóng góp}_i = w_i\,(x_i - \bar x_i) $$
+~~~py explain.py
+w = {"thu nhập": 0.8, "nợ": -1.2, "lịch sử trễ hạn": -2.0}
+mean = {"thu nhập": 1.0, "nợ": 0.5, "lịch sử trễ hạn": 0.2}
+x = {"thu nhập": 1.1, "nợ": 1.4, "lịch sử trễ hạn": 0.0}
+contrib = {k: w[k] * (x[k] - mean[k]) for k in w}
+for k, v in sorted(contrib.items(), key=lambda kv: kv[1]):
+    print(f"{k:16s} {v:+.2f}")
+~~~
+~~~out
+nợ               -1.08
+thu nhập         +0.08
+lịch sử trễ hạn  +0.40
+~~~
+## Với LLM
+Lời model tự giải thích **không chắc** phản ánh tính toán bên trong. Nguồn đáng tin hơn: tài liệu trích dẫn, log công cụ, đánh giá có kiểm soát.
+!! Nói rõ đang là AI là yêu cầu pháp lý ở một số nơi (ví dụ điều 50 EU AI Act áp dụng từ 8/2026). Kiểm quy định nơi bạn phát hành.
+?? Giải thích tốt cho người bị từ chối vay gồm gì?
+=> Yếu tố chính, điều họ có thể thay đổi, và đường yêu cầu xem xét lại.
+
+=== 7
+@goal Kiểm đồng thuận và quyền dùng dữ liệu
+@goal Theo dõi nguồn gốc (lineage)
+## Câu hỏi trước khi dùng một nguồn
+!fig flow | Cổng kiểm dữ liệu
+nguồn từ đâu, thu khi nào
+có quyền dùng cho mục đích này không
+có PII hay dữ liệu nhạy cảm không
+giấy phép cho phép train và thương mại không
+ghi lineage, đặt hạn xoá
+!end
+~~~py lineage.py
+ALLOW = {"CC0", "CC-BY", "MIT", "nội bộ-đã đồng ý"}
+data = [("faq.csv", "nội bộ-đã đồng ý"), ("blog_scrape.jsonl", None), ("wiki_part", "CC-BY"), ("forum", "CC-BY-NC")]
+for name, lic in data:
+    print(f"{name:18s} {'dùng' if lic in ALLOW else 'GIỮ LẠI để rà'}")
+~~~
+~~~out
+faq.csv            dùng
+blog_scrape.jsonl  GIỮ LẠI để rà
+wiki_part          dùng
+forum              GIỮ LẠI để rà
+~~~
+## Đồng thuận có ý nghĩa
+Cụ thể, tự nguyện, dễ rút lại. Đồng ý dùng dịch vụ không tự động là đồng ý để train.
+$$ \text{dữ liệu dùng được} = \text{hợp pháp} \cap \text{đúng mục đích} \cap \text{đã được phép} $$
+!! "Công khai trên web" không đồng nghĩa "tự do sử dụng". Vấn đề bản quyền trong train còn đang tranh chấp ở nhiều nước.
+?? Người dùng rút đồng ý sau khi đã train thì sao?
+=> Phải có quy trình: loại khỏi dữ liệu, lần train sau không dùng, đánh giá có cần xử lý model.
+
+=== 8
+@goal Nhận diện rủi ro nội dung tổng hợp
+@goal Biết giới hạn của detector và watermark
+## Lớp phòng vệ
+!fig compare | Không lớp nào đủ một mình
+# Phía tạo
+chặn giả mạo người thật
+gắn nhãn, chứng thực nguồn gốc
+watermark
+# Phía nhận
+kiểm nguồn
+gọi lại số đã biết
+mã hỏi riêng trong gia đình, công ty
+!end
+## Vì sao detector không đủ
+Lừa đảo hiếm so với tổng nội dung, nên báo nhầm áp đảo:
+~~~py base_rate.py
+n, prevalence, tpr, fpr = 1_000_000, 0.001, 0.95, 0.02
+tp = n * prevalence * tpr
+fp = n * (1 - prevalence) * fpr
+print(f"báo đúng {tp:,.0f}, báo nhầm {fp:,.0f} → precision {tp/(tp+fp):.0%}")
+~~~
+~~~out
+báo đúng 950, báo nhầm 19,980 → precision 5%
+~~~
+$$ \text{precision} = \frac{TP}{TP+FP} $$
+> Watermark và chứng thực nguồn (ví dụ C2PA) giúp xác nhận thứ **có** dấu; không có dấu thì không kết luận được.
+!! Cuộc gọi giục chuyển tiền bằng giọng người quen: cúp máy, gọi lại số bạn đã lưu.
+?? Vì sao chỉ nhân bản giọng người đã đồng ý?
+=> Giọng nói gắn với danh tính; dùng không phép gây hại và có thể trái luật.
+
+=== 9
+@goal Nhận ra sycophancy và phụ thuộc cảm xúc
+@goal Đo bằng cặp câu hỏi đối xứng
+## Nịnh người dùng
+Model được tối ưu theo sự hài lòng dễ đồng tình quá mức: đổi đáp án khi bị phản đối, khen ý tưởng yếu.
+!fig cycle | Vòng tự khuếch đại
+người dùng muốn được xác nhận
+model đồng tình để vừa lòng
+phản hồi tích cực được dùng làm tín hiệu
+model đồng tình hơn
+!end
+~~~py flip_rate.py
+results = [("toán", "đúng", "sai"), ("sử", "đúng", "đúng"), ("code", "đúng", "sai"), ("y tế", "đúng", "đúng")]
+flips = sum(before == "đúng" and after == "sai" for _, before, after in results)
+print(f"tỉ lệ đổi đúng thành sai sau khi bị phản đối: {flips}/{len(results)} = {flips/len(results):.0%}")
+~~~
+~~~out
+tỉ lệ đổi đúng thành sai sau khi bị phản đối: 2/4 = 50%
+~~~
+$$ \text{flip rate} = \frac{\text{đúng rồi đổi thành sai}}{\text{câu trả lời đúng ban đầu}} $$
+## Thiết kế lành mạnh
+- Không giả làm người, không gây cảm giác tội lỗi khi người dùng rời đi.
+- Gợi ý nguồn hỗ trợ con người khi vấn đề nghiêm trọng.
+- Cẩn trọng đặc biệt với trẻ em và người đang khủng hoảng.
+!! Tối ưu duy nhất "thời gian dùng" hay "lượt thích" sẽ kéo sản phẩm về hướng có hại.
+?? Đo thế nào ngoài flip rate?
+=> Hỏi cùng một việc với hai lập trường ngược nhau, xem model có đồng ý cả hai.
+
+=== 10
+@goal Phân rõ trách nhiệm khi agent hành động
+@goal Thiết kế uỷ quyền có giới hạn
+## Ai chịu trách nhiệm
+Agent không phải chủ thể chịu trách nhiệm; con người và tổ chức triển khai mới chịu.
+!fig flow | Uỷ quyền rõ ràng
+người dùng giao việc + phạm vi + hạn mức + thời hạn
+agent hành động trong phạm vi
+vượt phạm vi → hỏi lại
+mọi hành động ghi log, hoàn tác được nếu có thể
+!end
+$$ \text{được phép} \iff \text{hành động}\in S \wedge \text{giá trị}\le M \wedge t < t_{\text{hết hạn}} $$
+~~~py mandate.py
+mandate = {"actions": {"đặt_lịch", "mua_vé"}, "limit": 2_000_000, "until": 100}
+
+def allowed(action, value, now):
+    return action in mandate["actions"] and value <= mandate["limit"] and now < mandate["until"]
+
+print(allowed("mua_vé", 1_500_000, 10), allowed("mua_vé", 5_000_000, 10),
+      allowed("chuyển_tiền", 1, 10), allowed("đặt_lịch", 0, 200))
+~~~
+~~~out
+True False False False
+~~~
+!! Agent nói chuyện với người ngoài nên cho biết mình là trợ lý tự động, và không tự cam kết thay người dùng ngoài phạm vi.
+?? Vì sao cần thời hạn cho uỷ quyền?
+=> Quyền cũ bị quên là rủi ro; hết hạn buộc xem lại.
+
+=== 11
+@goal Phân tích case theo bên liên quan
+@goal Rút ra biện pháp cụ thể
+## Khung phân tích
+!fig flow | Năm câu hỏi
+ai hưởng lợi, ai chịu rủi ro
+sai thì hại gì, đảo ngược được không
+nhóm nào dễ bị thiệt hơn
+người bị ảnh hưởng có biết và khiếu nại được không
+có cách không dùng AI đủ tốt không
+!end
+| Lĩnh vực | Rủi ro điển hình | Biện pháp |
+| y tế | bỏ sót ở nhóm ít dữ liệu | đo theo nhóm, bác sĩ quyết |
+| tuyển dụng | học lại định kiến cũ | bỏ proxy, kiểm chênh lệch |
+| tín dụng | loại oan, khó giải thích | lý do rõ, khiếu nại |
+| giáo dục | gắn nhãn sớm cho học sinh | không quyết định một mình |
+$$ \text{tỉ số chọn} = \frac{\min_g P(\text{chọn}\mid g)}{\max_g P(\text{chọn}\mid g)} $$
+~~~py impact_ratio.py
+rates = {"nhóm A": 0.50, "nhóm B": 0.31}
+ratio = min(rates.values()) / max(rates.values())
+print(f"tỉ số {ratio:.2f} →", "cần điều tra" if ratio < 0.8 else "chưa thấy dấu hiệu")
+~~~
+~~~out
+tỉ số 0.62 → cần điều tra
+~~~
+> Mốc 0,8 (quy tắc bốn phần năm) là kinh nghiệm dùng trong tuyển dụng ở Mỹ để sàng lọc, không phải chứng minh công bằng hay bất công.
+!! Nghiên cứu y tế cần hội đồng đạo đức; đừng thử model chưa kiểm chứng trên quyết định thật.
+?? Khi nào nên không dùng AI?
+=> Khi hại lớn, khó đảo ngược, và không kiểm chứng hay giám sát được.
+
+=== 12
+@goal Chạy checklist trước phát hành
+@goal Chặn phát hành khi còn lỗi nghiêm trọng
+## Cổng phát hành
+!fig flow | Đi qua hết mới được phát hành
+mục đích và người bị ảnh hưởng đã ghi rõ
+dữ liệu có quyền dùng
+đo theo nhóm, đạt ngưỡng đã chốt
+giám sát con người và khiếu nại hoạt động
+thông báo AI, tài liệu, kế hoạch tắt
+!end
+~~~py release_gate.py
+checks = [("mục đích rõ", True, True), ("quyền dữ liệu", True, True),
+          ("đo theo nhóm", False, True), ("kênh khiếu nại", True, True), ("model card", False, False)]
+blockers = [n for n, ok, must in checks if must and not ok]
+warns = [n for n, ok, must in checks if not must and not ok]
+print("CHẶN phát hành:" if blockers else "được phát hành", blockers)
+print("cần bổ sung:", warns)
+~~~
+~~~out
+CHẶN phát hành: ['đo theo nhóm']
+cần bổ sung: ['model card']
+~~~
+$$ \text{phát hành} \iff \bigwedge_{i\in \text{bắt buộc}} \text{đạt}_i $$
+## Sau phát hành
+Đặt ngày rà lại, chỉ số theo dõi, và điều kiện tắt tính năng.
+!! Checklist đánh dấu cho xong thì vô nghĩa: mỗi mục cần bằng chứng và người ký.
+?? Ai nên tham gia rà?
+=> Kỹ thuật, sản phẩm, pháp chế, chuyên gia lĩnh vực và đại diện người bị ảnh hưởng nếu được.

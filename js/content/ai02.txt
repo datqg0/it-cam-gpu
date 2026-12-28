@@ -1,0 +1,499 @@
+=== 1
+@goal Hiểu vì sao phương sai tín hiệu nổ hoặc tắt theo độ sâu
+@goal Áp dụng đúng khởi tạo Xavier và He
+## Bài toán
+Một lớp $y = \sum_{i=1}^{n_{in}} w_i x_i$ với $w, x$ độc lập, trung bình 0:
+$$ \mathrm{Var}(y) = n_{in}\,\mathrm{Var}(w)\,\mathrm{Var}(x) $$
+Qua $L$ lớp, phương sai bị nhân $(n_{in}\mathrm{Var}(w))^L$. Lệch khỏi 1 một chút là nổ hoặc tắt.
+!fig plot | Phương sai sau x lớp khi hệ số mỗi lớp lệch khỏi 1
+hệ số 1,1 = pow(1.1,x)
+hệ số 1,0 = 1
+hệ số 0,9 = pow(0.9,x)
+@x 0 40 số lớp
+@y phương sai
+@logy
+!end
+## Hai công thức
+| Khởi tạo | $\mathrm{Var}(w)$ | Dùng với |
+| Xavier/Glorot | $\dfrac{2}{n_{in}+n_{out}}$ | tanh, sigmoid, tuyến tính |
+| He/Kaiming | $\dfrac{2}{n_{in}}$ | ReLU và họ hàng |
+> Hệ số 2 của He bù cho việc ReLU bỏ nửa âm, làm mất một nửa moment bậc hai.
+~~~py init.py
+import numpy as np
+rng = np.random.default_rng(0)
+n = 512
+
+for name, std in [("quá nhỏ", 0.01), ("Xavier", np.sqrt(1 / n)), ("He", np.sqrt(2 / n))]:
+    x = rng.standard_normal((256, n))
+    for layer in range(20):
+        x = np.maximum(0, x @ (rng.standard_normal((n, n)) * std))
+    print(f"{name:8s} RMS activation sau 20 lớp ReLU: {np.sqrt((x ** 2).mean()):.3e}")
+~~~
+~~~out
+quá nhỏ  RMS activation sau 20 lớp ReLU: 1.121e-16
+Xavier   RMS activation sau 20 lớp ReLU: 6.768e-04
+He       RMS activation sau 20 lớp ReLU: 1.047e+00
+~~~
+## Trong Transformer
+LLM thường khởi tạo $\mathcal N(0, 0.02^2)$ và thu nhỏ lớp ghi vào residual:
+$$ \sigma_{\text{res}} = \frac{0.02}{\sqrt{2L}} $$
+> $L$ là số block, mỗi block có 2 nhánh residual (attention và MLP).
+?? Vì sao khởi tạo mọi trọng số bằng 0 là hỏng?
+=> Mọi neuron trong một lớp nhận cùng gradient và mãi giống hệt nhau (không phá được đối xứng).
+
+=== 2
+@goal Chỉ ra mỗi loại norm lấy thống kê theo chiều nào
+@goal Giải thích vì sao LLM chọn RMSNorm
+## Chuẩn hoá theo chiều nào
+Với tensor $(B, T, D)$:
+!fig matrix | Ví dụ 3 mẫu × 4 đặc trưng: BatchNorm tính theo cột, LayerNorm theo hàng
+@cols f1|f2|f3|f4
+@rows mẫu 1|mẫu 2|mẫu 3
+1 2 3 4
+5 6 7 8
+9 10 11 12
+!end
+$$ \text{BatchNorm: } \mu_j = \frac1B\sum_{b} x_{bj} \qquad \text{LayerNorm: } \mu_b = \frac1D\sum_{j} x_{bj} $$
+$$ \mathrm{LN}(x) = \gamma\odot\frac{x-\mu}{\sqrt{\sigma^2+\epsilon}} + \beta, \qquad \mathrm{RMSNorm}(x) = \gamma\odot\frac{x}{\sqrt{\frac1D\sum_j x_j^2+\epsilon}} $$
+| | BatchNorm | LayerNorm | RMSNorm |
+| Phụ thuộc batch | có | không | không |
+| Train khác inference | có (running stats) | không | không |
+| Trừ trung bình | có | có | không |
+| Tham số học | $\gamma, \beta$ | $\gamma, \beta$ | $\gamma$ |
+## Vì sao LLM chọn RMSNorm
+Chuỗi dài ngắn khác nhau và sinh từng token một khiến thống kê theo batch không ổn định. RMSNorm bỏ bước trừ trung bình: ít phép tính hơn, chất lượng tương đương trong thực nghiệm.
+~~~py rmsnorm.py
+import numpy as np
+
+def rmsnorm(x, eps=1e-6):
+    return x / np.sqrt((x ** 2).mean(-1, keepdims=True) + eps)
+
+x = np.array([[1.0, 2.0, 3.0, 4.0], [100.0, 200.0, 300.0, 400.0]])
+print(np.round(rmsnorm(x), 4))
+~~~
+~~~out
+[[0.3651 0.7303 1.0954 1.4606]
+ [0.3651 0.7303 1.0954 1.4606]]
+~~~
+Hai hàng khác nhau 100 lần cho cùng kết quả: norm khử thang đo.
+!! Tính RMSNorm ở FP32 rồi mới ép về BF16; bình phương số lớn ở FP16 rất dễ tràn.
+?? Batch size 1 khi suy luận thì BatchNorm làm gì?
+=> Dùng running mean/var lưu từ lúc train. Quên chuyển `model.eval()` thì nó tính từ đúng một mẫu và cho kết quả sai.
+
+=== 3
+@goal Vẽ được hai kiểu block và đường gradient
+@goal Giải thích vì sao Pre-Norm dễ huấn luyện mạng sâu
+## Hai cách đặt norm
+$$ \text{Post-Norm: } y = \mathrm{Norm}(x + F(x)) \qquad \text{Pre-Norm: } y = x + F(\mathrm{Norm}(x)) $$
+!fig compare | Khác nhau ở chỗ Norm nằm trên hay ngoài đường tắt
+# Post-Norm (Transformer gốc)
+x → F
+cộng với x
+rồi Norm cả tổng
+gradient phải đi qua Norm ở mọi lớp
+# Pre-Norm (LLM hiện đại)
+x → Norm → F
+cộng thẳng vào x
+đường tắt sạch từ cuối về đầu
+thêm một Norm cuối cùng
+!end
+## Đường gradient
+Với Pre-Norm, $x_L = x_0 + \sum_{l} F_l(\mathrm{Norm}(x_l))$, nên:
+$$ \frac{\partial L}{\partial x_l} = \frac{\partial L}{\partial x_L}\Big(\mathbf I + \frac{\partial}{\partial x_l}\sum_{k\ge l}F_k\Big) $$
+> Số hạng $\mathbf I$ bảo đảm gradient đến được lớp sớm dù các nhánh $F$ nhỏ.
+Đổi lại, trong Pre-Norm độ lớn của luồng chính tăng dần theo độ sâu:
+~~~py prenorm.py
+import numpy as np
+rng = np.random.default_rng(0)
+d = 64
+
+def norm(v):
+    return v / np.sqrt((v ** 2).mean() + 1e-6)
+
+pre = post = norm(rng.standard_normal(d))
+for layer in range(1, 49):
+    W = rng.standard_normal((d, d)) / np.sqrt(d)
+    pre = pre + np.tanh(W @ norm(pre))
+    post = norm(post + np.tanh(W @ post))
+    if layer in (1, 12, 24, 48):
+        rms = lambda v: np.sqrt((v ** 2).mean())
+        print(f"lớp {layer:2d}: RMS Pre = {rms(pre):.2f} | RMS Post = {rms(post):.2f}")
+~~~
+~~~out
+lớp  1: RMS Pre = 1.15 | RMS Post = 1.00
+lớp 12: RMS Pre = 2.22 | RMS Post = 1.00
+lớp 24: RMS Pre = 2.94 | RMS Post = 1.00
+lớp 48: RMS Pre = 4.60 | RMS Post = 1.00
+~~~
+## Đánh đổi
+- Pre-Norm ổn định, ít cần warmup dài; chuẩn mực của LLM.
+- Phương sai residual tăng dần theo độ sâu, vì vậy cần Norm cuối trước đầu ra.
+- Post-Norm có thể đạt chất lượng tốt nếu huấn luyện được, nhưng khó hơn khi rất sâu.
+?? Block Pre-Norm có F(x) ≈ 0 thì đầu ra là gì?
+=> Gần đúng bằng đầu vào: mạng sâu khởi đầu như hàm đồng nhất.
+
+=== 4
+@goal Viết công thức ReLU, GELU, SiLU, SwiGLU
+@goal Tính đúng kích thước ẩn của SwiGLU
+## Các hàm kích hoạt
+$$ \mathrm{ReLU}(x)=\max(0,x), \quad \mathrm{SiLU}(x)=x\,\sigma(x), \quad \mathrm{GELU}(x)=x\,\Phi(x) $$
+> $\sigma$ là sigmoid, $\Phi$ là CDF chuẩn. GELU thường xấp xỉ bằng tanh.
+!fig plot | Ba hàm gần nhau, khác ở vùng âm và quanh 0
+ReLU = max(0,x)
+SiLU = x/(1+exp(-x))
+GELU (xấp xỉ) = 0.5*x*(1+tanh(0.7979*(x+0.044715*x*x*x)))
+@x -5 3 x
+@y f(x)
+@ymin -1
+!end
+ReLU có gradient bằng 0 ở mọi $x<0$: neuron có thể "chết". SiLU và GELU mượt, còn gradient ở vùng âm nhẹ.
+## SwiGLU: thêm cổng nhân
+$$ \mathrm{SwiGLU}(x) = \big(\mathrm{SiLU}(x W_{g}) \odot x W_{up}\big)\, W_{down} $$
+!fig flow | Một khối MLP SwiGLU
+x (chiều D)
+SiLU(x·W_gate) :: nhánh cổng, D → h || x·W_up :: nhánh giá trị, D → h
+nhân từng phần tử
+nhân W_down :: h → D
+!end
+Có 3 ma trận thay vì 2, nên để số tham số bằng MLP $4D$ cũ ($8D^2$) ta chọn:
+$$ 3Dh = 8D^2 \;\Rightarrow\; h = \tfrac{8}{3}D $$
+~~~py swiglu.py
+D = 4096
+h = int(8 * D / 3)
+h_rounded = 256 * ((h + 255) // 256)
+print("h lý thuyết:", h, "| làm tròn bội 256:", h_rounded)
+print("tham số MLP 4D  :", 2 * D * 4 * D)
+print("tham số SwiGLU  :", 3 * D * h_rounded)
+~~~
+~~~out
+h lý thuyết: 10922 | làm tròn bội 256: 11008
+tham số MLP 4D  : 134217728
+tham số SwiGLU  : 135266304
+~~~
+?? Vì sao h thường làm tròn lên bội của 256?
+=> Phần cứng tính ma trận hiệu quả hơn với kích thước chia hết cho lũy thừa của 2.
+
+=== 5
+@goal Hiểu inverted dropout giữ nguyên kỳ vọng
+@goal Dùng DropPath và label smoothing đúng chỗ
+## Dropout
+Khi train, tắt ngẫu nhiên mỗi phần tử với xác suất $p$ rồi chia phần còn lại cho $1-p$:
+$$ \tilde x_i = \frac{m_i x_i}{1-p}, \quad m_i \sim \mathrm{Bernoulli}(1-p) \;\Rightarrow\; \mathbb E[\tilde x_i] = x_i $$
+> Nhờ chia sẵn lúc train, khi suy luận chỉ việc bỏ dropout.
+## DropPath (Stochastic Depth)
+Tắt **cả nhánh residual** của một block cho một mẫu: $y = x + m\,F(x)/(1-p)$. Phổ biến trong ViT và mạng thị giác rất sâu.
+!fig flow | DropPath bỏ cả nhánh, đường tắt vẫn còn
+x
+F(x) :: bị tắt với xác suất p || đường tắt :: luôn giữ
+y = x + m·F(x)/(1−p)
+!end
+## Label smoothing
+Thay nhãn one-hot bằng:
+$$ y_i = (1-\varepsilon)\,\mathbb 1[i=c] + \frac{\varepsilon}{K} $$
+!fig bars | Nhãn đúng là lớp 2, K = 4, ε = 0,1
+lớp 1 = 0.025
+lớp 2 (đúng) = 0.925
+lớp 3 = 0.025
+lớp 4 = 0.025
+!end
+~~~py regularize.py
+import numpy as np
+rng = np.random.default_rng(0)
+x = np.ones(1_000_000)
+p = 0.3
+out = x * (rng.random(x.size) > p) / (1 - p)
+print("trung bình sau dropout:", round(float(out.mean()), 3))
+
+K, eps, c = 4, 0.1, 1
+y = np.full(K, eps / K); y[c] += 1 - eps
+print("nhãn làm mượt:", y)
+~~~
+~~~out
+trung bình sau dropout: 1.0
+nhãn làm mượt: [0.025 0.925 0.025 0.025]
+~~~
+## Khi nào dùng
+- Pretrain LLM trên dữ liệu rất lớn thường đặt dropout bằng 0.
+- Fine-tune trên tập nhỏ: dropout nhẹ (ví dụ LoRA dropout 0,05) giúp đỡ overfit.
+- Label smoothing làm model bớt tự tin, nhưng làm xấu việc dùng logits để distillation.
+?? p = 0,2 thì phần tử còn sống được nhân với bao nhiêu?
+=> $1/(1-0{,}2) = 1{,}25$.
+
+=== 6
+@goal Phân biệt các định dạng số thực theo số bit mũ và mantissa
+@goal Biết vì sao BF16 an toàn hơn FP16
+## Cấu tạo số thực
+$$ x = (-1)^s \times 1.m \times 2^{\,e-\text{bias}} $$
+Số bit **mũ** quyết định dải giá trị, số bit **mantissa** quyết định độ chính xác.
+| Kiểu | dấu / mũ / mantissa | Lớn nhất | Sai số tương đối |
+| FP32 | 1 / 8 / 23 | $3{,}4\times10^{38}$ | ~$10^{-7}$ |
+| BF16 | 1 / 8 / 7 | $3{,}4\times10^{38}$ | ~$10^{-2}$ |
+| FP16 | 1 / 5 / 10 | 65504 | ~$10^{-3}$ |
+| FP8 E4M3 | 1 / 4 / 3 | 448 | ~$10^{-1}$ |
+| FP8 E5M2 | 1 / 5 / 2 | 57344 | thô hơn |
+!fig bars | Số bit dành cho mũ (dải) và mantissa (độ mịn)
+@unit bit
+FP32 — mũ = 8
+FP32 — mantissa = 23
+BF16 — mũ = 8
+BF16 — mantissa = 7
+FP16 — mũ = 5
+FP16 — mantissa = 10
+!end
+~~~py formats.py
+import numpy as np
+print("FP16 max:", np.finfo(np.float16).max)
+with np.errstate(over="ignore"):
+    print("FP16(70000):", np.float16(70000))
+print("FP16: 1 + 0.0001 =", np.float16(1) + np.float16(0.0001))
+s = np.float32(1.0)
+for _ in range(1000):
+    s += np.float32(1e-8)
+print("FP32 cộng 1000 lần 1e-8 vào 1:", s)
+~~~
+~~~out
+FP16 max: 6.55e+04
+FP16(70000): inf
+FP16: 1 + 0.0001 = 1.0
+FP32 cộng 1000 lần 1e-8 vào 1: 1.0
+~~~
+Ví dụ cuối là **nuốt số**: số quá nhỏ so với tổng bị làm tròn mất. Vì thế bộ tích luỹ và master weights giữ FP32.
+!! FP8 cần hệ số scale theo từng tensor hoặc khối; ép thẳng không scale sẽ mất gần hết tín hiệu.
+?? Vì sao huấn luyện LLM chuộng BF16 hơn FP16?
+=> BF16 có dải bằng FP32 nên hầu như không tràn, không cần loss scaling.
+
+=== 7
+@goal Hiểu phần nào chạy FP16, phần nào giữ FP32
+@goal Mô tả được dynamic loss scaling
+## Mixed precision
+!fig flow | Một bước train FP16 với loss scaling
+forward ở FP16/BF16 :: softmax, norm, loss tính FP32
+loss × S :: phóng to để gradient không bị underflow
+backward ra gradient FP16
+chia S, kiểm tra inf/NaN
+cập nhật master weights FP32
+!end
+$$ \nabla(S\cdot L) = S\cdot\nabla L $$
+> Scale loss không đổi hướng gradient; chia lại cho $S$ trước khi clip và cập nhật.
+## Scale động
+- Gặp `inf`/`NaN`: bỏ bước này, giảm $S$ (thường chia 2).
+- Chạy ổn nhiều bước liên tiếp: tăng $S$ (nhân 2).
+~~~py loss_scaling.py
+import numpy as np
+g_true = 1e-8
+print("không scale:", np.float16(g_true))
+S = 65536.0
+print("có scale   :", float(np.float16(g_true * S)) / S)
+
+def fake_grad(S, peak=2.0):
+    with np.errstate(over="ignore"):
+        return np.float16(peak * S)
+
+S = 2.0 ** 20
+while not np.isfinite(fake_grad(S)):
+    S /= 2
+print("S dừng ở 2^", int(np.log2(S)))
+~~~
+~~~out
+không scale: 0.0
+có scale   : 9.997165761888027e-09
+S dừng ở 2^ 14
+~~~
+## Lỗi hay gặp
+- Clip gradient **trước** khi unscale: ngưỡng clip vô nghĩa.
+- Dùng loss scaling cho BF16: không cần thiết.
+- Scale tụt liên tục về 1: dữ liệu hoặc model đang sinh NaN thật, không phải do tràn.
+?? Số dương nhỏ nhất FP16 biểu diễn được cỡ bao nhiêu?
+=> Khoảng $6\times10^{-8}$ (dạng subnormal), nên gradient cỡ $10^{-8}$ thành 0.
+
+=== 8
+@goal Tính effective batch size và chuẩn hoá loss đúng
+@goal Viết công thức clip theo chuẩn toàn cục
+## Gradient accumulation
+Chia một batch lớn thành $k$ micro-batch, cộng gradient rồi mới `step()`.
+$$ B_{\text{eff}} = B_{\text{micro}} \times k \times N_{\text{GPU}} $$
+!fig flow | k = 4 micro-batch cho một bước cập nhật
+micro 1 :: backward || micro 2 :: backward || micro 3 :: backward || micro 4 :: backward
+clip gradient đã cộng
+optimizer.step() rồi zero_grad()
+!end
+!! Với loss trung bình theo token, mỗi micro-batch có số token hợp lệ khác nhau. Phải chia theo **tổng số token** của cả nhóm, không phải trung bình của các trung bình.
+~~~py accumulate.py
+import numpy as np
+losses = [np.array([2.0, 2.0, 2.0, 2.0, 2.0, 2.0]), np.array([8.0, 8.0])]
+print("đúng (theo token)     :", np.concatenate(losses).mean())
+print("sai (trung bình 2 lần):", np.mean([l.mean() for l in losses]))
+~~~
+~~~out
+đúng (theo token)     : 3.5
+sai (trung bình 2 lần): 5.0
+~~~
+## Clip theo chuẩn toàn cục
+$$ \text{nếu } \lVert g\rVert_2 > c: \quad g \leftarrow g\cdot\frac{c}{\lVert g\rVert_2}, \qquad \lVert g\rVert_2 = \sqrt{\sum_{\text{mọi tensor}}\lVert g_p\rVert^2} $$
+!fig plot | Chuẩn gradient sau khi clip với c = 1
+không clip = x
+clip c = 1 = min(x,1)
+@x 0 4 chuẩn trước clip
+@y chuẩn sau
+!end
+Clip theo chuẩn giữ **hướng** gradient; clip từng phần tử thì đổi hướng.
+?? Muốn batch hiệu dụng 256 với micro-batch 8 trên 4 GPU thì k bằng mấy?
+=> $256/(8\times4) = 8$.
+
+=== 9
+@goal Hiểu activation chiếm VRAM khi train như thế nào
+@goal Tính đánh đổi của checkpointing
+## Ý tưởng
+Backward cần activation của forward. Thay vì giữ hết, chỉ giữ ở vài mốc rồi **tính lại** phần giữa khi cần.
+!fig compare | Giữ hết hay tính lại
+# Không checkpoint
+Lưu activation mọi lớp
+Bộ nhớ tỉ lệ số lớp L
+1 forward + 1 backward
+# Checkpoint mỗi block
+Chỉ lưu đầu vào block
+Tính lại trong backward
+Thêm gần 1 forward
+!end
+Chia $L$ lớp thành đoạn dài $s$, bộ nhớ đỉnh cỡ:
+$$ M(s) \approx \underbrace{\frac{L}{s}}_{\text{mốc}} + \underbrace{s}_{\text{đoạn đang tính lại}}, \qquad s^* = \sqrt L \;\Rightarrow\; M = 2\sqrt L $$
+!fig plot | L = 64 lớp: bộ nhớ (đơn vị 1 lớp) theo độ dài đoạn
+M(s) = 64/x + x
+không checkpoint = 64
+@x 2 32 độ dài đoạn s
+@y số activation phải giữ
+!end
+~~~py checkpoint.py
+L = 64
+best = min(range(1, L + 1), key=lambda s: L / s + s)
+print("đoạn tốt nhất:", best, "| giữ", L // best + best, "thay vì", L)
+~~~
+~~~out
+đoạn tốt nhất: 8 | giữ 16 thay vì 64
+~~~
+Chi phí tính toán: một bước train cỡ forward + backward ≈ 3 đơn vị, thêm 1 forward tính lại, tức chậm khoảng 30%.
+## Lưu ý
+- Lớp ngẫu nhiên (dropout) phải khôi phục trạng thái RNG khi tính lại.
+- Thử giảm batch kèm gradient accumulation trước nếu thời gian quý hơn.
+- Không có tác dụng khi suy luận: không có backward.
+?? Checkpointing có làm đổi giá trị gradient không?
+=> Không (nếu tính lại tất định); chỉ đổi thời gian và bộ nhớ.
+
+=== 10
+@goal Khoanh vùng nguồn NaN có hệ thống
+@goal Nhận biết dead neuron và gradient tắt
+## Quy trình
+!fig flow | Từ rẻ đến đắt
+Tái hiện: cố định seed, lưu batch gây lỗi
+Kiểm dữ liệu :: token id, nhãn, mask toàn 0
+Tắt mixed precision :: còn lỗi thì không phải do tràn FP16
+Theo dõi chuẩn gradient từng lớp :: tìm lớp nổ đầu tiên
+Giảm LR, thêm clip
+!end
+## Nguồn NaN phổ biến
+| Phép toán | Nguyên nhân | Cách sửa |
+| $\log x$ | $x=0$ | dùng log-softmax |
+| $x/\sqrt{v}$ | $v=0$ | cộng $\epsilon$ |
+| softmax cả hàng $-\infty$ | mask che hết | bảo đảm còn ≥ 1 vị trí |
+| $e^{x}$ | $x$ quá lớn | trừ max, tính ở FP32 |
+~~~py find_nan.py
+import numpy as np
+def check(name, a):
+    bad = ~np.isfinite(a)
+    print(f"{name:12s} max={np.nanmax(np.abs(a)) if (~bad).any() else float('nan'):.3g} lỗi={int(bad.sum())}")
+    return not bad.any()
+
+scores = np.array([[0.5, 1.0], [-np.inf, -np.inf]])   # hàng 2 bị mask hết
+check("scores[0]", scores[0])
+with np.errstate(invalid="ignore"):
+    p = np.exp(scores - scores.max(1, keepdims=True))
+    p = p / p.sum(1, keepdims=True)
+check("softmax", p)
+print(p)
+~~~
+~~~out
+scores[0]    max=1 lỗi=0
+softmax      max=0.622 lỗi=2
+[[0.37754067 0.62245933]
+ [       nan        nan]]
+~~~
+## Dead neuron
+ReLU luôn âm trên toàn bộ dữ liệu thì gradient bằng 0 mãi. Đo tỉ lệ đầu ra bằng 0 theo từng lớp; nếu cao bất thường thì giảm LR, sửa khởi tạo hoặc dùng SiLU/GELU.
+!! `torch.autograd.set_detect_anomaly(True)` chỉ ra phép toán sinh NaN nhưng rất chậm, chỉ bật khi đang gỡ lỗi.
+?? Loss bằng đúng ln(V) và không giảm sau nhiều bước thường là gì?
+=> Model đang đoán đều: gradient không tới (LR = 0, tham số bị đóng băng, chưa gắn vào optimizer).
+
+=== 11
+@goal Đọc được underfit, overfit và lỗi dữ liệu từ đồ thị
+@goal Thiết kế ablation chỉ đổi một biến
+## Đọc hai đường loss
+!fig plot | Val quay đầu tăng là lúc overfit bắt đầu
+train = 0.3+2.5*exp(-x/12)
+val = 0.6+2.4*exp(-x/11)+0.012*max(0,x-35)
+@x 0 80 epoch
+@y loss
+!end
+| Dấu hiệu | Chẩn đoán | Thử |
+| Cả hai cao, phẳng | underfit hoặc bug | tăng model/LR, overfit 1 batch |
+| Train giảm, val tăng | overfit | thêm dữ liệu, dừng sớm, regularize |
+| Val thấp hơn train | dropout lúc train, hoặc val dễ hơn | đo train ở chế độ eval |
+| Val thấp đột ngột | rò rỉ dữ liệu | khử trùng lặp giữa các tập |
+!! Phép thử rẻ nhất: cho model học thuộc 1 batch. Loss không về gần 0 thì pipeline có lỗi.
+## Ablation
+Mỗi lần **chỉ đổi một yếu tố**, cùng dữ liệu, cùng ngân sách, chạy vài seed.
+$$ \bar x \pm t\cdot\frac{s}{\sqrt n} $$
+~~~py ablation.py
+import statistics as st
+runs = {"baseline": [71.2, 72.0, 70.5], "+RoPE": [72.1, 71.6, 72.4]}
+for name, xs in runs.items():
+    half = 4.303 * st.stdev(xs) / len(xs) ** 0.5     # t 95%, 2 bậc tự do
+    print(f"{name:9s} {st.mean(xs):.2f} ± {half:.2f}")
+~~~
+~~~out
+baseline  71.23 ± 1.86
++RoPE     72.03 ± 1.00
+~~~
+Hai khoảng chồng lên nhau nhiều: với 3 seed chưa đủ để kết luận cải tiến là thật.
+?? Vì sao không chọn mô hình theo kết quả trên tập test?
+=> Chọn nhiều lần theo test là đang học tập test; điểm báo cáo sẽ lạc quan giả.
+
+=== 12
+@goal Liệt kê các nguồn ngẫu nhiên và khoá chúng
+@goal Lưu đủ thông tin để chạy lại
+## Nguồn ngẫu nhiên
+!fig flow | Cần khoá hoặc ghi lại từng nguồn
+Seed Python, NumPy, framework
+Thứ tự dữ liệu và worker của DataLoader
+Phép toán GPU không tất định
+Phiên bản thư viện, driver, phần cứng
+!end
+~~~py seed.py
+import json, hashlib, random
+
+def run(cfg):
+    rng = random.Random(cfg["seed"])
+    data = list(range(10))
+    rng.shuffle(data)
+    return data[:5]
+
+cfg = {"seed": 42, "lr": 3e-4, "batch": 32}
+print(run(cfg), run(cfg))
+print("run id:", hashlib.sha1(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:8])
+~~~
+~~~out
+[7, 3, 2, 8, 5] [7, 3, 2, 8, 5]
+run id: 0ab4394a
+~~~
+## Cấu hình là tệp, không phải tham số gõ tay
+~~~yaml config.yaml
+seed: 42
+model: {layers: 6, d_model: 384}
+data: {path: data/v3, sha256: "<hash>"}
+optim: {name: adamw, lr: 3.0e-4, weight_decay: 0.1}
+~~~
+Mỗi lần chạy lưu: tệp config, git commit, hash dữ liệu, phiên bản thư viện và log chỉ số.
+## Tái lập mức nào
+$$ \underbrace{\text{bit-exact}}_{\text{khó, chậm}} \;>\; \underbrace{\text{thống kê (cùng khoảng sai số)}}_{\text{đủ cho đa số nghiên cứu}} $$
+> Cộng số thực không có tính kết hợp, nên đổi thứ tự song song đã đủ làm lệch các chữ số cuối.
+?? Vì sao cùng seed mà đổi số worker có thể ra kết quả khác?
+=> Thứ tự batch và trạng thái RNG của từng worker thay đổi.

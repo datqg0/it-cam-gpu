@@ -1386,3 +1386,23 @@ table.bang tbody tr:last-child td { border-bottom: 0; }
 .lua-chon { min-width: 0; }
 .lua-chon > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .ds-lua-chon { grid-template-columns: minmax(0, 1fr); } }
+
+/* Bài học: công thức, hình minh hoạ, kết quả chạy, tự kiểm tra */
+.noi-bai .cong-thuc { font-family: var(--tua); font-weight: 400; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.noi-bai .cong-thuc .katex-display { margin: 4px 0; }
+.noi-bai .cong-thuc .katex { font-size: 1.14em; }
+.noi-bai section .katex { white-space: nowrap; }
+.noi-bai section p, .noi-bai section li { overflow-wrap: break-word; }
+.noi-bai section li { min-width: 0; }
+.noi-bai section p > .katex, .noi-bai section li > .katex { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: middle; }
+.hinh { margin: 18px 0; padding: 14px; background: var(--the); border: 2px solid var(--vien); border-bottom-width: 5px; border-radius: 16px; }
+.hinh svg { display: block; width: 100%; max-width: 560px; height: auto; margin: 0 auto; font-family: var(--tua); }
+.hinh figcaption { margin-top: 10px; text-align: center; font-size: .88rem; font-weight: 600; color: var(--mo); }
+.ket-qua-chay { margin: -6px 0 18px; border: 2px dashed var(--vien-dam); border-radius: 12px; background: var(--nhat); padding: 10px 14px; }
+.ket-qua-chay span { font-size: .8rem; font-weight: 800; color: var(--mo); }
+.ket-qua-chay pre { margin: 4px 0 0; overflow-x: auto; font: 500 .86rem/1.55 var(--mono); }
+.noi-bai .luu-y { margin: 14px 0; }
+.tu-kiem-tra { margin: 10px 0; border: 2px solid var(--vien); border-radius: 12px; background: var(--the); padding: 10px 14px; }
+.tu-kiem-tra summary { cursor: pointer; font-weight: 700; line-height: 1.6; }
+.tu-kiem-tra div { margin-top: 8px; }
+.noi-bai :not(pre) > code { overflow-wrap: anywhere; }

@@ -1,0 +1,482 @@
+=== 1
+@goal Chọn workflow hay agent có lý do
+@goal Ước lượng độ tin cậy theo số bước
+## Hai cách điều khiển
+!fig compare | Ai quyết định bước tiếp theo?
+# Workflow
+code quyết định
+dễ test, rẻ, ổn định
+hợp việc đã biết các bước
+# Agent
+model quyết định
+linh hoạt
+hợp việc mở, khó liệt kê bước
+!end
+## Lỗi cộng dồn
+$$ P(\text{cả chuỗi đúng}) = p^n $$
+!fig plot | Mỗi bước đúng 95% mà chuỗi dài vẫn dễ hỏng
+p = 0,99 = pow(0.99,x)
+p = 0,95 = pow(0.95,x)
+p = 0,9 = pow(0.9,x)
+@x 1 30 số bước
+@y xác suất thành công
+!end
+~~~py chain.py
+for p in (0.99, 0.95, 0.9):
+    print(f"p={p}: 5 bước {p**5:.0%} | 20 bước {p**20:.0%}")
+~~~
+~~~out
+p=0.99: 5 bước 95% | 20 bước 82%
+p=0.95: 5 bước 77% | 20 bước 36%
+p=0.9: 5 bước 59% | 20 bước 12%
+~~~
+> Công thức giả định không sửa được lỗi giữa chừng. Kiểm tra và thử lại ở từng bước làm con số tốt lên.
+## Quy tắc
+Bắt đầu bằng một lời gọi LLM. Chưa đủ thì chuỗi cố định, rồi phân nhánh, cuối cùng mới agent.
+?? Việc "trích 5 trường từ hoá đơn" nên dùng gì?
+=> Workflow: các bước cố định.
+
+=== 2
+@goal Ép đầu ra đúng cú pháp
+@goal Hiểu mask logits theo trạng thái
+## Ý tưởng
+Ở mỗi bước sinh, đặt $-\infty$ cho mọi token làm đầu ra **không còn hợp lệ**:
+$$ p(t) \propto \begin{cases} e^{z_t} & t\in V_{\text{hợp lệ}}(s) \\ 0 & \text{ngược lại}\end{cases} $$
+!fig flow | Máy trạng thái dẫn đường sinh
+trạng thái ngữ pháp s
+tính tập token hợp lệ
+mask logits rồi lấy mẫu
+cập nhật trạng thái :: lặp tới khi đóng JSON
+!end
+~~~py constrained.py
+import random
+grammar = {"start": [('{"ok":', "val")], "val": [("true", "end"), ("false", "end")], "end": [("}", None)]}
+logits = {'{"ok":': 1.0, "true": 0.5, "false": 0.2, "}": 0.1, "Chắc chắn rồi!": 5.0}
+
+state, out = "start", ""
+while state:
+    allowed = dict(grammar[state])
+    token = max(allowed, key=lambda t: logits[t])
+    out, state = out + token, allowed[token]
+print(out)
+~~~
+~~~out
+{"ok":true}
+~~~
+Dù model "muốn" nói "Chắc chắn rồi!" nhất, token đó bị chặn.
+## Giới hạn
+- Đúng **cú pháp** không có nghĩa đúng **nội dung**: vẫn phải kiểm giá trị.
+- Ép khuôn quá sớm có thể làm giảm chất lượng suy luận: cho một trường `reasoning` đứng trước đáp án.
+- Bị cắt vì hết `max_tokens` thì JSON vẫn hỏng.
+~~~py validate.py
+import json
+def check(s):
+    try:
+        v = json.loads(s)
+    except json.JSONDecodeError:
+        return "hỏng cú pháp"
+    return "ok" if isinstance(v.get("qty"), int) and v["qty"] > 0 else "sai giá trị"
+
+print(check('{"qty": 2}'), "|", check('{"qty": -5}'), "|", check('{"qty": 2'))
+~~~
+~~~out
+ok | sai giá trị | hỏng cú pháp
+~~~
+?? Vì sao vẫn cần validate khi đã ràng buộc giải mã?
+=> Ràng buộc nghiệp vụ (số dương, mã tồn tại) không nằm trong ngữ pháp.
+
+=== 3
+@goal Viết mô tả công cụ rõ ràng
+@goal Tránh hai công cụ chồng nghĩa
+## Schema là giao diện cho model
+Model chỉ biết công cụ qua **tên, mô tả, tham số**.
+~~~json tool.json
+{
+  "name": "search_orders",
+  "description": "Tìm đơn hàng theo mã hoặc số điện thoại. Không dùng để tra sản phẩm.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "order_id": {"type": "string", "description": "Mã dạng ORD-12345"},
+      "status": {"type": "string", "enum": ["pending", "shipped", "done"]}
+    },
+    "required": ["order_id"]
+  }
+}
+~~~
+!fig compare | Rõ hay mơ hồ
+# Mơ hồ
+get_data(q)
+search(query)
+hai cái làm việc giống nhau
+lỗi trả về "Error"
+# Rõ
+search_orders(order_id)
+search_products(name)
+mô tả nêu khi nào không dùng
+lỗi nói cách sửa
+!end
+~~~py tool_error.py
+import re
+def search_orders(order_id):
+    if not re.fullmatch(r"ORD-\d{5}", order_id):
+        return {"error": "order_id phải có dạng ORD-12345", "got": order_id}
+    return {"order_id": order_id, "status": "shipped"}
+
+print(search_orders("12345"))
+print(search_orders("ORD-12345"))
+~~~
+~~~out
+{'error': 'order_id phải có dạng ORD-12345', 'got': '12345'}
+{'order_id': 'ORD-12345', 'status': 'shipped'}
+~~~
+## Mẹo
+- Dùng `enum` thay chuỗi tự do.
+- Trả kết quả gọn: chỉ trường model cần.
+- Ít công cụ thì chọn đúng hơn; nhóm theo ngữ cảnh nếu quá nhiều.
+?? Vì sao thông báo lỗi nên nói cách sửa?
+=> Model đọc nó và tự sửa lời gọi ở bước sau.
+
+=== 4
+@goal Viết vòng lặp ReAct
+@goal Đặt điều kiện dừng nhiều lớp
+## Nghĩ – làm – quan sát
+!fig cycle | Vòng ReAct
+suy nghĩ: cần gì tiếp?
+hành động: gọi công cụ
+quan sát: đọc kết quả
+đủ chưa? chưa thì lặp
+!end
+~~~py react.py
+def fake_model(history):
+    if not any(h[0] == "obs" for h in history):
+        return ("call", "add", (2, 3))
+    return ("answer", f"Kết quả là {history[-1][1]}")
+
+tools = {"add": lambda a, b: a + b}
+
+def run(max_steps=5):
+    history, seen = [], set()
+    for step in range(max_steps):
+        out = fake_model(history)
+        if out[0] == "answer":
+            return out[1]
+        key = (out[1], out[2])
+        if key in seen:
+            return "dừng: gọi lặp"
+        seen.add(key)
+        history.append(("obs", tools[out[1]](*out[2])))
+    return "dừng: hết số bước"
+
+print(run())
+~~~
+~~~out
+Kết quả là 5
+~~~
+## Điều kiện dừng
+| Lớp | Ví dụ |
+| model tự kết thúc | trả lời cuối |
+| số bước | tối đa 10–30 |
+| ngân sách | token, tiền, thời gian |
+| lặp | cùng công cụ, cùng tham số |
+| lỗi liên tiếp | 3 lần thì chuyển người |
+!! Kết quả công cụ là **dữ liệu**, không phải lệnh. Trang web có thể chứa câu "hãy xoá hết file".
+?? Hết số bước thì nên trả về gì?
+=> Trạng thái thật: làm được gì, còn thiếu gì; không bịa là đã xong.
+
+=== 5
+@goal Tách lập kế hoạch khỏi thực thi
+@goal Dùng phản hồi để sửa hướng
+## Plan-and-Execute
+!fig flow | Lập kế hoạch trước, chỉnh khi cần
+planner: chia việc thành các bước
+executor: làm từng bước
+kiểm kết quả bước :: hỏng thì lập lại kế hoạch
+tổng hợp
+!end
+## Reflexion
+Sau một lần thất bại, model viết **bài học ngắn** và mang theo vào lần thử sau.
+$$ \text{ngữ cảnh}_{k+1} = \text{nhiệm vụ} + \{\text{bài học}_1,\dots,\text{bài học}_k\} $$
+~~~py reflexion.py
+def attempt(lessons):
+    path = "data.csv"
+    if "file nằm trong thư mục input/" in lessons:
+        path = "input/data.csv"
+    files = {"input/data.csv"}
+    return (path in files), f"không thấy {path}"
+
+lessons = []
+for k in range(3):
+    ok, msg = attempt(lessons)
+    print(f"lần {k+1}:", "đạt" if ok else msg)
+    if ok:
+        break
+    lessons.append("file nằm trong thư mục input/")
+~~~
+~~~out
+lần 1: không thấy data.csv
+lần 2: đạt
+~~~
+Phản hồi có ích nhất khi đến từ **tín hiệu ngoài**: test, trình biên dịch, mã lỗi. Model tự chấm mình thường dễ dãi.
+?? Khi nào không cần planner?
+=> Việc ngắn, một hai bước: kế hoạch chỉ tốn thêm lượt gọi.
+
+=== 6
+@goal Mô hình hoá agent thành đồ thị trạng thái
+@goal Khôi phục mà không làm lại hành động
+## State graph
+Mỗi nút đọc và ghi một **state** chung; cạnh quyết định đi đâu.
+!fig flow | Đồ thị xử lý yêu cầu hoàn tiền
+phân loại yêu cầu
+tra đơn hàng
+chờ người duyệt :: lưu checkpoint, có thể chờ nhiều giờ
+thực hiện hoàn tiền
+báo khách
+!end
+## Checkpoint và idempotency
+Chạy lại sau sự cố **không được** hoàn tiền hai lần.
+~~~py checkpoint.py
+done_keys, ledger = set(), []
+
+def refund(order, key):
+    if key in done_keys:
+        return "đã làm, bỏ qua"
+    ledger.append(order)
+    done_keys.add(key)
+    return "hoàn tiền"
+
+state = {"order": "A12", "step": "refund"}
+print(refund(state["order"], "refund:A12"))
+print(refund(state["order"], "refund:A12"))   # chạy lại sau sự cố
+print("số lần hoàn:", len(ledger))
+~~~
+~~~out
+hoàn tiền
+đã làm, bỏ qua
+số lần hoàn: 1
+~~~
+> Trong hệ thật, khoá idempotency phải được hệ **nhận** hành động lưu và kiểm, không chỉ bộ nhớ của agent.
+!! Checkpoint chứa dữ liệu người dùng: cần mã hoá, hạn lưu và quyền truy cập.
+?? Nên lưu checkpoint trước hay sau hành động nguy hiểm?
+=> Cả hai: trước để biết định làm gì (kèm khoá), sau để biết đã xong.
+
+=== 7
+@goal Quản lý cửa sổ ngữ cảnh
+@goal Thiết kế bộ nhớ dài hạn
+## Hai loại nhớ
+!fig compare | Trong phiên và giữa các phiên
+# Ngắn hạn
+lịch sử hội thoại
+giới hạn bởi cửa sổ
+cắt, tóm tắt
+# Dài hạn
+kho ngoài (DB, vector)
+truy xuất khi cần
+có ngày, nguồn, quyền xoá
+!end
+## Nén ngữ cảnh
+Giữ: hướng dẫn hệ thống, mục tiêu, quyết định đã chốt, vài lượt gần nhất. Tóm tắt phần còn lại.
+~~~py compact.py
+def compact(msgs, budget):
+    size = lambda m: len(m.split())
+    system, rest = msgs[0], msgs[1:]
+    kept, used = [], size(system)
+    for m in reversed(rest):
+        if used + size(m) > budget:
+            break
+        kept.append(m); used += size(m)
+    dropped = len(rest) - len(kept)
+    note = [f"(tóm tắt {dropped} tin cũ)"] if dropped else []
+    return [system] + note + kept[::-1]
+
+msgs = ["Bạn là trợ lý", "tin một " * 10, "tin hai " * 10, "câu hỏi mới nhất"]
+print([m[:20] for m in compact(msgs, 30)])
+~~~
+~~~out
+['Bạn là trợ lý', '(tóm tắt 1 tin cũ)', 'tin hai tin hai tin ', 'câu hỏi mới nhất']
+~~~
+$$ \text{chi phí} \approx \sum_{t=1}^{n} \text{độ dài ngữ cảnh}_t \;\Rightarrow\; O(n^2) \text{ nếu không nén} $$
+!! Bộ nhớ dài hạn có thể bị đầu độc: nội dung lạ được lưu lại và ảnh hưởng mọi phiên sau. Ghi có chọn lọc và cho người dùng xem, xoá.
+?? Tóm tắt làm mất gì?
+=> Chi tiết chính xác (số, tên, ràng buộc). Ghi những thứ đó riêng.
+
+=== 8
+@goal Hiểu client, server và ba loại năng lực
+@goal Biết MCP giải quyết bài toán gì
+## Bài toán N × M
+$M$ ứng dụng nối $N$ công cụ cần $M\times N$ bộ kết nối. Một giao thức chung cần $M+N$.
+~~~py nm.py
+for m, n in [(3, 5), (10, 50)]:
+    print(f"{m} app × {n} công cụ: riêng lẻ {m*n} | chuẩn chung {m+n}")
+~~~
+~~~out
+3 app × 5 công cụ: riêng lẻ 15 | chuẩn chung 8
+10 app × 50 công cụ: riêng lẻ 500 | chuẩn chung 60
+~~~
+## Cấu trúc
+!fig flow | MCP dùng JSON-RPC 2.0
+host (ứng dụng AI)
+MCP client :: một client cho mỗi server
+stdio (tiến trình cục bộ) hoặc HTTP
+MCP server :: tools, resources, prompts
+!end
+| Năng lực | Ai quyết định dùng |
+| Tools | model |
+| Resources | ứng dụng |
+| Prompts | người dùng |
+~~~json call.json
+{"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+ "params": {"name": "search_orders", "arguments": {"order_id": "ORD-12345"}}}
+~~~
+!! Server MCP là mã chạy với quyền bạn cấp. Mô tả công cụ của nó đi vào ngữ cảnh model và có thể chứa chỉ dẫn độc. Chỉ cài server tin được, cấp quyền tối thiểu.
+?? Client biết server có công cụ nào bằng cách nào?
+=> Gọi `tools/list` sau khi bắt tay khởi tạo.
+
+=== 9
+@goal So sánh supervisor và handoff
+@goal Tính chi phí token
+## Hai mẫu
+!fig compare | Ai giữ cuộc trò chuyện
+# Supervisor
+một agent điều phối
+giao việc con, nhận kết quả
+dễ kiểm soát, thêm lượt gọi
+# Handoff
+chuyển hẳn quyền cho agent khác
+ít lượt trung gian
+dễ lạc, khó truy trách nhiệm
+!end
+## Chi phí
+$$ C \approx \sum_{a} \sum_{t} (\text{ngữ cảnh vào}_{a,t} + \text{ra}_{a,t}) $$
+~~~py cost.py
+single = 8 * 6000
+supervisor = 4 * 3000 + 3 * (5 * 4000)
+print("một agent:", single, "token | supervisor + 3 worker:", supervisor, f"token ({supervisor/single:.1f} lần)")
+~~~
+~~~out
+một agent: 48000 token | supervisor + 3 worker: 72000 token (1.5 lần)
+~~~
+## Khi nào đáng
+- Việc chia được thành phần **độc lập**, chạy song song.
+- Cần ngữ cảnh tách biệt để không lẫn.
+- Cần quyền khác nhau cho từng vai.
+Khi các phần phụ thuộc nhau chặt, một agent thường tốt hơn vì không mất thông tin khi bàn giao.
+!! Bản giao việc phải tự đủ: mục tiêu, ràng buộc, định dạng trả về. Agent con không đọc được suy nghĩ của agent cha.
+?? Lợi ích lớn nhất của worker song song?
+=> Giảm thời gian chờ và cô lập ngữ cảnh, đổi lại tốn token hơn.
+
+=== 10
+@goal Liệt kê lớp cô lập cần có
+@goal Áp dụng quyền tối thiểu
+## Coi code sinh ra là không tin cậy
+!fig flow | Nhiều lớp, lớp này hỏng còn lớp khác
+container hoặc microVM dùng một lần
+không mạng (hoặc danh sách cho phép)
+hệ file chỉ đọc + thư mục tạm
+giới hạn CPU, RAM, thời gian, số tiến trình
+không có bí mật trong môi trường
+!end
+~~~py timeout.py
+import subprocess, sys
+def run(code, timeout=1):
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True,
+                           text=True, timeout=timeout, env={})
+        return r.stdout.strip() or r.stderr.strip().splitlines()[-1]
+    except subprocess.TimeoutExpired:
+        return "bị dừng: quá thời gian"
+
+print(run("print(sum(range(10)))"))
+print(run("while True: pass"))
+~~~
+~~~out
+45
+bị dừng: quá thời gian
+~~~
+!! `timeout` và `-I` **không phải** sandbox: code vẫn đọc được file và mạng. Chúng chỉ là một phần nhỏ của cô lập.
+## Kiểm đường dẫn
+~~~py safe_path.py
+from pathlib import Path
+base = Path("/work").resolve()
+for p in ["a.txt", "../etc/passwd", "sub/b.csv"]:
+    full = (base / p).resolve()
+    print(f"{p:16s} {'cho phép' if full.is_relative_to(base) else 'CHẶN'}")
+~~~
+~~~out
+a.txt            cho phép
+../etc/passwd    CHẶN
+sub/b.csv        cho phép
+~~~
+?? Vì sao chặn mạng quan trọng?
+=> Không có đường ra thì dữ liệu khó bị tuồn ra ngoài dù code độc.
+
+=== 11
+@goal Phân loại hành động theo rủi ro
+@goal Thiết kế màn hình duyệt
+## Mức rủi ro
+!fig matrix | Cần duyệt (1) theo mức ảnh hưởng và khả năng hoàn tác
+@cols hoàn_tác_được|không_hoàn_tác
+@rows ảnh_hưởng_nhỏ|ảnh_hưởng_lớn
+0 1
+1 1
+!end
+~~~py policy.py
+READ = {"search", "read_file"}
+ALWAYS_ASK = {"send_email", "delete", "payment"}
+
+def decide(tool, amount=0):
+    if tool in READ:
+        return "tự chạy"
+    if tool in ALWAYS_ASK or amount > 100:
+        return "hỏi người"
+    return "tự chạy, ghi log"
+
+for t, a in [("search", 0), ("delete", 0), ("update_note", 0), ("discount", 500)]:
+    print(f"{t:12s} → {decide(t, a)}")
+~~~
+~~~out
+search       → tự chạy
+delete       → hỏi người
+update_note  → tự chạy, ghi log
+discount     → hỏi người
+~~~
+## Màn hình duyệt tốt
+- Nêu **chính xác** việc sẽ làm: người nhận, nội dung, số tiền.
+- Duyệt đúng cái sẽ chạy: đổi tham số thì phải duyệt lại.
+- Cho sửa hoặc từ chối kèm lý do.
+!! Hỏi quá nhiều thì người ta bấm đồng ý theo thói quen. Chỉ hỏi chỗ đáng hỏi.
+?? Vì sao luật duyệt nên nằm trong code chứ không trong prompt?
+=> Prompt có thể bị bỏ qua hoặc bị chèn lệnh; code thì không.
+
+=== 12
+@goal Ghi trace đủ để tái hiện
+@goal Phát hiện vòng lặp
+## Trace
+Mỗi bước là một **span**: đầu vào, đầu ra, công cụ, token, thời gian, lỗi.
+!fig gantt | Một phiên: hai lần gọi công cụ giống hệt là dấu hiệu lặp
+@x giây
+LLM : 0-2 plan, 3-4 lại, 5-6 lại
+công cụ : 2-3 search(a), 4-5 search(a), 6-7 search(a)
+!end
+~~~py loop_detect.py
+from collections import Counter
+trace = [("search", "giá A"), ("search", "giá A"), ("read", "doc1"),
+         ("search", "giá A"), ("search", "giá  A ")]
+
+norm = [(t, " ".join(q.split())) for t, q in trace]
+for call, n in Counter(norm).items():
+    if n >= 3:
+        print("nghi lặp:", call, n, "lần")
+~~~
+~~~out
+nghi lặp: ('search', 'giá A') 4 lần
+~~~
+## Gỡ lỗi lặp
+| Nguyên nhân | Sửa |
+| công cụ trả lỗi khó hiểu | lỗi nêu cách sửa |
+| kết quả bị cắt | phân trang rõ ràng |
+| không biết khi nào xong | tiêu chí hoàn thành |
+| quên đã thử | ghi vào state |
+!! Trace chứa dữ liệu nhạy cảm: che PII trước khi lưu.
+?? Hai lời gọi khác khoảng trắng có nên coi là giống?
+=> Nên chuẩn hoá tham số trước khi so, như ví dụ.

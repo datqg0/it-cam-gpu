@@ -330,6 +330,7 @@ export function renderLessonView(modId, num) {
   ).join('');
 
   const sectionsHtml = sections.map((sec) => {
+    if (sec.html !== undefined) return `<section id="${sec.id}"><h2>${escapeHtml(sec.heading)}</h2>${sec.html}</section>`;
     const bodyHtml = (sec.body || []).map((p) => `<p>${p}</p>`).join('');
     const bulletsHtml = sec.bullets
       ? `<ul class="ds-bai">${sec.bullets.map((b) => `<li>${b}</li>`).join('')}</ul>`

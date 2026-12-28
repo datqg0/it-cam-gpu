@@ -1,0 +1,414 @@
+=== 1
+@goal Giải bài thiết kế theo 6 bước
+@goal Bắt đầu từ yêu cầu và con số
+## Khung 6 bước
+!fig flow | Trình tự
+1. Làm rõ yêu cầu :: ai dùng, làm gì, ràng buộc
+2. Chỉ số :: chất lượng, độ trễ, chi phí
+3. Ước lượng tải
+4. Kiến trúc tổng thể
+5. Đào sâu 1–2 phần khó nhất
+6. Lỗi, an toàn, đánh đổi
+!end
+## Câu hỏi nên hỏi ở bước 1
+| Nhóm | Ví dụ |
+| quy mô | bao nhiêu người dùng, tài liệu? |
+| độ tươi | đổi sau bao lâu phải thấy? |
+| rủi ro | trả lời sai thì sao? |
+| dữ liệu | được gửi ra ngoài không? |
+~~~py timebox.py
+steps = {"yêu cầu": 5, "chỉ số": 3, "ước lượng": 5, "kiến trúc": 12, "đào sâu": 15, "lỗi & đánh đổi": 5}
+t = 0
+for name, m in steps.items():
+    print(f"phút {t:2d}–{t+m:2d}: {name}")
+    t += m
+~~~
+~~~out
+phút  0– 5: yêu cầu
+phút  5– 8: chỉ số
+phút  8–13: ước lượng
+phút 13–25: kiến trúc
+phút 25–40: đào sâu
+phút 40–45: lỗi & đánh đổi
+~~~
+!! Vẽ kiến trúc ngay khi chưa hỏi yêu cầu là lỗi thường gặp nhất.
+?? Vì sao chốt chỉ số trước kiến trúc?
+=> Không có chỉ số thì không so được hai phương án.
+
+=== 2
+@goal Tính QPS đỉnh, token/s, VRAM và số GPU
+@goal Nêu rõ giả định
+## Chuỗi ước lượng
+$$ \mathrm{QPS} = \frac{\text{DAU}\times\text{yêu cầu/người}}{86400}, \quad \text{đỉnh} = k\cdot\mathrm{QPS} $$
+$$ \text{token ra/s} = \mathrm{QPS}_{\text{đỉnh}}\times T_{\text{ra}}, \qquad N_{\text{GPU}} = \Big\lceil\frac{\text{tải}}{\text{năng lực 1 GPU}\times u}\Big\rceil $$
+> $u$ là mức tận dụng mục tiêu, ví dụ 0,7.
+!fig flow | Từ người dùng tới số GPU
+DAU
+QPS trung bình rồi QPS đỉnh
+token vào/ra mỗi giây
+chia cho năng lực đo được
+cộng dự phòng N+1
+!end
+~~~py capacity.py
+import math
+dau, per_user, k, t_in, t_out = 200_000, 8, 4, 2000, 400
+avg = dau * per_user / 86400
+peak = avg * k
+out_tps, in_tps = peak * t_out, peak * t_in
+gpu_out, gpu_in, u = 3000, 30000, 0.7             # token/s mỗi GPU, GIẢ ĐỊNH
+n = math.ceil(out_tps / (gpu_out * u) + in_tps / (gpu_in * u)) + 1
+print(f"QPS trung bình {avg:.1f}, đỉnh {peak:.0f}")
+print(f"token ra/s {out_tps:,.0f}, vào/s {in_tps:,.0f}")
+print("số GPU (kèm 1 dự phòng):", n)
+latency = 0.5 + t_out * 0.02
+print(f"đồng thời (Little) ≈ {peak * latency:.0f} yêu cầu")
+~~~
+~~~out
+QPS trung bình 18.5, đỉnh 74
+token ra/s 29,630, vào/s 148,148
+số GPU (kèm 1 dự phòng): 23
+đồng thời (Little) ≈ 630 yêu cầu
+~~~
+## Định luật Little
+$$ L = \lambda W $$
+Số yêu cầu đang xử lý bằng tốc độ đến nhân thời gian ở trong hệ thống; dùng để kiểm VRAM cho KV cache.
+!! Năng lực GPU phải lấy từ **load test** với độ dài giống thật; con số ở trên chỉ là giả định.
+?? λ = 50/s, mỗi yêu cầu 4 s thì đồng thời bao nhiêu?
+=> 200.
+
+=== 3
+@goal Chọn batch hay streaming
+@goal Tránh lệch train/serving
+## Hai kiểu xử lý
+| | Batch | Streaming |
+| Độ tươi | giờ, ngày | giây |
+| Chi phí, độ khó | thấp | cao |
+| Ví dụ | báo cáo, embed lại cả kho | gian lận, gợi ý theo phiên |
+!fig flow | Feature store dùng chung định nghĩa
+sự kiện thô
+tính feature :: một định nghĩa duy nhất
+kho offline (train) || kho online (phục vụ)
+model
+!end
+## Point-in-time join
+Khi tạo dữ liệu train chỉ dùng giá trị **đã biết tại thời điểm đó**:
+~~~py point_in_time.py
+feature = [(1, 0), (5, 3), (9, 10)]        # (thời điểm ghi, số giao dịch)
+
+def value_at(t):
+    known = [v for ts, v in feature if ts <= t]
+    return known[-1] if known else 0
+
+for label_time in (4, 6):
+    print(f"nhãn lúc t={label_time}: dùng {value_at(label_time)} (sai nếu lấy bản mới nhất: {feature[-1][1]})")
+~~~
+~~~out
+nhãn lúc t=4: dùng 0 (sai nếu lấy bản mới nhất: 10)
+nhãn lúc t=6: dùng 3 (sai nếu lấy bản mới nhất: 10)
+~~~
+!! Lấy giá trị mới nhất khi tạo tập train là rò rỉ tương lai: điểm ngoại tuyến đẹp, chạy thật thì tệ.
+?? Train/serving skew thường từ đâu?
+=> Hai đoạn code khác nhau tính "cùng một" feature.
+
+=== 4
+@goal Đồng bộ thay đổi bằng CDC
+@goal Xử lý thứ tự và trùng sự kiện
+## Change Data Capture
+Đọc log thay đổi của DB thay vì quét lại toàn bộ.
+!fig flow | Đường CDC
+DB nguồn ghi log thay đổi
+đẩy vào hàng đợi
+worker: chunk và embed
+upsert hoặc xoá trong chỉ mục
+!end
+Sự kiện có thể **đến hai lần** hoặc **sai thứ tự**, nên worker phải idempotent và so version.
+~~~py cdc.py
+index = {}
+def apply(e):
+    cur = index.get(e["id"], {"ver": 0})
+    if e["ver"] <= cur["ver"]:
+        return "bỏ qua (cũ hoặc trùng)"
+    index[e["id"]] = {"ver": e["ver"], "text": e.get("text"), "deleted": e["op"] == "delete"}
+    return e["op"]
+
+for ev in [{"id": 1, "ver": 1, "op": "upsert", "text": "a"}, {"id": 1, "ver": 3, "op": "delete"},
+           {"id": 1, "ver": 2, "op": "upsert", "text": "b"}]:
+    print(ev["ver"], "→", apply(ev))
+~~~
+~~~out
+1 → upsert
+3 → delete
+2 → bỏ qua (cũ hoặc trùng)
+~~~
+> Giữ dấu "đã xoá" (tombstone) để sự kiện cũ đến muộn không làm tài liệu sống lại.
+$$ \text{độ trễ index} = t_{\text{tìm được}} - t_{\text{ghi nguồn}} $$
+?? Đổi model embedding thì CDC có đủ không?
+=> Không: phải embed lại toàn kho vào chỉ mục mới rồi chuyển đổi một lần.
+
+=== 5
+@goal Định tuyến nhiều model
+@goal Giữ giao diện thống nhất
+## Một cửa cho mọi model
+!fig flow | Gateway
+ứng dụng gọi một API chung
+gateway: auth, quota, log
+router chọn theo tác vụ, độ dài, ngân sách
+model nhỏ tự host || model lớn tự host || nhà cung cấp ngoài
+!end
+~~~py router.py
+MODELS = [("nhỏ", 8_000, 0.2, 1), ("lớn", 32_000, 1.0, 3), ("dài", 200_000, 3.0, 2)]
+
+def route(tokens, level, healthy):
+    ok = [m for m in MODELS if m[1] >= tokens and m[3] >= level and m[0] in healthy]
+    return min(ok, key=lambda m: m[2])[0] if ok else "từ chối"
+
+all_up = {"nhỏ", "lớn", "dài"}
+print(route(500, 1, all_up), route(500, 3, all_up), route(100_000, 2, all_up), route(500, 1, {"lớn"}))
+~~~
+~~~out
+nhỏ lớn dài lớn
+~~~
+## Lưu ý fallback
+Model dự phòng khác hành vi: prompt, định dạng công cụ và giới hạn độ dài cần được **kiểm thử sẵn**.
+!! Gateway là điểm lỗi đơn: chạy nhiều bản, giữ nó mỏng.
+?? Dữ liệu nhạy cảm không được ra ngoài thì router xử lý sao?
+=> Luật cứng: loại mọi tuyến ra ngoài trước khi xét chi phí, kể cả khi fallback.
+
+=== 6
+@goal Xếp các tầng cache
+@goal Tính tỉ lệ phải gọi model
+## Bốn tầng
+!fig flow | Đi từ rẻ đến đắt
+exact cache :: trùng từng ký tự
+semantic cache :: cùng ý, cùng quyền
+prefix/KV cache :: bớt prefill
+model sinh mới
+!end
+$$ P(\text{phải sinh}) = (1-h_1)(1-h_2) $$
+~~~py layers.py
+h_exact, h_sem, prefix_reuse = 0.15, 0.20, 0.6
+gen = (1 - h_exact) * (1 - h_sem)
+print(f"phải gọi model: {gen:.0%}")
+print(f"token prompt phải prefill so với không cache: {gen * (1 - prefix_reuse):.0%}")
+~~~
+~~~out
+phải gọi model: 68%
+token prompt phải prefill so với không cache: 27%
+~~~
+| Tầng | Rủi ro chính |
+| exact | cũ |
+| semantic | trả nhầm câu gần giống |
+| prefix | lộ qua thời gian phản hồi |
+!! Mọi khoá cache chứa câu trả lời phải gồm phạm vi quyền. Thu hồi quyền thì cache liên quan phải mất hiệu lực.
+?? Tầng nào không đổi nội dung câu trả lời?
+=> Prefix/KV cache: chỉ bỏ phần tính lặp.
+
+=== 7
+@goal Chọn đồng bộ hay hàng đợi
+@goal Chống quá tải bằng backpressure
+## Việc dài không nên giữ kết nối chờ
+| Kiểu | Dùng khi |
+| request/response | dưới vài giây |
+| SSE streaming | sinh chữ, cần thấy dần |
+| hàng đợi + job id | hàng phút, xử lý lô |
+~~~text sse.txt
+data: {"delta": "Xin"}
+
+data: {"delta": " chào"}
+
+data: [DONE]
+~~~
+## Backpressure
+Khi đến nhanh hơn xử lý, hàng đợi dài vô hạn. Phải **giới hạn và từ chối sớm**.
+$$ \rho = \lambda/\mu, \qquad W = \frac{1}{\mu-\lambda} \text{ (M/M/1, } \rho<1\text{)} $$
+!fig plot | Tận dụng gần 100% thì thời gian chờ vọt lên (μ = 10/s)
+W = 1/(10*(1-x))
+@x 0 0.97 tận dụng ρ
+@y giây
+!end
+~~~py bounded_queue.py
+from collections import deque
+q, rejected = deque(), 0
+for t in range(100):
+    for _ in range(3):                  # đến 3 việc mỗi nhịp
+        if len(q) < 20:
+            q.append(t)
+        else:
+            rejected += 1
+    for _ in range(2):                  # xử lý 2
+        if q:
+            q.popleft()
+print("còn trong hàng:", len(q), "| từ chối:", rejected)
+~~~
+~~~out
+còn trong hàng: 18 | từ chối: 82
+~~~
+!! Người dùng đóng kết nối thì phải **huỷ** việc sinh, nếu không GPU làm việc vô ích.
+?? Từ chối nên trả mã gì?
+=> 429 hoặc 503 kèm thời gian nên thử lại.
+
+=== 8
+@goal Cân bằng tải có tính tới cache
+@goal Tránh nút nóng
+## Round-robin làm mất cache
+Cùng system prompt nhưng rơi vào nút khác nhau thì mỗi nút phải tính lại.
+!fig compare | Hai chính sách
+# Round-robin
+tải đều
+hit cache thấp
+# Prefix-aware
+cùng tiền tố về cùng nút
+hit cao
+phải chặn nút quá tải
+!end
+~~~py prefix_lb.py
+import hashlib
+nodes, cap = [0, 0, 0, 0], 40
+
+def pick(prefix):
+    order = sorted(range(4), key=lambda i: hashlib.md5(f"{prefix}:{i}".encode()).hexdigest())
+    for i in order:                      # rendezvous hashing, tràn sang nút kế
+        if nodes[i] < cap:
+            nodes[i] += 1
+            return i
+    return None
+
+for k in range(100):
+    pick("system-A" if k < 60 else f"user-{k}")
+print("tải các nút:", nodes)
+~~~
+~~~out
+tải các nút: [33, 9, 18, 40]
+~~~
+## Kết hợp tách pha
+Nút prefill được chọn theo prefix; nút decode theo tải và VRAM còn trống.
+!! Chỉ dính theo prefix thì một khách lớn làm một nút cháy. Luôn có ngưỡng tải để tràn.
+?? Rendezvous hashing lợi gì khi thêm nút?
+=> Chỉ một phần nhỏ khoá đổi nút, phần lớn cache được giữ.
+
+=== 9
+@goal Thu tín hiệu gắn đúng ngữ cảnh
+@goal Khử thiên lệch vị trí
+## Thiết kế từ đầu
+!fig flow | Từ tín hiệu tới cải tiến
+câu trả lời có response_id
+phản hồi gắn id :: thích, sửa, chọn
+nối với trace đầy đủ
+lọc và gán nhãn
+eval mới, dữ liệu mới
+!end
+## Position bias
+Người ta bấm vị trí đầu nhiều hơn dù chất lượng như nhau. Hiệu chỉnh bằng trọng số nghịch xác suất nhìn thấy:
+$$ \hat r = \frac{\text{click}}{n\cdot P(\text{nhìn} \mid \text{vị trí})} $$
+~~~py ips.py
+seen = {1: 1.0, 2: 0.6, 3: 0.35}
+data = [("A", 1, 100, 1000), ("B", 3, 50, 1000)]     # (mục, vị trí, click, lượt)
+for item, pos, c, n in data:
+    print(f"{item}: CTR thô {c/n:.1%} | hiệu chỉnh {c / (n * seen[pos]):.1%}")
+~~~
+~~~out
+A: CTR thô 10.0% | hiệu chỉnh 10.0%
+B: CTR thô 5.0% | hiệu chỉnh 14.3%
+~~~
+B trông kém nhưng sau hiệu chỉnh lại tốt hơn A.
+!! Nói rõ cho người dùng dữ liệu được dùng làm gì và cho phép từ chối.
+?? Vì sao cần response_id?
+=> Để biết phản hồi ứng với model, prompt, tài liệu nào.
+
+=== 10
+@goal Tính chi phí mỗi triệu token
+@goal So tự host với API
+## Tự host hay API
+$$ c_{\text{self}} = \frac{P_{\text{GPU/h}}}{\text{tps}\cdot 3600\cdot u}\times 10^6 $$
+!fig plot | Tự host chỉ rẻ khi tận dụng đủ cao
+tự host = 2/(2000*3600*x)*1e6
+API (ví dụ) = 0.6
+@x 0.1 1 tận dụng u
+@y USD/1M token
+@ymax 3
+!end
+~~~py breakeven.py
+price, tps, api = 2.0, 2000, 0.6
+for u in (0.2, 0.5, 0.8):
+    print(f"u={u:.0%}: {price / (tps*3600*u) * 1e6:.2f} USD/1M (API {api})")
+print(f"hoà vốn ở u = {price / (tps*3600*api) * 1e6:.0%}")
+~~~
+~~~out
+u=20%: 1.39 USD/1M (API 0.6)
+u=50%: 0.56 USD/1M (API 0.6)
+u=80%: 0.35 USD/1M (API 0.6)
+hoà vốn ở u = 46%
+~~~
+## Đòn bẩy
+| Đòn bẩy | Ghi chú |
+| Batch API | việc không gấp, thường rẻ hơn đáng kể |
+| prompt caching | phần đầu ổn định |
+| model nhỏ / lượng tử | đo lại chất lượng |
+| cắt prompt | rẻ nhất để làm |
+!! Số giá trong bài là giả định. Tính cả công vận hành khi so tự host.
+?? Việc nào hợp Batch API?
+=> Gán nhãn, tóm tắt kho, chạy eval ban đêm.
+
+=== 11
+@goal Phân biệt SLI, SLO, SLA
+@goal Tính error budget và hạ cấp mềm
+## Ba chữ
+**SLI** là số đo, **SLO** là mục tiêu nội bộ, **SLA** là cam kết có hệ quả.
+$$ \text{error budget} = (1-\text{SLO})\times \text{khoảng thời gian} $$
+~~~py budget.py
+for slo in (0.99, 0.999, 0.9999):
+    print(f"SLO {slo:.2%}: được lỗi {(1-slo)*30*24*60:.1f} phút mỗi 30 ngày")
+chain = 0.999 * 0.999 * 0.995
+print(f"ba phụ thuộc nối tiếp: {chain:.2%}")
+~~~
+~~~out
+SLO 99.00%: được lỗi 432.0 phút mỗi 30 ngày
+SLO 99.90%: được lỗi 43.2 phút mỗi 30 ngày
+SLO 99.99%: được lỗi 4.3 phút mỗi 30 ngày
+ba phụ thuộc nối tiếp: 99.30%
+~~~
+## Hạ cấp mềm
+!fig flow | Lần lượt giảm tính năng, không sập hẳn
+đầy đủ: rerank + model lớn
+tắt rerank
+chuyển model nhỏ
+trả kết quả tìm kiếm kèm nguồn, không sinh
+thông báo bảo trì
+!end
+Phụ thuộc nối tiếp làm độ sẵn sàng **nhân** xuống; dự phòng song song làm tăng:
+$$ A_{\text{song song}} = 1-(1-A_1)(1-A_2) $$
+!! Đường hạ cấp không được thử định kỳ thì lúc cần sẽ không chạy.
+?? Hết error budget thì làm gì?
+=> Tạm dừng phát hành rủi ro, ưu tiên độ ổn định.
+
+=== 12
+@goal Viết design doc ngắn, có đánh đổi
+@goal Trả lời phản biện bằng số
+## Cấu trúc
+!fig flow | Khung RFC
+bối cảnh và vấn đề
+mục tiêu và không phải mục tiêu
+đề xuất kiến trúc
+phương án đã cân nhắc
+rủi ro, kế hoạch phát hành và lùi
+câu hỏi còn mở
+!end
+## Ma trận quyết định
+~~~py decision.py
+weights = {"chất lượng": 0.4, "độ trễ": 0.2, "chi phí": 0.25, "vận hành": 0.15}
+options = {"API ngoài": [5, 3, 2, 5], "tự host": [4, 4, 4, 2]}
+for name, s in options.items():
+    print(f"{name:10s}: {sum(w * x for w, x in zip(weights.values(), s)):.2f}")
+~~~
+~~~out
+API ngoài : 3.85
+tự host   : 3.70
+~~~
+Điểm sát nhau thì kết luận phụ thuộc trọng số: nói rõ điều đó và nêu **điều gì làm bạn đổi ý**.
+## Câu hỏi phản biện hay gặp
+- Tải gấp 10 thì phần nào vỡ trước?
+- Phụ thuộc này sập thì sao?
+- Làm sao biết nó tốt hơn hiện tại?
+- Phương án đơn giản hơn là gì, vì sao chưa đủ?
+?? "Không phải mục tiêu" để làm gì?
+=> Chốt phạm vi, tránh tranh luận những thứ cố ý không làm.

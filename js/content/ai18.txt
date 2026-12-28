@@ -1,0 +1,417 @@
+=== 1
+@goal Phân biệt các tầng rủi ro của EU AI Act
+@goal Dùng bốn chức năng của NIST AI RMF
+> Thông tin pháp lý trong học phần này được rà tháng 12/2026. Đây là tài liệu học, không phải tư vấn pháp lý; hãy kiểm lại văn bản gốc và hỏi pháp chế trước khi áp dụng.
+## EU AI Act: theo rủi ro
+!fig flow | Từ nghiêm nhất xuống nhẹ nhất
+bị cấm :: ví dụ chấm điểm xã hội, thao túng gây hại
+rủi ro cao :: tuyển dụng, tín dụng, giáo dục, sinh trắc
+yêu cầu minh bạch :: chatbot, nội dung do AI tạo
+rủi ro tối thiểu :: phần lớn ứng dụng
+!end
+Mô hình đa dụng (GPAI) có nhóm nghĩa vụ riêng.
+## Mốc áp dụng
+| Từ ngày | Nội dung |
+| 2/2/2025 | điều cấm, năng lực hiểu biết AI |
+| 2/8/2025 | nghĩa vụ cho GPAI |
+| 2/8/2026 | minh bạch (điều 50) |
+| 2/12/2027 | rủi ro cao theo Phụ lục III |
+| 2/8/2028 | AI trong sản phẩm được quản lý (Phụ lục I) |
+> Hai mốc cuối đã được lùi bởi Digital Omnibus on AI, Quy định (EU) 2026/1744, hiệu lực 27/7/2026.
+## Việt Nam
+Luật Trí tuệ nhân tạo 134/2025/QH15 hiệu lực 1/3/2026, chia **ba mức**: cao, trung bình, thấp. Nhà cung cấp tự phân loại; mức trung bình và cao phải thông báo Bộ Khoa học và Công nghệ trước khi đưa vào dùng. Hệ thống đã chạy trước đó có 18 tháng (y tế, giáo dục, tài chính) hoặc 12 tháng (lĩnh vực khác) để tuân thủ.
+## NIST AI RMF
+Khung tự nguyện gồm Govern, Map, Measure, Manage.
+!fig cycle | Govern bao trùm; ba việc còn lại lặp lại
+Map: bối cảnh, ai bị ảnh hưởng
+Measure: đo rủi ro
+Manage: xử lý, theo dõi
+!end
+$$ \text{mức rủi ro} = f(\text{mục đích sử dụng},\ \text{người bị ảnh hưởng},\ \text{mức tự chủ}) $$
+?? Cùng một model, hai ứng dụng có thể khác tầng không?
+=> Có: tầng phụ thuộc mục đích sử dụng.
+
+=== 2
+@goal Tối thiểu hoá dữ liệu cá nhân
+@goal Xử lý yêu cầu xoá trên mọi bản sao
+## Khung Việt Nam
+Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025/NĐ-CP hiệu lực từ 1/1/2026.
+| Nghĩa vụ đáng nhớ | Mốc |
+| hồ sơ đánh giá tác động gửi cơ quan chuyên trách | 60 ngày từ khi bắt đầu xử lý |
+| báo vi phạm có thể gây hại | chậm nhất 72 giờ từ khi phát hiện |
+> Doanh nghiệp nhỏ, khởi nghiệp được chọn chưa thực hiện một số nghĩa vụ trong 5 năm, trừ các trường hợp luật loại ra (ví dụ xử lý dữ liệu nhạy cảm).
+## Tối thiểu hoá
+$$ \text{rủi ro lộ} \propto \text{lượng dữ liệu}\times\text{thời gian giữ}\times\text{số nơi sao chép} $$
+## Xoá thì xoá ở đâu
+!fig flow | Một yêu cầu xoá phải lan tới
+cơ sở dữ liệu nguồn
+chỉ mục vector và chunk
+cache câu trả lời
+log và tập eval/train
+bản sao lưu (theo chu kỳ)
+!end
+~~~py erase.py
+stores = {"db": {"u1", "u2"}, "vector": {"u1"}, "cache": {"u1", "u2"}, "logs": {"u1"}}
+
+def erase(user, targets):
+    for name in targets:
+        stores[name].discard(user)
+    return [n for n, ids in stores.items() if user in ids]
+
+print("còn sót:", erase("u1", ["db", "vector"]))
+print("còn sót:", erase("u1", list(stores)))
+~~~
+~~~out
+còn sót: ['cache', 'logs']
+còn sót: []
+~~~
+!! Quyền xoá có ngoại lệ (nghĩa vụ lưu trữ theo luật). Ghi rõ lý do khi giữ lại.
+?? Vì sao cần bản đồ luồng dữ liệu?
+=> Không biết dữ liệu ở đâu thì không xoá hay báo cáo vi phạm được.
+
+=== 3
+@goal Tính k-anonymity
+@goal Biết vì sao che tên chưa đủ
+## Định danh gián tiếp
+Ngày sinh, giới tính, mã vùng ghép lại có thể chỉ đúng một người.
+$$ k = \min_{\text{nhóm}} \lvert\{\text{bản ghi cùng bộ định danh gián tiếp}\}\rvert $$
+~~~py kanon.py
+from collections import Counter
+rows = [("1998-03-02", "F", "10001"), ("1998-07-15", "F", "10002"), ("1998-11-20", "F", "10003"),
+        ("1975-01-09", "M", "70001"), ("1975-05-30", "M", "70002")]
+
+def k_of(data):
+    return min(Counter(data).values())
+
+print("thô      k =", k_of(rows))
+general = [(d[:4], g, z[:2]) for d, g, z in rows]
+print("khái quát k =", k_of(general))
+~~~
+~~~out
+thô      k = 1
+khái quát k = 2
+~~~
+!fig compare | Hai cách tăng k
+# Khái quát hoá
+ngày sinh → năm
+mã bưu chính → 2 số đầu
+# Loại bỏ
+xoá bản ghi quá hiếm
+gộp nhóm nhỏ
+!end
+## Giới hạn
+Nếu cả nhóm $k$ người cùng một bệnh thì vẫn lộ (cần l-diversity). Ghép với dữ liệu ngoài vẫn có thể tái định danh. Differential privacy cho bảo đảm định lượng:
+$$ P[M(D)\in S] \le e^{\varepsilon}\, P[M(D')\in S] $$
+!! Dữ liệu chỉ giả danh (còn bảng ánh xạ) vẫn là dữ liệu cá nhân.
+?? k = 5 nghĩa là gì?
+=> Mỗi người không phân biệt được với ít nhất 4 người khác theo các cột định danh gián tiếp.
+
+=== 4
+@goal Viết Model Card và Datasheet ngắn
+@goal Kiểm tài liệu đủ mục trong CI
+## Hai loại tài liệu
+!fig compare | Một cho model, một cho dữ liệu
+# Model Card
+mục đích dùng và không nên dùng
+dữ liệu, chỉ số theo nhóm
+giới hạn, rủi ro
+phiên bản, liên hệ
+# Datasheet
+vì sao thu thập, ai thu
+thành phần, cách gán nhãn
+đồng thuận, giấy phép
+cách cập nhật và xoá
+!end
+~~~yaml model_card.yaml
+name: router-intent-vi
+version: 1.3.0
+intended_use: phân loại ý định câu hỏi nội bộ
+out_of_scope: quyết định nhân sự, tư vấn pháp lý
+metrics:
+  accuracy: {all: 0.93, "tiếng Việt không dấu": 0.84}
+limitations: kém với câu pha nhiều ngôn ngữ
+owner: nhóm nền tảng AI
+~~~
+~~~py check_card.py
+REQUIRED = {"intended_use", "out_of_scope", "metrics", "limitations", "owner"}
+card = {"intended_use": "...", "metrics": {"accuracy": 0.93}, "owner": "nhóm AI"}
+missing = sorted(REQUIRED - card.keys())
+print("thiếu:", missing)
+~~~
+~~~out
+thiếu: ['limitations', 'out_of_scope']
+~~~
+$$ \text{độ đầy đủ} = \frac{\text{mục bắt buộc đã có}}{\text{tổng mục bắt buộc}} $$
+!! Con số trong card phải gắn với phiên bản model và bộ eval cụ thể, nếu không sẽ lỗi thời mà không ai biết.
+?? Mục nào hay bị bỏ mà quan trọng nhất?
+=> "Không nên dùng cho việc gì" và chỉ số theo từng nhóm.
+
+=== 5
+@goal Làm một bản đánh giá tác động
+@goal Chấm rủi ro còn lại sau biện pháp
+## Trình tự AIA
+!fig flow | Trước khi xây, rồi cập nhật khi đổi
+mô tả hệ thống và quyết định bị ảnh hưởng
+bên liên quan và quyền có thể bị tác động
+rủi ro: khả năng × mức độ
+biện pháp giảm
+rủi ro còn lại, người chấp nhận, ngày rà
+!end
+$$ R_{\text{còn lại}} = L\times I\times(1 - E) $$
+> $E$ là hiệu quả ước lượng của biện pháp (0 đến 1).
+~~~py aia.py
+risks = [("loại oan ứng viên", 3, 5, 0.5), ("lộ CV", 2, 4, 0.8), ("sai lịch phỏng vấn", 4, 1, 0.3)]
+for name, L, I, E in risks:
+    r = L * I * (1 - E)
+    print(f"{name:20s} trước {L*I:2d} → còn {r:4.1f} {'(cần thêm biện pháp)' if r > 5 else ''}")
+~~~
+~~~out
+loại oan ứng viên    trước 15 → còn  7.5 (cần thêm biện pháp)
+lộ CV                trước  8 → còn  1.6 
+sai lịch phỏng vấn   trước  4 → còn  2.8
+~~~
+## Liên hệ pháp lý
+Luật Việt Nam yêu cầu hồ sơ đánh giá tác động xử lý dữ liệu cá nhân; hệ thống AI trung bình, cao cần hồ sơ phân loại. Một bản AIA tốt dùng lại được cho cả hai, nhưng phải theo đúng biểu mẫu từng nơi.
+!! Đánh giá sau khi đã phát hành chỉ còn để hợp thức hoá. Làm sớm, lúc còn đổi được thiết kế.
+?? Khi nào phải làm lại?
+=> Khi đổi mục đích, dữ liệu, model hoặc nhóm người bị ảnh hưởng.
+
+=== 6
+@goal Đặt câu hỏi cho nhà cung cấp LLM
+@goal Chọn tuyến theo độ nhạy của dữ liệu
+## Điều cần có trong hợp đồng
+| Câu hỏi | Muốn thấy |
+| dữ liệu có bị dùng để train? | không, ghi thành văn |
+| lưu bao lâu? | zero-data-retention hoặc hạn ngắn |
+| xử lý ở đâu? | vùng cụ thể (residency) |
+| bên thứ ba nào? | danh sách, báo trước khi đổi |
+| sự cố? | thời hạn thông báo |
+!fig flow | Phân luồng theo độ nhạy
+phân loại dữ liệu
+công khai → mọi nhà cung cấp đã duyệt
+nội bộ → nhà cung cấp có ZDR, đúng vùng
+nhạy cảm → che hoặc tự host
+!end
+~~~py route_by_class.py
+VENDORS = {"A": {"zdr": False, "region": "us"}, "B": {"zdr": True, "region": "sg"}, "tự host": {"zdr": True, "region": "vn"}}
+
+def allowed(data_class):
+    if data_class == "công khai":
+        return list(VENDORS)
+    if data_class == "nội bộ":
+        return [k for k, v in VENDORS.items() if v["zdr"]]
+    return ["tự host"]
+
+for c in ("công khai", "nội bộ", "nhạy cảm"):
+    print(c, "→", allowed(c))
+~~~
+~~~out
+công khai → ['A', 'B', 'tự host']
+nội bộ → ['B', 'tự host']
+nhạy cảm → ['tự host']
+~~~
+$$ \text{tuyến hợp lệ} = \{v : v \text{ đáp ứng mọi ràng buộc của lớp dữ liệu}\} $$
+!! Gửi dữ liệu cá nhân ra nước ngoài có thủ tục riêng (hồ sơ đánh giá tác động chuyển dữ liệu). "ZDR" không thay thế thủ tục đó.
+?? Kiểm thế nào ngoài lời hứa?
+=> Điều khoản hợp đồng, báo cáo kiểm toán độc lập, cấu hình thực tế và rà định kỳ.
+
+=== 7
+@goal Ghi đủ để dựng lại một quyết định
+@goal Cân bằng kiểm toán và riêng tư
+## Bản ghi tối thiểu
+~~~json audit_record.json
+{"ts": "2026-12-28T09:15:00+07:00", "request_id": "r-91f2", "user": "u-204",
+ "model": "m-2.1", "prompt_version": "v7", "docs": ["hr/leave#3"],
+ "tools": [{"name": "create_ticket", "approved_by": "u-007"}], "outcome": "ok"}
+~~~
+!fig flow | Từ sự cố dựng lại đường đi
+có request_id
+phiên bản model, prompt, chỉ mục
+tài liệu đã truy xuất và quyền lúc đó
+công cụ đã gọi, ai duyệt
+kết quả và phản hồi
+!end
+~~~py redact.py
+import re
+def redact(text):
+    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<EMAIL>", text)
+    return re.sub(r"\b0\d{9}\b", "<SĐT>", text)
+
+print(redact("Liên hệ an@vi-du.vn hoặc 0912345678 về đơn 42"))
+~~~
+~~~out
+Liên hệ <EMAIL> hoặc <SĐT> về đơn 42
+~~~
+$$ \text{dung lượng} = \text{yêu cầu/ngày}\times\text{byte/bản ghi}\times\text{số ngày lưu} $$
+> 100 nghìn yêu cầu/ngày × 2 KB × 365 ngày ≈ 73 GB.
+!! Quyền đọc log phải hẹp hơn quyền dùng ứng dụng; chính việc đọc log cũng cần ghi lại.
+?? Vì sao lưu id tài liệu kèm phiên bản?
+=> Tài liệu có thể đã đổi; cần biết model đã thấy bản nào.
+
+=== 8
+@goal Hiểu cấu trúc hệ thống quản trị AI
+@goal Vận hành theo vòng PDCA
+## ISO/IEC 42001
+Tiêu chuẩn (2023) cho **hệ thống quản lý AI**: chứng nhận cách tổ chức quản trị, không chứng nhận một model là "tốt".
+!fig cycle | Plan – Do – Check – Act
+Plan: phạm vi, chính sách, rủi ro
+Do: biện pháp, đào tạo, vận hành
+Check: đo, kiểm toán nội bộ
+Act: khắc phục, cải tiến
+!end
+## Thành phần thực tế
+| Thành phần | Bằng chứng |
+| danh mục hệ thống AI | bảng có chủ sở hữu, mức rủi ro |
+| chính sách | văn bản, ngày hiệu lực |
+| đánh giá rủi ro | hồ sơ từng hệ thống |
+| đào tạo | danh sách, bài kiểm |
+| kiểm toán | phát hiện và hạn khắc phục |
+~~~py inventory.py
+systems = [{"name": "bot HR", "owner": "An", "risk": "trung bình", "review": "2026-09"},
+           {"name": "chấm CV", "owner": None, "risk": "cao", "review": None}]
+for s in systems:
+    gaps = [k for k in ("owner", "risk", "review") if not s[k]]
+    print(s["name"], "→", "đủ" if not gaps else f"thiếu {gaps}")
+~~~
+~~~out
+bot HR → đủ
+chấm CV → thiếu ['owner', 'review']
+~~~
+$$ \text{độ phủ} = \frac{\text{hệ thống có đủ hồ sơ}}{\text{hệ thống đang chạy}} $$
+!! Danh mục thiếu thì mọi thứ sau đó đều thiếu. Bắt đầu bằng việc liệt kê.
+?? Đội nhỏ nên làm gì trước?
+=> Danh mục, chủ sở hữu, mức rủi ro và một quy trình sự cố đơn giản.
+
+=== 9
+@goal Thiết kế kênh khiếu nại có hạn xử lý
+@goal Cho phép người có thẩm quyền ghi đè
+## Đường khiếu nại
+!fig flow | Không để khiếu nại rơi vào im lặng
+người bị ảnh hưởng gửi yêu cầu, nhận mã
+xác nhận và hạn trả lời
+người khác với hệ thống xem lại, đủ thẩm quyền
+giữ hoặc đổi quyết định, nêu lý do
+lỗi lặp lại → sửa hệ thống
+!end
+~~~py appeals.py
+cases = [("k1", 2, "đổi"), ("k2", 9, "giữ"), ("k3", 4, "đổi"), ("k4", 1, "giữ")]
+SLA = 7
+print("quá hạn:", [c for c, d, _ in cases if d > SLA])
+over = sum(o == "đổi" for *_, o in cases) / len(cases)
+print(f"tỉ lệ đổi quyết định: {over:.0%}")
+~~~
+~~~out
+quá hạn: ['k2']
+tỉ lệ đổi quyết định: 50%
+~~~
+$$ \text{tỉ lệ đảo} = \frac{\text{quyết định bị đổi}}{\text{khiếu nại đã xử lý}} $$
+Tỉ lệ đảo cao báo hiệu hệ thống sai nhiều; bằng 0 có thể nghĩa là việc xem lại chỉ hình thức.
+## Ghi đè
+Lưu ai ghi đè, lý do, và dùng làm dữ liệu cải tiến.
+!! Kênh khiếu nại phải tìm thấy được và dùng được bằng ngôn ngữ của người dùng.
+?? Vì sao người xem lại không nên chỉ chạy lại model?
+=> Sẽ ra cùng kết quả; cần đánh giá độc lập với thông tin bổ sung.
+
+=== 10
+@goal Phát hiện và hợp thức hoá shadow AI
+@goal Viết chính sách ngắn, dễ theo
+## Vì sao có shadow AI
+Người ta cần công cụ, đường chính thức chậm hoặc không có. Chỉ cấm thì việc dùng lặn xuống chỗ khó thấy hơn.
+!fig compare | Chính sách ba màu
+# Được dùng
+công cụ đã duyệt
+dữ liệu công khai, nội bộ thường
+# Cần hỏi
+công cụ mới
+dữ liệu khách hàng
+# Không được
+mật khẩu, khoá, dữ liệu nhạy cảm vào dịch vụ chưa duyệt
+để AI tự quyết việc hệ trọng
+!end
+~~~py policy.py
+def check(tool_approved, data):
+    if data in {"khoá", "nhạy cảm"} and not tool_approved:
+        return "không được"
+    if not tool_approved or data == "khách hàng":
+        return "cần hỏi"
+    return "được dùng"
+
+for case in [(True, "công khai"), (True, "khách hàng"), (False, "công khai"), (False, "khoá")]:
+    print(case, "→", check(*case))
+~~~
+~~~out
+(True, 'công khai') → được dùng
+(True, 'khách hàng') → cần hỏi
+(False, 'công khai') → cần hỏi
+(False, 'khoá') → không được
+~~~
+$$ \text{độ dùng chính thức} = \frac{\text{lượt dùng qua công cụ duyệt}}{\text{tổng lượt dùng AI quan sát được}} $$
+!! Giám sát nhân viên cũng phải minh bạch và đúng luật.
+?? Biện pháp hiệu quả nhất?
+=> Cung cấp công cụ chính thức đủ tốt, duyệt nhanh, và đào tạo ví dụ cụ thể.
+
+=== 11
+@goal Phản ứng sự cố AI theo trình tự
+@goal Phân mức và giữ bằng chứng
+## Trình tự
+!fig flow | Khoanh vùng trước, giải thích sau
+phát hiện và ghi giờ phát hiện
+phân mức, gọi người trực
+khoanh vùng: tắt tính năng, thu hồi quyền
+giữ bằng chứng: log, phiên bản
+thông báo theo nghĩa vụ
+khắc phục, thêm ca hồi quy, postmortem
+!end
+| Mức | Ví dụ | Phản ứng |
+| S1 | lộ dữ liệu cá nhân, hành động sai gây thiệt hại | ngay lập tức, báo pháp chế |
+| S2 | trả lời sai nghiêm trọng hàng loạt | trong giờ |
+| S3 | lỗi lẻ, ít hại | đưa vào backlog |
+## Đồng hồ pháp lý
+$$ t_{\text{hạn}} = t_{\text{phát hiện}} + 72\text{ giờ} $$
+> Áp dụng cho vi phạm dữ liệu cá nhân thuộc diện phải báo theo Luật 91/2025. Luật AI cũng có yêu cầu xử lý và báo sự cố riêng.
+~~~py deadline.py
+from datetime import datetime, timedelta
+found = datetime.fromisoformat("2026-12-31T17:30:00+07:00")
+print("hạn báo cáo:", (found + timedelta(hours=72)).isoformat())
+~~~
+~~~out
+hạn báo cáo: 2027-01-03T17:30:00+07:00
+~~~
+!! Đừng xoá log hay "dọn" dữ liệu khi đang điều tra.
+?? Khoanh vùng nhanh nhất với bot trả lời sai?
+=> Công tắc tắt hoặc chuyển về chế độ chỉ trả nguồn, không sinh.
+
+=== 12
+@goal Tổ chức hội đồng review gọn
+@goal Đo mức tuân thủ bằng số
+## Phân luồng theo rủi ro
+!fig flow | Không bắt mọi thứ qua hội đồng
+đề xuất + tự phân loại
+thấp → duyệt nhanh theo checklist
+trung bình → rà bởi đại diện pháp chế, bảo mật
+cao → hội đồng đầy đủ, điều kiện kèm theo
+rà lại theo lịch
+!end
+Thành viên: kỹ thuật, sản phẩm, pháp chế, bảo mật, chuyên gia lĩnh vực; có quyền **từ chối**.
+## Chỉ số
+~~~py compliance.py
+systems, reviewed, on_time, findings, closed = 24, 18, 15, 30, 21
+print(f"đã qua review: {reviewed/systems:.0%}")
+print(f"review đúng hạn: {on_time/reviewed:.0%}")
+print(f"phát hiện đã đóng: {closed/findings:.0%}")
+~~~
+~~~out
+đã qua review: 75%
+review đúng hạn: 83%
+phát hiện đã đóng: 70%
+~~~
+!fig bars | Bảng chỉ số quản trị (từ ví dụ)
+@unit %
+hệ thống đã review = 75
+review đúng hạn = 83
+phát hiện đã khắc phục = 70
+!end
+$$ \text{độ phủ review} = \frac{\text{hệ thống đã review}}{\text{tổng hệ thống}} $$
+!! Chỉ đo số hồ sơ sẽ khuyến khích làm giấy tờ. Theo dõi thêm sự cố thật và thời gian duyệt.
+?? Thời gian duyệt quá lâu gây gì?
+=> Đội đi đường vòng: shadow AI quay lại.

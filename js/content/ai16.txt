@@ -1,0 +1,399 @@
+=== 1
+@goal Thiết kế RAG doanh nghiệp có phân quyền
+@goal Ước lượng kích thước chỉ mục
+## Yêu cầu
+10 triệu tài liệu, mỗi người chỉ thấy phần mình được phép, tài liệu đổi phải cập nhật nhanh.
+!fig flow | Kiến trúc
+nguồn (drive, wiki) → CDC
+parse, chunk, embed, gắn ACL
+chỉ mục vector + BM25 chia shard theo tenant
+truy vấn lọc ACL → rerank → LLM có trích dẫn
+!end
+## Ước lượng
+~~~py size.py
+docs, chunks_per_doc, dim = 10e6, 20, 768
+n = docs * chunks_per_doc
+print(f"{n/1e6:.0f} triệu chunk")
+print(f"vector FP32: {n*dim*4/1e12:.2f} TB | SQ8: {n*dim/1e9:.0f} GB | PQ96: {n*96/1e9:.1f} GB")
+print(f"embed lần đầu ở 5000 chunk/s: {n/5000/3600:.1f} giờ")
+~~~
+~~~out
+200 triệu chunk
+vector FP32: 0.61 TB | SQ8: 154 GB | PQ96: 19.2 GB
+embed lần đầu ở 5000 chunk/s: 11.1 giờ
+~~~
+## Phần khó: ACL
+| Cách | Được | Mất |
+| lọc trước trong chỉ mục | đúng, đủ K | cần chỉ mục hỗ trợ |
+| lọc sau | đơn giản | có thể thiếu kết quả |
+| chỉ mục riêng theo tenant | cô lập mạnh | tốn khi nhiều tenant nhỏ |
+Lưu **nhóm** trên chunk, giải quyền người dùng thành danh sách nhóm lúc truy vấn: đổi thành viên nhóm không phải index lại.
+!! Quyền bị thu hồi phải có hiệu lực ở cả chỉ mục, cache và lịch sử trích dẫn.
+?? Đánh đổi chính của PQ ở đây?
+=> Tiết kiệm bộ nhớ rất nhiều, giảm recall nên cần chấm lại bằng vector gốc.
+
+=== 2
+@goal Đạt p95 dưới 150 ms cho autocomplete
+@goal Dùng prompt Fill-In-the-Middle
+## Yêu cầu
+Gợi ý khi đang gõ: chậm là vô dụng.
+~~~text fim.txt
+<fim_prefix>def add(a, b):
+    <fim_suffix>
+
+print(add(1, 2))<fim_middle>
+~~~
+!fig gantt | Ngân sách 150 ms (mỗi đơn vị 10 ms)
+@x x10 ms
+client : 0-3 debounce
+mạng : 3-6 đi, 13-15 về
+server : 6-8 context, 8-10 prefill, 10-13 decode
+!end
+~~~py keystroke.py
+dev, keys_per_min, debounce_drop = 10_000, 120, 0.85
+rps = dev * keys_per_min / 60 * (1 - debounce_drop)
+print(f"≈ {rps:,.0f} yêu cầu/giây")
+prefill, per_tok, n_out = 25, 6, 8
+print(f"model: {prefill + per_tok * n_out} ms cho {n_out} token")
+~~~
+~~~out
+≈ 3,000 yêu cầu/giây
+model: 73 ms cho 8 token
+~~~
+## Kỹ thuật
+- Model nhỏ (vài tỷ tham số), lượng tử, đặt gần người dùng.
+- **Huỷ** yêu cầu cũ khi người dùng gõ tiếp.
+- Cache theo prefix; dừng sớm ở cuối dòng hoặc khối.
+- Ngữ cảnh: đoạn quanh con trỏ, file liên quan, chữ ký hàm.
+## Đo
+Tỉ lệ chấp nhận, ký tự được giữ lại sau một lúc, p95.
+!! Mã nguồn là tài sản nhạy cảm: nói rõ có lưu hay không, lọc bí mật (key) trước khi gửi.
+?? Vì sao không dùng model lớn nhất?
+=> Vượt ngân sách độ trễ; người dùng đã gõ xong trước khi gợi ý tới.
+
+=== 3
+@goal Thiết kế gợi ý hai tầng
+@goal Tính chi phí từng tầng
+## Phễu
+!fig bars | Số ứng viên qua từng tầng
+Toàn kho = 10000000 ; 10 triệu
+Two-tower + ANN = 500
+Cross-encoder/ranker = 50
+Luật nghiệp vụ, đa dạng = 10
+!end
+## Two-tower
+$$ s(u,i) = f_\theta(u)\cdot g_\phi(i) $$
+Vector sản phẩm tính trước; chỉ tính vector người dùng lúc truy vấn. Loss hay dùng là InfoNCE với negative trong batch, có hiệu chỉnh độ phổ biến:
+$$ s'(u,i) = s(u,i) - \log p(i) $$
+~~~py two_tower.py
+import numpy as np
+rng = np.random.default_rng(0)
+items = rng.standard_normal((100_000, 32)).astype(np.float32)
+user = rng.standard_normal(32).astype(np.float32)
+top = np.argpartition(-(items @ user), 500)[:500]
+rich = items[top] @ user + 0.5 * rng.standard_normal(500)    # "ranker" thêm tín hiệu
+print("ứng viên:", len(top), "| chọn:", len(np.argsort(-rich)[:10]))
+~~~
+~~~out
+ứng viên: 500 | chọn: 10
+~~~
+## Vấn đề phải nêu
+| Vấn đề | Cách |
+| người/mục mới | feature nội dung, khám phá |
+| vòng phản hồi | dành một phần lưu lượng thăm dò |
+| chỉ tối ưu click | thêm tín hiệu dài hạn |
+?? Vì sao không chạy cross-encoder trên cả 10 triệu?
+=> Hàng triệu lượt chạy model cho một lần tải trang.
+
+=== 4
+@goal Kiểm duyệt 10K QPS bằng phân tầng
+@goal Chọn ngưỡng và hàng đợi người duyệt
+## Tầng
+!fig flow | Cascade theo chi phí
+hash nội dung đã biết vi phạm
+bộ phân loại nhỏ ảnh + chữ
+vùng không chắc → model đa phương thức lớn
+vẫn không chắc → người duyệt
+!end
+~~~py cascade.py
+qps = 10_000
+pass_small, to_large = 1.0, 0.04
+to_human = 0.05          # của phần tới model lớn
+large = qps * to_large
+human = large * to_human
+print(f"model lớn: {large:.0f} QPS | người duyệt: {human:.0f} mục/s = {human*86400:,.0f}/ngày")
+~~~
+~~~out
+model lớn: 400 QPS | người duyệt: 20 mục/s = 1,728,000/ngày
+~~~
+Con số người duyệt quá lớn: phải siết ngưỡng, ưu tiên theo mức độ nghiêm trọng và độ lan truyền.
+## Ngưỡng theo chi phí
+$$ \text{chặn nếu } p > \frac{c_{\text{FP}}}{c_{\text{FP}}+c_{\text{FN}}} $$
+> Loại nội dung cực nghiêm trọng có $c_{FN}$ rất lớn nên ngưỡng thấp.
+!! Kẻ xấu thích nghi (chữ trong ảnh, viết lách): cần cập nhật dữ liệu liên tục, có khiếu nại, và bảo vệ sức khoẻ người duyệt.
+?? c_FP = 1, c_FN = 9 thì ngưỡng?
+=> 0,1.
+
+=== 5
+@goal Tìm kiếm trên tỷ tài liệu
+@goal Chia shard và gộp kết quả
+## Ước lượng
+~~~py billion.py
+n, dim = 1e9, 768
+for name, b in [("FP32", dim * 4), ("PQ 64 byte", 64)]:
+    print(f"{name:10s}: {n * b / 1e9:,.0f} GB")
+print("số máy 64 GB nếu giữ FP32 trong RAM:", int(-(-n * dim * 4 // 64e9)))
+~~~
+~~~out
+FP32      : 3,072 GB
+PQ 64 byte: 64 GB
+số máy 64 GB nếu giữ FP32 trong RAM: 48
+~~~
+!fig flow | Scatter – gather
+truy vấn
+gửi song song tới S shard
+mỗi shard trả top-k
+gộp, chấm lại bằng vector gốc (từ SSD)
+!end
+## Độ trễ đuôi
+Một truy vấn chờ shard chậm nhất:
+$$ P(\text{ít nhất một shard chậm}) = 1-(1-p)^S $$
+~~~py tail.py
+for S in (1, 16, 100):
+    print(f"S={S:3d}: {1 - 0.99**S:.0%} truy vấn gặp ít nhất một shard ở đuôi p99")
+~~~
+~~~out
+S=  1: 1% truy vấn gặp ít nhất một shard ở đuôi p99
+S= 16: 15% truy vấn gặp ít nhất một shard ở đuôi p99
+S=100: 63% truy vấn gặp ít nhất một shard ở đuôi p99
+~~~
+Cách giảm: gửi thêm bản sao sau một ngưỡng (hedged request), chấp nhận kết quả thiếu vài shard.
+## Cấu trúc chỉ mục
+IVF-PQ tiết kiệm RAM; DiskANN đặt phần lớn trên SSD; HNSW nhanh nhưng ngốn RAM.
+!! Embed 1 tỷ tài liệu là chi phí lớn; đổi model embedding nghĩa là làm lại tất cả.
+?? Chia shard ngẫu nhiên hay theo chủ đề?
+=> Ngẫu nhiên đều tải và đơn giản; theo chủ đề chỉ hỏi vài shard nhưng dễ lệch và mất recall.
+
+=== 6
+@goal Ghép ASR, LLM, TTS dưới 500 ms
+@goal Xử lý ngắt lời
+## Streaming mọi tầng
+!fig gantt | Các tầng chạy gối nhau (đơn vị 50 ms)
+@x x50 ms
+VAD : 0-3 chờ im lặng
+ASR : 0-4 nghe dần
+LLM : 4-7 token đầu, 7-14 tiếp
+TTS : 7-9 âm đầu, 9-16 tiếp
+!end
+~~~py voice_budget.py
+serial = {"hết câu (VAD)": 150, "ASR chốt": 60, "LLM token đầu": 150, "TTS âm đầu": 80, "mạng": 50}
+print("tới âm thanh đầu tiên:", sum(serial.values()), "ms")
+~~~
+~~~out
+tới âm thanh đầu tiên: 490 ms
+~~~
+$$ t_{\text{đầu}} = t_{\text{VAD}} + t_{\text{ASR}} + t_{\text{LLM,TTFT}} + t_{\text{TTS}} + t_{\text{mạng}} $$
+## Ngắt lời (barge-in)
+Người dùng nói chen: dừng phát ngay, huỷ sinh, ghi lại **phần đã thực sự nói** vào lịch sử.
+## Đánh đổi VAD
+Chờ im lặng ngắn thì nhanh nhưng cắt lời người ta; dài thì chậm. Model đoán hết lượt giúp cân bằng.
+!! Giọng nói là dữ liệu nhạy cảm: báo đang ghi âm, có hạn lưu. Nói rõ đang nói chuyện với AI.
+?? Vì sao không chờ LLM viết xong rồi mới TTS?
+=> Độ trễ thành cả câu; phải cắt theo cụm và đọc dần.
+
+=== 7
+@goal Thiết kế pipeline triệu trang mỗi ngày
+@goal Ước lượng số GPU
+## Luồng
+!fig flow | Xử lý bất đồng bộ
+upload → kho đối tượng
+hàng đợi
+phân loại trang :: PDF có chữ thì trích trực tiếp
+OCR || VLM cho bảng, biểu mẫu khó
+kiểm luật (tổng tiền, định dạng) → người rà phần nghi ngờ
+!end
+~~~py ocr_capacity.py
+import math
+pages, scanned, hard = 3_000_000, 0.6, 0.15
+rate = pages / 86400
+ocr_tps, vlm_tps = 20, 2                    # trang/s mỗi GPU, giả định
+ocr = rate * scanned / ocr_tps
+vlm = rate * scanned * hard / vlm_tps
+print(f"{rate:.1f} trang/s | GPU OCR {math.ceil(ocr/0.7)} | GPU VLM {math.ceil(vlm/0.7)}")
+~~~
+~~~out
+34.7 trang/s | GPU OCR 2 | GPU VLM 3
+~~~
+## Độ tin cậy
+- Job idempotent theo hash trang.
+- Hàng đợi lỗi (dead-letter) cho trang hỏng.
+- Ưu tiên theo khách, theo hạn.
+$$ \text{tỉ lệ chạm tay} = \frac{\text{trang cần người}}{\text{tổng trang}} $$
+Đây thường là chỉ số chi phí quan trọng nhất.
+!! VLM có thể đọc sai số một cách tự tin. Ràng buộc chéo (tổng các dòng = tổng cộng) bắt được nhiều lỗi.
+?? Vì sao tách loại trang trước?
+=> Trang đã có lớp chữ không cần GPU.
+
+=== 8
+@goal Thiết kế agent CSKH an toàn
+@goal Đặt ranh giới cho hành động nhạy cảm
+## Kiến trúc
+!fig flow | Agent đề xuất, hệ thống quyết định
+khách hỏi → xác thực danh tính
+agent: tra chính sách (RAG), tra đơn
+đề xuất hành động
+policy engine (code) :: tự làm / cần duyệt / cấm
+thực thi với idempotency key, ghi audit
+!end
+~~~py policy.py
+def decide(action, amount, verified):
+    if not verified:
+        return "yêu cầu xác thực"
+    if action == "refund":
+        return "tự làm" if amount <= 200_000 else "nhân viên duyệt"
+    if action in {"xem_đơn", "đổi_địa_chỉ_chưa_giao"}:
+        return "tự làm"
+    return "chuyển người"
+
+for a in [("refund", 100_000, True), ("refund", 5_000_000, True), ("xoá_tài_khoản", 0, True), ("xem_đơn", 0, False)]:
+    print(a[0], "→", decide(*a[:3]))
+~~~
+~~~out
+refund → tự làm
+refund → nhân viên duyệt
+xoá_tài_khoản → chuyển người
+xem_đơn → yêu cầu xác thực
+~~~
+## Đo
+$$ \text{tự giải quyết} = \frac{\text{phiên xong không cần người, không mở lại}}{\text{tổng phiên}} $$
+Kèm: tỉ lệ hành động sai, thời gian chờ người duyệt, hài lòng.
+!! Khách có thể dùng lời lẽ để ép ("sếp bạn đã đồng ý"). Quyền hạn nằm ở code, không ở cuộc hội thoại.
+?? Vì sao "không mở lại" nằm trong chỉ số?
+=> Nếu không, đóng phiên vội cũng được tính là thành công.
+
+=== 9
+@goal Điều phối tác vụ dài nhiều phút
+@goal Giới hạn ngân sách và trích nguồn
+## Luồng
+!fig flow | Deep research
+làm rõ câu hỏi
+lập kế hoạch: câu hỏi con
+worker tìm và đọc song song
+gộp ghi chú, kiểm chỗ thiếu → lặp nếu còn ngân sách
+viết báo cáo, kiểm trích dẫn
+!end
+## Ngân sách
+~~~py research_budget.py
+budget, used, rounds = 500_000, 0, 0
+per_worker, workers, synth = 30_000, 5, 60_000
+while used + workers * per_worker + synth <= budget and rounds < 4:
+    used += workers * per_worker
+    rounds += 1
+print(f"chạy được {rounds} vòng, dùng {used + synth:,} / {budget:,} token")
+~~~
+~~~out
+chạy được 2 vòng, dùng 360,000 / 500,000 token
+~~~
+## Kỹ thuật
+- Job chạy nền, checkpoint sau mỗi vòng, hiển thị tiến độ, cho huỷ.
+- Worker trả **ghi chú có nguồn**, không trả cả trang.
+- Đối chiếu khẳng định quan trọng từ ít nhất hai nguồn.
+$$ \text{độ chính xác trích dẫn} = \frac{\text{trích dẫn thật sự chứng minh câu}}{\text{tổng trích dẫn}} $$
+!! Trang web đọc được có thể chứa injection. Worker đọc web không nên có công cụ ghi hay dữ liệu riêng tư.
+?? Vì sao luôn chừa ngân sách cho bước tổng hợp?
+=> Hết token trước khi viết thì toàn bộ công tìm kiếm mất.
+
+=== 10
+@goal Thiết kế nền tảng tạo ảnh tải cao
+@goal Ước lượng GPU và hàng đợi
+## Luồng
+!fig flow | Yêu cầu tạo ảnh
+kiểm duyệt prompt
+hàng đợi theo gói (trả phí ưu tiên)
+worker GPU :: gom batch cùng kích thước
+kiểm duyệt ảnh ra, đóng dấu nguồn gốc
+lưu kho, trả URL có hạn
+!end
+~~~py image_capacity.py
+import math
+images_per_day, peak, steps, step_ms, batch_speedup = 2_000_000, 3, 25, 80, 2.0
+per_gpu = batch_speedup / (steps * step_ms / 1000)     # ảnh/s
+need = images_per_day / 86400 * peak
+print(f"đỉnh {need:.0f} ảnh/s, mỗi GPU {per_gpu:.1f} ảnh/s → {math.ceil(need / per_gpu / 0.7)} GPU")
+~~~
+~~~out
+đỉnh 69 ảnh/s, mỗi GPU 1.0 ảnh/s → 100 GPU
+~~~
+$$ t_{\text{ảnh}} \approx N_{\text{bước}}\cdot t_{\text{bước}} $$
+## Giảm chi phí
+Model chưng cất ít bước, compile, giữ model nóng trên GPU (nạp lại tốn hàng chục giây), tự co giãn theo độ dài hàng đợi.
+!! Chính sách bắt buộc: chặn nội dung lạm dụng trẻ em, ảnh khiêu dâm người thật, giả mạo người thật; có kênh báo cáo.
+?? Vì sao co giãn theo độ dài hàng đợi tốt hơn theo %GPU?
+=> GPU bận 100% cả khi vừa đủ lẫn khi quá tải; hàng đợi mới cho biết thiếu bao nhiêu.
+
+=== 11
+@goal Chấm gian lận dưới 50 ms
+@goal Xử lý lớp cực lệch
+## Đường nóng
+!fig gantt | Ngân sách 50 ms
+@x ms
+feature : 0-8 đọc
+model : 8-18 chấm
+luật : 18-22 quyết
+dự phòng : 22-50 -
+!end
+LLM không nằm trong đường này: dùng GBDT hoặc mạng nhỏ, feature tính sẵn từ luồng sự kiện.
+## Lớp lệch
+Gian lận 0,1% thì accuracy vô nghĩa:
+$$ \text{precision} = \frac{\pi\cdot \mathrm{TPR}}{\pi\cdot\mathrm{TPR} + (1-\pi)\cdot\mathrm{FPR}} $$
+~~~py precision.py
+pi = 0.001
+for tpr, fpr in [(0.9, 0.05), (0.8, 0.005), (0.6, 0.0005)]:
+    p = pi * tpr / (pi * tpr + (1 - pi) * fpr)
+    print(f"bắt {tpr:.0%}, báo nhầm {fpr:.2%} → precision {p:.0%}")
+~~~
+~~~out
+bắt 90%, báo nhầm 5.00% → precision 2%
+bắt 80%, báo nhầm 0.50% → precision 14%
+bắt 60%, báo nhầm 0.05% → precision 55%
+~~~
+## Đặc thù
+- Nhãn đến **trễ** (khiếu nại sau vài tuần).
+- Kẻ gian đổi cách làm: theo dõi drift, cập nhật nhanh bằng luật.
+- Quyết định ba mức: cho qua, xác thực thêm, chặn.
+!! Chặn nhầm khách thật có giá đắt; phải giải thích được lý do và có đường khiếu nại.
+?? Dịch vụ feature chết thì sao?
+=> Chính sách dự phòng định trước: luật đơn giản, siết với giao dịch giá trị cao.
+
+=== 12
+@goal Trình bày thiết kế mạch lạc
+@goal Phản biện bằng đánh đổi
+## Thứ tự trình bày
+!fig flow | 45 phút
+yêu cầu và chỉ số
+ước lượng
+kiến trúc đầu cuối đơn giản
+đào sâu chỗ rủi ro nhất
+lỗi, an toàn, chi phí
+tóm tắt đánh đổi
+!end
+## Bảng đánh đổi quen thuộc
+| Chọn | Được | Mất |
+| model lớn | chất lượng | tiền, độ trễ |
+| cache | rẻ, nhanh | có thể cũ |
+| batch lớn | throughput | độ trễ từng người |
+| lượng tử | VRAM | một phần chất lượng |
+| đồng bộ | đơn giản | chịu tải kém |
+~~~py rubric.py
+rubric = {"hỏi yêu cầu": 2, "ước lượng có số": 1, "kiến trúc rõ": 2, "xử lý lỗi": 0, "nêu đánh đổi": 1}
+print(f"tự chấm {sum(rubric.values())}/{2*len(rubric)}")
+print("cần luyện:", [k for k, v in rubric.items() if v < 2])
+~~~
+~~~out
+tự chấm 6/10
+cần luyện: ['ước lượng có số', 'xử lý lỗi', 'nêu đánh đổi']
+~~~
+## Khi bị phản biện
+Nhắc lại câu hỏi, nêu giả định, trả lời bằng số nếu có, và nói thẳng khi chưa biết cùng cách sẽ kiểm.
+?? Người phỏng vấn đổi yêu cầu giữa chừng thì làm gì?
+=> Chỉ ra phần nào của thiết kế chịu ảnh hưởng rồi điều chỉnh, không vẽ lại từ đầu.

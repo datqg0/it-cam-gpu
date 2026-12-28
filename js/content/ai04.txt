@@ -1,0 +1,439 @@
+=== 1
+@goal Biến ảnh thành chuỗi patch và tính số token
+@goal Vẽ được luồng của ViT
+## Ảnh thành chuỗi
+Cắt ảnh $H\times W$ thành ô $P\times P$, duỗi mỗi ô rồi chiếu tuyến tính thành một vector.
+$$ N = \frac{H}{P}\cdot\frac{W}{P}, \qquad \text{vector một patch: } P^2 C \to D $$
+!fig matrix | Ảnh chia lưới 4 × 4 patch, đánh số theo thứ tự đọc
+1 2 3 4
+5 6 7 8
+9 10 11 12
+13 14 15 16
+!end
+!fig flow | Vision Transformer
+ảnh 224×224×3
+chia patch 16×16 :: 196 patch, mỗi patch 768 số
+chiếu tuyến tính + vị trí (+ token [CLS])
+các block Transformer (không causal mask)
+đầu phân loại
+!end
+~~~py patches.py
+import numpy as np
+img = np.zeros((224, 224, 3)); P = 16
+h, w, c = img.shape
+patches = img.reshape(h // P, P, w // P, P, c).transpose(0, 2, 1, 3, 4).reshape(-1, P * P * c)
+print("shape chuỗi patch:", patches.shape)
+for res in (224, 448, 896):
+    n = (res // 14) ** 2
+    print(f"{res}px, patch 14: {n} token, ma trận attention {n*n/1e6:.2f} M ô")
+~~~
+~~~out
+shape chuỗi patch: (196, 768)
+224px, patch 14: 256 token, ma trận attention 0.07 M ô
+448px, patch 14: 1024 token, ma trận attention 1.05 M ô
+896px, patch 14: 4096 token, ma trận attention 16.78 M ô
+~~~
+> Gấp đôi cạnh ảnh thì token tăng 4 lần, chi phí attention tăng 16 lần.
+?? Ảnh 384×384, patch 16 cho mấy token?
+=> $(384/16)^2 = 576$.
+
+=== 2
+@goal Kể được inductive bias của CNN
+@goal Chọn CNN hay ViT theo lượng dữ liệu
+## Inductive bias
+CNN gắn sẵn hai giả định: **cục bộ** (pixel gần nhau liên quan) và **tịnh tiến đẳng biến** (vật dịch đi thì đặc trưng dịch theo).
+$$ \text{receptive field sau } L \text{ lớp } k\times k \text{ (stride 1)} = 1 + L(k-1) $$
+!fig compare | Hai triết lý
+# CNN (ConvNeXt)
+bias mạnh
+học tốt khi ít dữ liệu
+tầm nhìn mở rộng dần
+# ViT
+bias yếu
+cần nhiều dữ liệu hoặc tăng cường mạnh
+nhìn toàn ảnh từ lớp đầu
+!end
+ConvNeXt là ResNet được "hiện đại hoá" theo cách làm của Transformer: depthwise conv 7×7, LayerNorm, GELU, khối đảo ngược hẹp–rộng–hẹp.
+~~~py conv_cost.py
+C = 96
+normal = 7 * 7 * C * C
+separable = 7 * 7 * C + C * C
+print("conv 7×7 thường:", normal, "| depthwise + pointwise:", separable,
+      f"| giảm {normal / separable:.1f} lần")
+for L in (1, 3, 10):
+    print(f"{L} lớp 3×3 → nhìn vùng {1 + 2*L}×{1 + 2*L}")
+~~~
+~~~out
+conv 7×7 thường: 451584 | depthwise + pointwise: 13920 | giảm 32.4 lần
+1 lớp 3×3 → nhìn vùng 3×3
+3 lớp 3×3 → nhìn vùng 7×7
+10 lớp 3×3 → nhìn vùng 21×21
+~~~
+## Chọn gì
+- Vài nghìn ảnh, cần nhẹ: CNN pretrain sẵn, fine-tune.
+- Backbone cho VLM hoặc dữ liệu lớn: ViT.
+- Luôn so trên cùng dữ liệu, cùng ngân sách tính toán.
+?? Vì sao đảo vị trí các patch làm CNN khổ hơn ViT?
+=> CNN dựa vào quan hệ lân cận. ViT xem patch như tập token, chỉ biết vị trí qua position embedding.
+
+=== 3
+@goal Hiểu học tương phản trên cặp ảnh–chữ
+@goal Viết được InfoNCE hai chiều
+## Ý tưởng
+Trong batch $N$ cặp, kéo ảnh $i$ lại gần chữ $i$, đẩy xa mọi chữ khác.
+!fig matrix | Ma trận tương đồng: đường chéo là cặp đúng
+@cols chữ 1|chữ 2|chữ 3
+@rows ảnh 1|ảnh 2|ảnh 3
+0.82 0.10 0.05
+0.12 0.77 0.15
+0.08 0.11 0.90
+!end
+$$ \mathcal L_{i\to t} = -\frac1N\sum_i \log\frac{e^{s_{ii}/\tau}}{\sum_j e^{s_{ij}/\tau}}, \qquad \mathcal L = \tfrac12(\mathcal L_{i\to t} + \mathcal L_{t\to i}) $$
+> $s_{ij}$ là cosine giữa ảnh $i$ và chữ $j$; $\tau$ là temperature (học được).
+~~~py infonce.py
+import numpy as np
+S = np.array([[.82, .10, .05], [.12, .77, .15], [.08, .11, .90]])
+
+def ce_diag(logits):
+    m = logits.max(1, keepdims=True)
+    logp = logits - m - np.log(np.exp(logits - m).sum(1, keepdims=True))
+    return -np.diag(logp).mean()
+
+for tau in (1.0, 0.2, 0.07):
+    loss = 0.5 * (ce_diag(S / tau) + ce_diag(S.T / tau))
+    print(f"τ={tau:4}: loss = {loss:.4f}")
+~~~
+~~~out
+τ= 1.0: loss = 0.6764
+τ= 0.2: loss = 0.0539
+τ=0.07: loss = 0.0001
+~~~
+## Zero-shot
+Viết các câu "ảnh một con mèo", "ảnh một con chó", chọn câu có cosine cao nhất.
+!! Batch có hai cặp trùng ý (hai ảnh đều "con chó") thì loss đẩy chúng ra xa nhau: false negative. Batch càng lớn càng dễ gặp.
+?? Batch N = 256 thì mỗi ảnh có bao nhiêu negative?
+=> 255.
+
+=== 4
+@goal So sánh loss của SigLIP với CLIP
+@goal Vẽ cách ghép encoder ảnh vào LLM
+## SigLIP
+Thay softmax trên cả hàng bằng **sigmoid cho từng cặp**:
+$$ \mathcal L = -\frac1N\sum_{i,j}\log\sigma\big(z_{ij}(t\,s_{ij}+b)\big), \quad z_{ij} = \begin{cases}+1 & i=j\\-1 & i\ne j\end{cases} $$
+> Mỗi cặp là một bài phân loại nhị phân độc lập: không cần gom negative toàn cục, dễ chia nhiều GPU. $b$ bù chênh lệch 1 positive với $N-1$ negative.
+## Ghép vào LLM
+!fig flow | Kiến trúc kiểu LLaVA
+ảnh → vision encoder :: N đặc trưng chiều Dv
+projector (MLP) :: đổi sang chiều D của LLM
+nối với embedding văn bản
+LLM sinh câu trả lời
+!end
+~~~py projector.py
+import numpy as np
+rng = np.random.default_rng(0)
+img = rng.standard_normal((576, 1152))           # token ảnh từ encoder
+W1, W2 = rng.standard_normal((1152, 4096)), rng.standard_normal((4096, 4096))
+proj = np.maximum(img @ W1, 0) @ W2
+text = rng.standard_normal((20, 4096))
+print("chuỗi đưa vào LLM:", np.concatenate([proj, text]).shape)
+~~~
+~~~out
+chuỗi đưa vào LLM: (596, 4096)
+~~~
+## Huấn luyện theo giai đoạn
+1. Đóng băng encoder và LLM, chỉ train projector.
+2. Mở LLM (hoặc LoRA) trên dữ liệu hỏi–đáp ảnh.
+3. Mở encoder nếu cần đọc chi tiết hơn.
+?? Vì sao cần projector mà không đưa thẳng đặc trưng ảnh vào LLM?
+=> Số chiều và phân bố của hai không gian khác nhau; projector học phép "phiên dịch".
+
+=== 5
+@goal Hiểu vì sao ảnh tài liệu cần độ phân giải cao
+@goal Tính token ảnh của cách chia ô
+## Một kích thước không đủ
+Thu trang A4 về 336×336 thì chữ nhoè. **AnyRes/tiling**: chia ảnh lớn thành các ô chuẩn, mã hoá từng ô, kèm một ảnh thu nhỏ toàn cảnh.
+!fig matrix | Lưới 2 × 2 ô cộng một ảnh tổng quan
+ô1 ô2
+ô3 ô4
+tổng_quan tổng_quan
+!end
+$$ N_{\text{token}} = (n_{\text{hàng}}\cdot n_{\text{cột}} + 1)\cdot n_{\text{token/ô}} $$
+~~~py tiles.py
+per_tile = (336 // 14) ** 2
+for rows, cols in [(1, 1), (2, 2), (3, 4)]:
+    print(f"{rows}×{cols} ô: {(rows*cols + 1) * per_tile} token ảnh")
+print("gộp 2×2 token (pixel shuffle): còn", (2*2+1) * per_tile // 4)
+~~~
+~~~out
+1×1 ô: 1152 token ảnh
+2×2 ô: 2880 token ảnh
+3×4 ô: 7488 token ảnh
+gộp 2×2 token (pixel shuffle): còn 720
+~~~
+## OCR tài liệu
+| Cách | Mạnh | Yếu |
+| OCR rồi đưa chữ vào LLM | rẻ, kiểm được | mất bố cục |
+| VLM đọc trực tiếp | hiểu bảng, hình | tốn token, có thể bịa chữ |
+| Lai | chữ từ OCR, bố cục từ ảnh | pipeline phức tạp hơn |
+!! VLM có thể "đọc" ra số trông hợp lý nhưng sai. Với hoá đơn, hợp đồng, phải đối chiếu tổng tiền bằng luật hoặc OCR thứ hai.
+?? Vì sao số token ảnh làm chậm cả việc sinh chữ?
+=> Chúng nằm trong ngữ cảnh: prefill lâu hơn và KV cache lớn hơn.
+
+=== 6
+@goal Viết công thức thêm nhiễu một bước
+@goal Hiểu mạng học đoán nhiễu
+## Quá trình thuận
+Thêm dần nhiễu Gauss. Nhờ cộng Gauss, nhảy thẳng tới bước $t$ được:
+$$ x_t = \sqrt{\bar\alpha_t}\,x_0 + \sqrt{1-\bar\alpha_t}\,\epsilon, \qquad \bar\alpha_t = \prod_{s=1}^t (1-\beta_s) $$
+!fig plot | Tỉ lệ tín hiệu và nhiễu theo bước (β tăng tuyến tính 1e-4 → 0,02)
+√ᾱ (tín hiệu) = exp(-(0.0001*x + 0.0199*x*x/2000)/2)
+√(1−ᾱ) (nhiễu) = sqrt(1-exp(-(0.0001*x + 0.0199*x*x/2000)))
+@x 0 1000 bước t
+@y hệ số
+!end
+## Quá trình ngược
+Mạng $\epsilon_\theta(x_t, t)$ đoán nhiễu đã thêm:
+$$ \mathcal L = \mathbb E_{x_0,t,\epsilon}\,\lVert\epsilon - \epsilon_\theta(x_t,t)\rVert^2 $$
+!fig flow | Sinh ảnh
+x_T nhiễu thuần
+đoán nhiễu, trừ bớt một chút
+lặp T bước
+x_0 ảnh sạch
+!end
+~~~py forward_diffusion.py
+import numpy as np
+rng = np.random.default_rng(0)
+ab = np.cumprod(1 - np.linspace(1e-4, 0.02, 1000))
+x0 = rng.choice([-1.0, 1.0], 100000)          # dữ liệu hai đỉnh
+for t in (0, 250, 500, 999):
+    xt = np.sqrt(ab[t]) * x0 + np.sqrt(1 - ab[t]) * rng.standard_normal(x0.size)
+    print(f"t={t:3d} ᾱ={ab[t]:.4f} tương quan với x0 = {np.corrcoef(x0, xt)[0,1]:.3f}")
+~~~
+~~~out
+t=  0 ᾱ=0.9999 tương quan với x0 = 1.000
+t=250 ᾱ=0.5214 tương quan với x0 = 0.722
+t=500 ᾱ=0.0778 tương quan với x0 = 0.284
+t=999 ᾱ=0.0000 tương quan với x0 = 0.008
+~~~
+?? Ở bước cuối, x_T gần phân bố nào?
+=> Gauss chuẩn $\mathcal N(0, I)$, nên lúc sinh có thể bắt đầu từ nhiễu ngẫu nhiên.
+
+=== 7
+@goal Phân biệt DDPM và DDIM
+@goal Dùng công thức CFG
+## DDIM: ít bước hơn
+Trước hết ước lượng ảnh sạch, rồi nhảy tới mức nhiễu thấp hơn, tất định:
+$$ \hat x_0 = \frac{x_t - \sqrt{1-\bar\alpha_t}\,\hat\epsilon}{\sqrt{\bar\alpha_t}}, \qquad x_{s} = \sqrt{\bar\alpha_s}\,\hat x_0 + \sqrt{1-\bar\alpha_s}\,\hat\epsilon $$
+DDPM thường cần hàng trăm đến nghìn bước; DDIM và các bộ giải ODE chỉ cần vài chục.
+## Classifier-Free Guidance
+Train cùng một mạng có lúc bỏ điều kiện $c$. Khi sinh, đẩy xa khỏi dự đoán vô điều kiện:
+$$ \tilde\epsilon = \epsilon_\varnothing + w\,(\epsilon_c - \epsilon_\varnothing) $$
+!fig svg | w = 1 là có điều kiện thuần; w > 1 ngoại suy xa hơn
+@h 190
+<circle cx="60" cy="150" r="6" fill="#475569"/>
+<text x="60" y="175" text-anchor="middle" font-size="12" fill="#0f172a">ε không điều kiện</text>
+<circle cx="180" cy="110" r="6" fill="#2563eb"/>
+<text x="180" y="135" text-anchor="middle" font-size="12" fill="#2563eb">ε có điều kiện (w=1)</text>
+<circle cx="360" cy="50" r="6" fill="#b91c1c"/>
+<text x="340" y="35" text-anchor="middle" font-size="12" fill="#b91c1c">w = 2,5</text>
+<line x1="60" y1="150" x2="180" y2="110" stroke="#2563eb" stroke-width="3"/>
+<line x1="180" y1="110" x2="360" y2="50" stroke="#b91c1c" stroke-width="3" stroke-dasharray="7 4"/>
+<rect x="0" y="0" width="440" height="190" fill="none"/>
+!end
+~~~py cfg.py
+import numpy as np
+uncond, cond = np.array([0.2, 0.1]), np.array([0.5, -0.1])
+for w in (0, 1, 7.5):
+    print(f"w={w:<4}:", np.round(uncond + w * (cond - uncond), 2))
+~~~
+~~~out
+w=0   : [0.2 0.1]
+w=1   : [ 0.5 -0.1]
+w=7.5 : [ 2.45 -1.4 ]
+~~~
+!! Mỗi bước CFG cần **hai** lần chạy mạng. $w$ quá cao cho ảnh cháy màu, kém đa dạng.
+?? w = 0 cho kết quả gì?
+=> Sinh vô điều kiện, bỏ qua prompt.
+
+=== 8
+@goal Giải thích vì sao khuếch tán trong không gian ẩn rẻ hơn
+@goal Kể ba thành phần của Latent Diffusion
+## Nén trước, khuếch tán sau
+VAE nén ảnh $512\times512\times3$ thành latent $64\times64\times4$:
+$$ \frac{512\times512\times3}{64\times64\times4} = 48 $$
+> Ít hơn 48 lần số phần tử. Đây là tỉ lệ kích thước dữ liệu; mức tăng tốc thực tế còn tuỳ kiến trúc.
+!fig flow | Stable Diffusion
+prompt → text encoder || nhiễu latent 64×64×4
+UNet khử nhiễu nhiều bước (cross-attention với chữ)
+VAE decoder :: ảnh 512×512
+!end
+~~~py latent.py
+pixels, latent = 512 * 512 * 3, 64 * 64 * 4
+print(pixels, latent, pixels / latent)
+n_pix, n_lat = 512 * 512, 64 * 64
+print(f"self-attention toàn độ phân giải: rẻ hơn {(n_pix / n_lat) ** 2:.0f} lần số cặp")
+~~~
+~~~out
+786432 16384 48.0
+self-attention toàn độ phân giải: rẻ hơn 4096 lần số cặp
+~~~
+## Cross-attention
+Query lấy từ latent ảnh, key và value lấy từ văn bản: mỗi vùng ảnh "hỏi" nên chú ý từ nào.
+## Giới hạn
+- Chi tiết nhỏ (chữ, mắt) bị mất do VAE nén.
+- Sửa VAE decoder cải thiện chi tiết mà không cần train lại UNet.
+?? Huấn luyện diffusion trong Latent Diffusion diễn ra trên dữ liệu nào?
+=> Trên latent do VAE encoder (đóng băng) tạo ra.
+
+=== 9
+@goal Hiểu flow matching học trường vận tốc
+@goal Thấy vì sao đường thẳng cần ít bước
+## Nối nhiễu với dữ liệu bằng đường thẳng
+$$ x_t = (1-t)\,x_0 + t\,x_1, \qquad x_0\sim\mathcal N(0,I),\ x_1 \sim \text{dữ liệu} $$
+$$ \mathcal L = \mathbb E\,\lVert v_\theta(x_t,t) - (x_1 - x_0)\rVert^2 $$
+Sinh ảnh là giải $\dfrac{dx}{dt} = v_\theta(x,t)$ từ $t=0$ đến 1.
+!fig compare | Quỹ đạo cong và quỹ đạo thẳng
+# Diffusion thường
+quỹ đạo cong
+bước lớn gây sai số
+cần nhiều bước
+# Rectified Flow
+mục tiêu đường gần thẳng
+ít bước Euler
+reflow làm thẳng thêm
+!end
+~~~py flow_euler.py
+# Nếu vận tốc đúng là hằng số, một bước Euler là đủ
+x0, x1 = -1.3, 2.0
+for steps in (1, 4, 16):
+    x = x0
+    for i in range(steps):
+        x += (x1 - x0) / steps
+    print(f"{steps:2d} bước đường thẳng: {x:.4f}")
+
+# Đường cong dx/dt = x: Euler cần nhiều bước
+import math
+for steps in (1, 4, 16, 64):
+    x = 1.0
+    for i in range(steps):
+        x += x / steps
+    print(f"{steps:2d} bước đường cong: sai số {abs(x - math.e):.3f}")
+~~~
+~~~out
+ 1 bước đường thẳng: 2.0000
+ 4 bước đường thẳng: 2.0000
+16 bước đường thẳng: 2.0000
+ 1 bước đường cong: sai số 0.718
+ 4 bước đường cong: sai số 0.277
+16 bước đường cong: sai số 0.080
+64 bước đường cong: sai số 0.021
+~~~
+!! Các cặp $(x_0, x_1)$ ghép ngẫu nhiên có đường cắt nhau, nên trường học được (trung bình) không hẳn thẳng. Reflow ghép lại theo chính model để thẳng hơn.
+?? Mục tiêu hồi quy của rectified flow là gì?
+=> Vận tốc $x_1 - x_0$ tại điểm nội suy $x_t$.
+
+=== 10
+@goal Mô tả DiT và adaLN
+@goal Ước lượng token cho ảnh và video
+## Thay UNet bằng Transformer
+!fig flow | Diffusion Transformer
+latent nhiễu
+chia patch thành token
+block Transformer, điều kiện t và nhãn qua adaLN
+chiếu về lại latent
+!end
+$$ \mathrm{adaLN}(x, c) = (1+\gamma(c))\odot \mathrm{LN}(x) + \beta(c) $$
+> Điều kiện $c$ sinh ra scale và shift cho norm. adaLN-Zero khởi tạo cổng bằng 0 để mỗi block ban đầu là đồng nhất.
+## Video: thêm trục thời gian
+$$ N = \frac{T}{p_t}\cdot\frac{H}{p}\cdot\frac{W}{p} $$
+~~~py video_tokens.py
+print("ảnh latent 64×64, patch 2:", (64 // 2) ** 2)
+for frames in (16, 64, 128):
+    n = (frames // 2) * (64 // 2) ** 2
+    print(f"{frames:3d} khung, patch 2×2×2: {n:6d} token, {n*n/1e9:.2f} tỷ cặp attention")
+~~~
+~~~out
+ảnh latent 64×64, patch 2: 1024
+ 16 khung, patch 2×2×2:   8192 token, 0.07 tỷ cặp attention
+ 64 khung, patch 2×2×2:  32768 token, 1.07 tỷ cặp attention
+128 khung, patch 2×2×2:  65536 token, 4.29 tỷ cặp attention
+~~~
+Vì số cặp tăng bình phương, video hay tách attention **không gian** và **thời gian**, hoặc dùng cửa sổ.
+?? Ưu điểm chính của DiT so với UNet khi mở rộng?
+=> Kiến trúc đồng nhất, tăng độ sâu/rộng theo quy luật quen thuộc của Transformer và dùng được hạ tầng song song sẵn có.
+
+=== 11
+@goal Tính kích thước mel-spectrogram
+@goal Phân biệt Whisper và audio codec
+## Từ sóng âm đến phổ
+!fig flow | Tiền xử lý
+sóng âm 16 kHz
+cắt cửa sổ 25 ms, bước 10 ms
+FFT mỗi cửa sổ
+gom vào 80 dải mel, lấy log
+!end
+$$ m(f) = 2595\log_{10}\Big(1+\frac{f}{700}\Big) $$
+!fig plot | Thang mel: chi tiết ở tần số thấp, nén ở tần số cao (giống tai người)
+mel(f) = 2595*log10(1+x/700)
+@x 0 8000 tần số (Hz)
+@y mel
+!end
+~~~py mel.py
+import math
+sr, hop, secs = 16000, 160, 30
+print("số khung cho 30 s:", sr * secs // hop, "× 80 dải mel")
+mel = lambda f: 2595 * math.log10(1 + f / 700)
+print(f"100→200 Hz: {mel(200)-mel(100):.0f} mel | 7000→7100 Hz: {mel(7100)-mel(7000):.0f} mel")
+~~~
+~~~out
+số khung cho 30 s: 3000 × 80 dải mel
+100→200 Hz: 133 mel | 7000→7100 Hz: 15 mel
+~~~
+## Hai họ mô hình
+| | Whisper | Neural codec |
+| Vào → ra | mel → chữ | sóng → mã rời rạc → sóng |
+| Cấu trúc | encoder–decoder | encoder, residual VQ, decoder |
+| Dùng cho | nhận dạng, dịch | nén, sinh giọng nói |
+Mã rời rạc của codec cho phép LLM "đọc và viết" âm thanh như token.
+!! Whisper có thể bịa câu khi đoạn vào chỉ có im lặng hoặc nhiễu. Lọc bằng voice activity detection trước.
+?? Tần số lấy mẫu 16 kHz giữ được âm tới tần số nào?
+=> 8 kHz (Nyquist).
+
+=== 12
+@goal Hiểu FID và CLIPScore đo gì
+@goal Biết kiểm lỗi thị giác ngoài chỉ số
+## FID
+So hai phân bố đặc trưng (thật và sinh) xấp xỉ bằng Gauss:
+$$ \mathrm{FID} = \lVert\mu_r-\mu_g\rVert^2 + \mathrm{Tr}\big(\Sigma_r + \Sigma_g - 2(\Sigma_r\Sigma_g)^{1/2}\big) $$
+> Thấp là tốt. Phụ thuộc số mẫu, bộ trích đặc trưng và cách resize, nên chỉ so trong cùng một quy trình.
+~~~py fid.py
+import numpy as np
+rng = np.random.default_rng(0)
+
+def fid1d(a, b):
+    return (a.mean() - b.mean()) ** 2 + (a.std() - b.std()) ** 2   # công thức 1 chiều
+
+real = rng.normal(0, 1, 100000)
+print(f"giống      : {fid1d(real, rng.normal(0, 1, 100000)):.4f}")
+print(f"lệch tâm   : {fid1d(real, rng.normal(1, 1, 100000)):.4f}")
+print(f"mất đa dạng: {fid1d(real, rng.normal(0, 0.2, 100000)):.4f}")
+~~~
+~~~out
+giống      : 0.0000
+lệch tâm   : 1.0033
+mất đa dạng: 0.6395
+~~~
+## CLIPScore
+$$ \mathrm{CLIPScore} = w\cdot\max(\cos(e_{\text{ảnh}}, e_{\text{chữ}}), 0) $$
+Đo độ khớp prompt, không đo ảnh có đẹp hay đúng giải phẫu.
+!fig compare | Chỉ số không bắt được mọi thứ
+# Chỉ số tự động
+rẻ, chạy mỗi lần train
+FID, CLIPScore
+# Người kiểm
+số ngón tay, chữ viết
+đếm vật, quan hệ trái phải
+thiên lệch và nội dung cấm
+!end
+?? Model chỉ sinh đúng một ảnh đẹp khớp prompt: chỉ số nào phát hiện?
+=> FID (phân bố thiếu đa dạng). CLIPScore vẫn cao.

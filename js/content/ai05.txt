@@ -1,0 +1,420 @@
+=== 1
+@goal Mô tả các tầng lọc dữ liệu web
+@goal Lọc PII và biết giới hạn của regex
+## Phễu dữ liệu
+Dữ liệu web thô chứa nhiều rác. Mỗi tầng loại bớt và ghi log lý do.
+!fig bars | Ví dụ minh hoạ: số tài liệu còn lại sau mỗi tầng (triệu)
+@unit triệu
+Crawl thô = 1000
+Lọc ngôn ngữ, định dạng = 620
+Luật chất lượng = 380
+Khử trùng lặp = 240
+Bộ phân loại chất lượng = 170
+!end
+## Luật chất lượng đơn giản
+- Độ dài tối thiểu, tỉ lệ ký tự chữ cái.
+- Tỉ lệ dòng lặp, tỉ lệ từ dừng của ngôn ngữ đích.
+- Entropy thấp bất thường (spam lặp) hoặc cao bất thường (chuỗi mã hoá).
+$$ H = -\sum_c p_c\log_2 p_c $$
+~~~py filters.py
+import math, re
+from collections import Counter
+
+def entropy(s):
+    n = len(s)
+    return -sum(c / n * math.log2(c / n) for c in Counter(s).values())
+
+PII = {"email": r"[\w.+-]+@[\w-]+\.[\w.]+", "sdt": r"\b0\d{9}\b"}
+
+def mask(s):
+    for name, pat in PII.items():
+        s = re.sub(pat, f"<{name}>", s)
+    return s
+
+print(round(entropy("aaaaaaaaab"), 2), round(entropy("Huấn luyện mô hình ngôn ngữ"), 2))
+print(mask("Liên hệ an@vi-du.vn hoặc 0912345678."))
+~~~
+~~~out
+0.47 3.45
+Liên hệ <email> hoặc <sdt>.
+~~~
+!! Regex chỉ bắt được dạng cố định. Tên người, địa chỉ cần mô hình nhận diện thực thể; và luôn kiểm mẫu bằng mắt để đo tỉ lệ sót.
+?? Vì sao phải ghi lại lý do loại của từng tài liệu?
+=> Để đo mỗi luật loại bao nhiêu, phát hiện luật loại nhầm (ví dụ loại hết code) và tái lập bộ dữ liệu.
+
+=== 2
+@goal Tính độ tương đồng Jaccard và ước lượng bằng MinHash
+@goal Hiểu đường cong chữ S của LSH
+## Jaccard
+Cắt văn bản thành các **shingle** (n-gram từ). Độ giống:
+$$ J(A,B) = \frac{|A\cap B|}{|A\cup B|} $$
+So mọi cặp là $O(N^2)$, không khả thi với hàng tỷ tài liệu.
+## MinHash
+Với một hàm băm ngẫu nhiên $h$:
+$$ \Pr\big[\min h(A) = \min h(B)\big] = J(A,B) $$
+Dùng $k$ hàm băm, tỉ lệ trùng là ước lượng của $J$.
+## LSH: chia dải
+Chia chữ ký thành $b$ dải, mỗi dải $r$ hàng. Hai tài liệu là ứng viên nếu trùng **trọn** ít nhất một dải:
+$$ P(\text{ứng viên}) = 1-(1-J^r)^b $$
+!fig plot | Đường chữ S: ngưỡng dịch theo b và r (k = 128)
+b=32, r=4 = 1-pow(1-pow(x,4),32)
+b=16, r=8 = 1-pow(1-pow(x,8),16)
+b=8, r=16 = 1-pow(1-pow(x,16),8)
+@x 0 1 độ giống J
+@y xác suất thành ứng viên
+!end
+~~~py minhash.py
+import hashlib
+
+def shingles(s, n=3):
+    w = s.split()
+    return {" ".join(w[i:i+n]) for i in range(len(w) - n + 1)}
+
+def signature(sh, k=256):
+    return [min(int(hashlib.md5(f"{i}:{x}".encode()).hexdigest()[:8], 16) for x in sh) for i in range(k)]
+
+a = shingles("mô hình ngôn ngữ lớn học từ rất nhiều văn bản trên mạng internet mỗi ngày")
+b = shingles("mô hình ngôn ngữ lớn học từ rất nhiều văn bản trên sách báo mỗi ngày")
+true = len(a & b) / len(a | b)
+est = sum(x == y for x, y in zip(signature(a), signature(b))) / 256
+print(f"Jaccard thật {true:.3f} | MinHash ước lượng {est:.3f}")
+~~~
+~~~out
+Jaccard thật 0.556 | MinHash ước lượng 0.531
+~~~
+?? Muốn bắt cả những cặp chỉ giống vừa phải thì tăng b hay r?
+=> Tăng số dải $b$ (giảm $r$): dễ thành ứng viên hơn, đổi lại nhiều dương tính giả cần kiểm lại.
+
+=== 3
+@goal Hiểu trọng số domain ảnh hưởng năng lực
+@goal Tính số epoch hiệu dụng của từng nguồn
+## Không phải token nào cũng như nhau
+Tỉ lệ trộn quyết định model giỏi gì. Dữ liệu chất lượng cao thường ít, nên được **lặp lại** (upsample).
+!fig bars | Ví dụ công thức trộn cho model tiếng Việt kiêm code (%)
+@unit %
+Web tiếng Việt đã lọc = 40
+Web tiếng Anh = 25
+Code = 20
+Sách, bách khoa = 10
+Toán và lời giải = 5
+!end
+$$ \text{epoch}_d = \frac{w_d\cdot T}{S_d} $$
+> $w_d$ là tỉ lệ trộn, $T$ tổng token train, $S_d$ số token duy nhất của nguồn $d$.
+~~~py mixture.py
+T = 100e9
+sources = {"web vi": (0.40, 60e9), "code": (0.20, 15e9), "toán": (0.05, 0.5e9)}
+for name, (w, unique) in sources.items():
+    print(f"{name:7s}: {w*T/unique:5.2f} epoch")
+~~~
+~~~out
+web vi :  0.67 epoch
+code   :  1.33 epoch
+toán   : 10.00 epoch
+~~~
+Nguồn toán bị lặp 10 lần: cân nhắc giảm $w$ để tránh học thuộc.
+## Cách chọn tỉ lệ
+1. Đặt tập đánh giá riêng cho từng năng lực.
+2. Chạy vài model nhỏ với các công thức khác nhau.
+3. Chọn theo điểm từng domain, không chỉ loss trung bình.
+!! Loss trung bình có thể giảm trong khi năng lực toán đi xuống, vì toán chiếm ít token.
+?? Vì sao thêm code đôi khi giúp suy luận?
+=> Code có cấu trúc logic chặt chẽ; đây là quan sát thực nghiệm, cần đo lại trên bài toán của bạn.
+
+=== 4
+@goal Dùng công thức FLOPs 6ND
+@goal Chọn N và D tối ưu theo Chinchilla
+## Chi phí tính toán
+Mỗi tham số, mỗi token tốn khoảng 2 FLOP cho forward và 4 cho backward:
+$$ C \approx 6\,N\,D $$
+> $N$ số tham số, $D$ số token huấn luyện.
+## Loss theo quy mô
+$$ L(N,D) = E + \frac{A}{N^{\alpha}} + \frac{B}{D^{\beta}} $$
+$E$ là phần không giảm được. Chinchilla ước lượng $\alpha\approx0{,}34$, $\beta\approx0{,}28$.
+| | Kaplan (2020) | Chinchilla (2022) |
+| Khi có thêm compute | tăng $N$ nhiều hơn $D$ | tăng $N$ và $D$ cân bằng |
+| Quy tắc nhớ | model rất lớn | khoảng 20 token cho mỗi tham số |
+~~~py six_nd.py
+def plan(flops, ratio=20):
+    N = (flops / (6 * ratio)) ** 0.5
+    return N, ratio * N
+
+N, D = plan(1e22)
+print(f"ngân sách 1e22 FLOP: N = {N/1e9:.1f} tỷ tham số, D = {D/1e9:.0f} tỷ token")
+print(f"train 7B trên 1T token: {6 * 7e9 * 1e12:.1e} FLOP")
+gpus, peak, mfu = 512, 989e12, 0.4
+print(f"trên {gpus} GPU: {6*7e9*1e12 / (gpus*peak*mfu) / 86400:.1f} ngày")
+~~~
+~~~out
+ngân sách 1e22 FLOP: N = 9.1 tỷ tham số, D = 183 tỷ token
+train 7B trên 1T token: 4.2e+22 FLOP
+trên 512 GPU: 2.4 ngày
+~~~
+!fig plot | Ngân sách compute tăng 100 lần thì N và D cùng tăng 10 lần
+N (tỷ tham số) = sqrt(pow(10,x)/120)/1e9
+@x 20 24 log10 FLOP
+@y N (tỷ)
+@logy
+!end
+?? Ngân sách tăng 4 lần thì theo Chinchilla N tăng mấy lần?
+=> 2 lần, vì $C\propto N^2$ khi $D = 20N$.
+
+=== 5
+@goal Phân biệt tối ưu train và tối ưu cả vòng đời
+@goal Tính điểm hoà vốn
+## Huấn luyện một lần, phục vụ hàng tỷ lần
+Chinchilla chỉ tối thiểu chi phí **train** cho một mức loss. Nếu tính cả suy luận, model **nhỏ hơn** nhưng train **nhiều token hơn** thường rẻ hơn.
+$$ C_{\text{tổng}} \approx 6ND + 2N\cdot T_{\text{phục vụ}} $$
+!fig plot | Tổng chi phí theo lượng token phục vụ (đơn vị tương đối)
+model lớn 70B, train ít = 6*70*1400 + 2*70*x
+model nhỏ 8B, train nhiều = 6*8*15000 + 2*8*x
+@x 0 3000 tỷ token phục vụ
+@y chi phí
+!end
+~~~py lifecycle.py
+def cost(N, D, T):
+    return 6 * N * D + 2 * N * T
+
+for T in (1e11, 1e12, 1e13):
+    big = cost(70e9, 1.4e12, T)
+    small = cost(8e9, 15e12, T)
+    print(f"phục vụ {T:.0e} token: 70B = {big:.1e} | 8B = {small:.1e}")
+~~~
+~~~out
+phục vụ 1e+11 token: 70B = 6.0e+23 | 8B = 7.2e+23
+phục vụ 1e+12 token: 70B = 7.3e+23 | 8B = 7.4e+23
+phục vụ 1e+13 token: 70B = 2.0e+24 | 8B = 8.8e+23
+~~~
+Llama 3 8B được train trên khoảng 15 nghìn tỷ token, vượt xa tỉ lệ 20:1.
+!! Hai model trong ví dụ không bảo đảm cùng chất lượng. So sánh công bằng phải cố định chất lượng mục tiêu rồi mới so chi phí.
+?? Khi nào nên theo sát Chinchilla?
+=> Khi gần như chỉ quan tâm chi phí train (nghiên cứu, ít người dùng).
+
+=== 6
+@goal Mô tả một bước DDP
+@goal Tính lượng truyền của Ring All-Reduce
+## Data parallel
+Mỗi GPU giữ **toàn bộ** model, xử lý phần batch khác nhau, rồi lấy trung bình gradient:
+$$ g = \frac1K\sum_{k=1}^K g_k $$
+!fig cycle | Ring All-Reduce: mỗi GPU chỉ gửi cho láng giềng
+GPU 0 gửi 1 mảnh cho GPU 1
+GPU 1 cộng rồi gửi cho GPU 2
+GPU 2 cộng rồi gửi cho GPU 3
+GPU 3 cộng rồi gửi cho GPU 0
+!end
+## Hai pha
+1. **Reduce-scatter**: sau $K-1$ bước, mỗi GPU giữ tổng đầy đủ của một mảnh.
+2. **All-gather**: thêm $K-1$ bước để mọi GPU có mọi mảnh.
+$$ \text{mỗi GPU gửi} = 2\,\frac{K-1}{K}\,S \approx 2S $$
+~~~py ring.py
+K = 4
+data = [[g + 1 for _ in range(K)] for g in range(K)]   # GPU g có gradient toàn g+1
+for step in range(K - 1):
+    send = [(g, (g - step) % K, data[g][(g - step) % K]) for g in range(K)]
+    for g, chunk, val in send:
+        data[(g + 1) % K][chunk] += val
+full = {(g + 1) % K: data[g][(g + 1) % K] for g in range(K)}
+print("mảnh đã cộng đủ:", full, "(đúng phải là", sum(range(1, K + 1)), ")")
+S, K2 = 14, 8
+print(f"gradient {S} GB, {K2} GPU: mỗi GPU gửi {2*(K2-1)/K2*S:.1f} GB")
+~~~
+~~~out
+mảnh đã cộng đủ: {1: 10, 2: 10, 3: 10, 0: 10} (đúng phải là 10 )
+gradient 14 GB, 8 GPU: mỗi GPU gửi 24.5 GB
+~~~
+Lượng gửi gần như không đổi khi thêm GPU, nên mở rộng tốt hơn kiểu dồn về một máy chủ tham số.
+?? DDP có giảm bộ nhớ mỗi GPU không?
+=> Không: mỗi GPU vẫn giữ đủ trọng số, gradient và trạng thái optimizer.
+
+=== 7
+@goal Biết ZeRO-1, 2, 3 chia phần nào
+@goal Tính VRAM mỗi GPU ở từng mức
+## Bỏ phần lặp lại
+DDP lưu mọi thứ ở mọi GPU. ZeRO chia chúng ra.
+!fig matrix | Phần được chia (1) theo mức ZeRO
+@cols optimizer|gradient|tham số
+@rows DDP|ZeRO-1|ZeRO-2|ZeRO-3
+0 0 0
+1 0 0
+1 1 0
+1 1 1
+!end
+~~~py zero_mem.py
+N, K = 70e9, 64
+param, grad, opt = 2, 2, 12     # byte/tham số: BF16, grad, master FP32 + Adam m,v
+for name, split in [("DDP", ()), ("ZeRO-1", ("o",)), ("ZeRO-2", ("o", "g")), ("ZeRO-3", ("o", "g", "p"))]:
+    total = (param / (K if "p" in split else 1) + grad / (K if "g" in split else 1)
+             + opt / (K if "o" in split else 1))
+    print(f"{name:7s}: {N * total / 1e9:7.1f} GB mỗi GPU")
+~~~
+~~~out
+DDP    :  1120.0 GB mỗi GPU
+ZeRO-1 :   293.1 GB mỗi GPU
+ZeRO-2 :   155.3 GB mỗi GPU
+ZeRO-3 :    17.5 GB mỗi GPU
+~~~
+FSDP của PyTorch thực hiện ý tưởng ZeRO-3: gom tham số của một lớp ngay trước khi tính, rồi giải phóng.
+## Đánh đổi
+- ZeRO-3 tiết kiệm nhất nhưng phải all-gather tham số khi forward và backward.
+- Lưu và nạp checkpoint phải gom từ nhiều rank.
+?? Model đã vừa VRAM thì nên chọn mức nào trước?
+=> ZeRO-1 (hoặc 2): tiết kiệm nhiều mà hầu như không thêm truyền thông so với DDP.
+
+=== 8
+@goal Phân biệt chia ma trận theo cột và theo hàng
+@goal Hiểu vì sao TP nên nằm trong một node
+## Chia chính ma trận trọng số
+Khi một lớp quá lớn, mỗi GPU giữ một lát:
+$$ Y = X\,[W_1\ W_2] = [XW_1\ \ XW_2], \qquad [X_1\ X_2]\begin{bmatrix}W_1\\W_2\end{bmatrix} = X_1W_1 + X_2W_2 $$
+!fig flow | MLP kiểu Megatron trên 2 GPU
+X (cả hai GPU đều có)
+GPU0: X·W1 (chia cột) || GPU1: X·W2 (chia cột)
+kích hoạt tại chỗ
+GPU0: nhân lát hàng của W_down || GPU1: nhân lát hàng của W_down
+all-reduce cộng hai phần
+!end
+~~~py tensor_parallel.py
+import numpy as np
+rng = np.random.default_rng(0)
+X, W1, W2 = rng.standard_normal((2, 4)), rng.standard_normal((4, 8)), rng.standard_normal((8, 4))
+full = np.maximum(X @ W1, 0) @ W2
+
+parts = [np.maximum(X @ W1[:, s], 0) @ W2[s, :] for s in (slice(0, 4), slice(4, 8))]
+print("khớp:", np.allclose(full, sum(parts)))
+~~~
+~~~out
+khớp: True
+~~~
+> Ghép cột rồi hàng nên chỉ cần **một** all-reduce cho cả khối MLP.
+!! TP truyền thông ở **mỗi lớp**, nên cần liên kết rất nhanh (NVLink). Đặt TP qua mạng giữa các node thường chậm hẳn.
+?? Mức TP của attention thường phải chia hết cho gì?
+=> Số head: mỗi GPU nhận trọn một nhóm head.
+
+=== 9
+@goal Hiểu bubble của pipeline
+@goal Tính tỉ lệ bubble theo số micro-batch
+## Chia theo lớp
+Mỗi GPU giữ một đoạn liên tiếp các lớp. GPU sau phải chờ GPU trước: khoảng chờ gọi là **bubble**.
+!fig gantt | 3 giai đoạn, 4 micro-batch (chỉ vẽ forward)
+@x đơn vị thời gian
+GPU 0 : 0-1 m1, 1-2 m2, 2-3 m3, 3-4 m4, 4-6 -
+GPU 1 : 0-1 -, 1-2 m1, 2-3 m2, 3-4 m3, 4-5 m4, 5-6 -
+GPU 2 : 0-2 -, 2-3 m1, 3-4 m2, 4-5 m3, 5-6 m4
+!end
+Với $p$ giai đoạn và $m$ micro-batch (lịch GPipe):
+$$ \text{tỉ lệ bubble} = \frac{p-1}{m+p-1} $$
+!fig plot | Thêm micro-batch làm bubble nhỏ lại
+p = 4 = 3/(x+3)
+p = 8 = 7/(x+7)
+@x 1 64 số micro-batch m
+@y tỉ lệ bubble
+!end
+~~~py bubble.py
+for m in (4, 16, 64):
+    print(f"p=4, m={m:2d}: bubble {3 / (m + 3):.0%}")
+~~~
+~~~out
+p=4, m= 4: bubble 43%
+p=4, m=16: bubble 16%
+p=4, m=64: bubble 4%
+~~~
+Lịch 1F1B xen kẽ forward và backward để giảm số activation phải giữ trong bộ nhớ.
+?? 8 giai đoạn, muốn bubble dưới 10% thì cần ít nhất bao nhiêu micro-batch?
+=> $7/(m+7) < 0{,}1 \Rightarrow m > 63$, tức 64.
+
+=== 10
+@goal Hiểu chia chuỗi giữa các GPU
+@goal Nhận ra chỗ attention cần trao đổi
+## Khi chuỗi quá dài
+Với 128K token, activation của một chuỗi đã vượt VRAM. Chia **theo chiều độ dài**: mỗi GPU giữ $T/K$ token.
+| Phép toán | Cần trao đổi? |
+| MLP, Norm | không (độc lập từng vị trí) |
+| Attention | có (mỗi query cần mọi key) |
+!fig cycle | Ring Attention: key/value đi vòng, mỗi GPU cộng dồn kết quả
+GPU 0: query của đoạn 0, nhận K/V lần lượt
+GPU 1: query của đoạn 1
+GPU 2: query của đoạn 2
+GPU 3: query của đoạn 3
+!end
+$$ \text{activation mỗi GPU} \approx \frac{T}{K}\cdot D\cdot L\cdot b $$
+~~~py seq_parallel.py
+T, D, L, b = 131072, 4096, 32, 2
+for K in (1, 4, 8):
+    print(f"{K} GPU: {T/K*D*L*b/1e9:5.1f} GB cho 1 bản activation mỗi lớp của chuỗi 128K")
+~~~
+~~~out
+1 GPU:  34.4 GB cho 1 bản activation mỗi lớp của chuỗi 128K
+4 GPU:   8.6 GB cho 1 bản activation mỗi lớp của chuỗi 128K
+8 GPU:   4.3 GB cho 1 bản activation mỗi lớp của chuỗi 128K
+~~~
+!! Với causal mask, GPU giữ đoạn đầu làm ít việc hơn đoạn cuối. Cần chia khối xen kẽ để cân tải.
+?? Phần nào của Transformer chia theo chuỗi mà không tốn truyền thông?
+=> MLP, chuẩn hoá và mọi phép theo từng vị trí.
+
+=== 11
+@goal Mô tả router và top-k expert
+@goal Hiểu mất cân bằng tải và loss phụ
+## Nhiều MLP, chỉ dùng vài cái
+Router chấm điểm $N$ expert cho mỗi token, chọn top-$k$:
+$$ y = \sum_{i\in\mathrm{Top}k(g(x))} \frac{e^{g_i(x)}}{\sum_{j\in\mathrm{Top}k} e^{g_j(x)}}\,E_i(x) $$
+!fig flow | Một lớp MoE với k = 2
+token x
+router :: điểm cho N expert
+expert 3 || expert 7
+cộng có trọng số
+!end
+Tổng tham số lớn, nhưng tham số **kích hoạt** cho mỗi token nhỏ, nên rẻ về FLOP.
+## Cân bằng tải
+Router dễ dồn token vào vài expert. Một cách phạt:
+$$ L_{\text{aux}} = N\sum_{i=1}^{N} f_i\, p_i $$
+> $f_i$ tỉ lệ token vào expert $i$, $p_i$ xác suất trung bình router gán. Nhỏ nhất bằng 1 khi chia đều.
+~~~py moe_balance.py
+def aux(load):
+    return len(load) * sum(f * f for f in load)
+
+print("chia đều 4 expert:", aux([0.25] * 4))
+print("dồn vào 1 expert :", aux([0.97, 0.01, 0.01, 0.01]).__round__(2))
+~~~
+~~~out
+chia đều 4 expert: 1.0
+dồn vào 1 expert : 3.76
+~~~
+!! MoE tiết kiệm FLOP chứ không tiết kiệm bộ nhớ: mọi expert đều phải nạp, và cần truyền token giữa các GPU.
+?? Mixture 8 expert, chọn 2: mỗi token dùng bao nhiêu phần tham số MLP?
+=> $2/8 = 25\%$.
+
+=== 12
+@goal Tính MFU
+@goal Thiết kế checkpoint và quy trình phục hồi
+## MFU: phần compute thật sự dùng được
+$$ \mathrm{MFU} = \frac{\text{token/s}\times 6N}{K\times \mathrm{FLOPS}_{\text{đỉnh}}} $$
+~~~py mfu.py
+N, tok_s, K, peak = 7e9, 4.0e6, 512, 989e12
+print(f"MFU = {tok_s * 6 * N / (K * peak):.1%}")
+~~~
+~~~out
+MFU = 33.2%
+~~~
+MFU thấp: tìm nghẽn ở nạp dữ liệu, truyền thông, micro-batch quá nhỏ.
+## Checkpoint đủ để chạy tiếp
+- Trọng số, trạng thái optimizer, scheduler.
+- Vị trí trong dữ liệu và trạng thái RNG.
+- Ghi vào file tạm rồi đổi tên nguyên tử.
+$$ \tau^* \approx \sqrt{2\,\delta\,M} $$
+> Công thức Young: $\delta$ thời gian ghi một checkpoint, $M$ thời gian trung bình giữa hai lần hỏng.
+~~~py young.py
+import math
+delta, mtbf = 5 * 60, 12 * 3600
+print(f"nên lưu mỗi {math.sqrt(2 * delta * mtbf) / 60:.0f} phút")
+~~~
+~~~out
+nên lưu mỗi 85 phút
+~~~
+!fig flow | Cứu một run bị lỗi
+dừng, giữ log
+xác định: lỗi phần cứng, dữ liệu hay số học
+loại node hỏng / batch hỏng
+nạp checkpoint tốt gần nhất
+chạy lại, theo dõi loss khớp đường cũ
+!end
+?? Vì sao chỉ lưu trọng số là không đủ?
+=> Mất trạng thái Adam và lịch LR: loss sẽ nhảy, run không còn là run cũ.

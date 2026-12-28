@@ -1,0 +1,429 @@
+=== 1
+@goal Chọn đúng giữa prompt, RAG và fine-tune
+@goal Nêu được chi phí và rủi ro của từng cách
+## Ba đòn bẩy
+| | Prompt | RAG | Fine-tune |
+| Sửa được | cách làm | thiếu kiến thức | hành vi, giọng, định dạng |
+| Cập nhật kiến thức | tay | đổi kho tài liệu | train lại |
+| Chi phí đầu | thấp | trung bình | cao |
+| Trích nguồn | khó | dễ | khó |
+!fig flow | Đi từ rẻ đến đắt, mỗi bước đều đo trên tập đánh giá
+viết prompt rõ + vài ví dụ
+còn thiếu kiến thức? :: thêm RAG
+còn sai phong cách/định dạng ổn định? :: fine-tune
+đo lại, so với bước trước
+!end
+## Điểm hoà vốn
+Model nhỏ đã fine-tune có thể rẻ hơn model lớn với prompt dài:
+$$ n^* = \frac{C_{\text{train}}}{c_{\text{lớn}} - c_{\text{ft}}} $$
+~~~py breakeven.py
+train_cost = 800.0               # USD, giả định
+big, ft = 0.004, 0.0008          # USD mỗi yêu cầu, giả định
+print(f"hoà vốn sau {train_cost / (big - ft):,.0f} yêu cầu")
+~~~
+~~~out
+hoà vốn sau 250,000 yêu cầu
+~~~
+!! Fine-tune để "nhồi sự thật mới" thường kém: model nhớ không chắc và vẫn bịa. Kiến thức hay đổi nên để trong RAG.
+?? Model trả lời đúng nhưng không đúng mẫu JSON công ty cần: làm gì trước?
+=> Prompt kèm ví dụ và giải mã có ràng buộc (structured output); chưa cần fine-tune.
+
+=== 2
+@goal Chỉ tính loss trên câu trả lời
+@goal Hiểu nhãn -100
+## Dữ liệu SFT
+Mỗi mẫu gồm prompt và completion. Ta không muốn model học viết lại câu hỏi:
+$$ \mathcal L = -\frac{1}{|R|}\sum_{t\in R}\log p_\theta(y_t\mid y_{<t}) $$
+> $R$ là tập vị trí thuộc câu trả lời.
+!fig matrix | Loss mask: 0 = bỏ qua, 1 = tính loss
+@cols <user>|Thủ|đô?|<asst>|Hà|Nội|<eos>
+@rows mask
+0 0 0 0 1 1 1
+!end
+~~~py completion_loss.py
+import numpy as np
+input_ids = [5, 8, 9, 6, 41, 42, 2]
+prompt_len = 4
+labels = [-100] * prompt_len + input_ids[prompt_len:]
+print("labels:", labels)
+
+logp = np.log(np.array([.5, .5, .5, .5, .9, .8, .7]))
+keep = np.array(labels) != -100
+print("loss cả chuỗi  :", round(float(-logp.mean()), 3))
+print("loss câu trả lời:", round(float(-logp[keep].mean()), 3))
+~~~
+~~~out
+labels: [-100, -100, -100, -100, 41, 42, 2]
+loss cả chuỗi  : 0.494
+loss câu trả lời: 0.228
+~~~
+-100 là giá trị `ignore_index` mặc định của cross-entropy trong PyTorch.
+!! Phải giữ token EOS trong phần tính loss, nếu không model không học được lúc nào dừng.
+?? Hội thoại nhiều lượt thì tính loss ở đâu?
+=> Ở mọi lượt của assistant, bỏ qua lượt của user và system.
+
+=== 3
+@goal Đọc được chat template
+@goal Gỡ lỗi model không dừng hoặc dừng sớm
+## Template
+Model chỉ thấy một chuỗi token. Template đánh dấu ai đang nói:
+~~~text chat.txt
+<|im_start|>system
+Bạn là trợ lý ngắn gọn.<|im_end|>
+<|im_start|>user
+Xin chào<|im_end|>
+<|im_start|>assistant
+~~~
+!fig flow | Phải giống nhau giữa lúc train và lúc dùng
+dữ liệu train → template T → model học T
+câu hỏi người dùng → cùng template T
+model sinh tới token kết thúc lượt
+runtime dừng đúng token đó
+!end
+~~~py template.py
+def render(messages, gen=True):
+    s = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+    return s + ("<|im_start|>assistant\n" if gen else "")
+
+print(repr(render([{"role": "user", "content": "Xin chào"}])))
+~~~
+~~~out
+'<|im_start|>user\nXin chào<|im_end|>\n<|im_start|>assistant\n'
+~~~
+| Triệu chứng | Nguyên nhân thường gặp |
+| Sinh mãi không dừng | token dừng runtime khác token trong data |
+| Tự đóng vai người dùng | thiếu token kết thúc lượt |
+| Trả lời kém hẳn so lúc eval | khác template, thừa BOS |
+!! Người dùng có thể gõ đúng chuỗi `<|im_start|>`. Tokenizer phải coi nội dung người dùng là chữ thường, không phải token đặc biệt.
+?? Vì sao thêm hai BOS cũng gây hại?
+=> Đầu vào khác phân bố lúc train; một số model nhạy với điều này.
+
+=== 4
+@goal Tính tỉ lệ padding
+@goal Đóng gói chuỗi mà không rò ngữ cảnh
+## Padding phí bao nhiêu
+$$ \text{hiệu suất} = \frac{\sum_i \ell_i}{B\cdot \max_i \ell_i} $$
+Packing ghép nhiều mẫu ngắn vào một chuỗi dài.
+!fig gantt | Trên: đệm padding. Dưới: xếp chung một hàng
+@x vị trí token
+mẫu 1 : 0-90 A, 90-100 -
+mẫu 2 : 0-30 B, 30-100 -
+mẫu 3 : 0-60 C, 60-100 -
+packed : 0-60 C, 60-90 B, 90-100 -
+!end
+~~~py packing.py
+import random
+rng = random.Random(0)
+lens = [rng.randint(50, 800) for _ in range(2000)]
+L = 1024
+
+bins = []
+for n in sorted(lens, reverse=True):           # first-fit decreasing
+    for b in bins:
+        if b[0] + n <= L:
+            b[0] += n
+            break
+    else:
+        bins.append([n])
+
+batch = sum(max(lens[i:i+8]) * len(lens[i:i+8]) for i in range(0, len(lens), 8))
+print(f"padding theo batch 8: hiệu suất {sum(lens)/batch:.1%}")
+print(f"packing 1024        : hiệu suất {sum(lens)/(len(bins)*L):.1%}")
+~~~
+~~~out
+padding theo batch 8: hiệu suất 58.4%
+packing 1024        : hiệu suất 99.6%
+~~~
+## Đừng để mẫu nhìn nhau
+Cần attention mask dạng khối đường chéo và đặt lại position id cho từng mẫu.
+!! Ghép chuỗi mà giữ mask causal thường thì mẫu sau đọc được mẫu trước: loss đẹp giả.
+?? Nhóm các mẫu dài gần nhau vào cùng batch có lợi gì?
+=> Giảm padding mà không cần mask đặc biệt.
+
+=== 5
+@goal Viết công thức LoRA có alpha
+@goal Tính số tham số theo rank
+## Công thức
+Giữ $W$ đóng băng, học hai ma trận mỏng:
+$$ h = Wx + \frac{\alpha}{r}\,B\,(A x), \qquad A\in\mathbb R^{r\times d_{in}},\ B\in\mathbb R^{d_{out}\times r} $$
+!fig flow | Hai nhánh cộng lại
+x
+W·x :: đóng băng || (α/r)·B·(A·x) :: huấn luyện
+h
+!end
+Khởi tạo $A$ ngẫu nhiên, $B=0$ nên lúc đầu model **không đổi**.
+~~~py lora.py
+import numpy as np
+rng = np.random.default_rng(0)
+d, r, alpha = 512, 8, 16
+W = rng.standard_normal((d, d))
+A = rng.standard_normal((r, d)) * 0.01
+B = np.zeros((d, r))
+x = rng.standard_normal(d)
+
+h = W @ x + (alpha / r) * (B @ (A @ x))
+print("B=0 thì giống gốc:", np.allclose(h, W @ x))
+print(f"huấn luyện {A.size + B.size} / {W.size} = {(A.size + B.size) / W.size:.2%}")
+~~~
+~~~out
+B=0 thì giống gốc: True
+huấn luyện 8192 / 262144 = 3.12%
+~~~
+## Chọn r và α
+| r | Dùng khi |
+| 8–16 | đổi giọng, định dạng |
+| 32–64 | kiến thức chuyên ngành, tác vụ khó |
+$\alpha/r$ là hệ số khuếch đại; đổi $r$ mà giữ $\alpha$ thì bước hiệu dụng cũng đổi.
+?? d = 4096, r = 16: một lớp LoRA có bao nhiêu tham số?
+=> $16\times(4096+4096) = 131\,072$.
+
+=== 6
+@goal Hiểu DoRA và rsLoRA khác gì
+@goal Chọn module mục tiêu
+## rsLoRA
+Với rank lớn, chia cho $r$ làm cập nhật quá nhỏ. rsLoRA chia cho căn:
+$$ \text{LoRA: } \frac{\alpha}{r} \qquad \text{rsLoRA: } \frac{\alpha}{\sqrt r} $$
+!fig plot | Hệ số scale theo rank với α = 16
+α / r = 16/x
+α / √r = 16/sqrt(x)
+@x 8 256 rank r
+@y hệ số
+!end
+## DoRA
+Tách mỗi cột trọng số thành **độ lớn** và **hướng**:
+$$ W' = m \odot \frac{W + BA}{\lVert W + BA\rVert_{\text{theo cột}}} $$
+Học thêm vector độ lớn $m$; chất lượng thường nhỉnh hơn, chậm hơn một chút.
+## Gắn LoRA vào đâu
+!fig compare | Module trong một block
+# Thường dùng
+q_proj, v_proj
+hoặc cả q, k, v, o
+gate, up, down của MLP
+# Cân nhắc
+embedding (khi thêm token mới)
+lớp ra
+norm (ít tham số, train thẳng)
+!end
+~~~py targets.py
+D, H, r, L = 4096, 11008, 16, 32
+attn = r * (D + D) + r * (D + 1024) * 2 + r * (D + D)     # q, k, v (GQA), o
+mlp = r * (D + H) * 2 + r * (H + D)
+print(f"chỉ attention: {L*attn/1e6:.1f} M | thêm MLP: {L*(attn+mlp)/1e6:.1f} M")
+~~~
+~~~out
+chỉ attention: 13.6 M | thêm MLP: 36.8 M
+~~~
+?? Rank 64, α = 16: rsLoRA khuếch đại gấp mấy lần LoRA thường?
+=> $(16/8)/(16/64) = 8$ lần.
+
+=== 7
+@goal Hiểu lượng tử hoá 4-bit theo khối
+@goal Tính VRAM của QLoRA
+## Ý tưởng
+Trọng số nền lưu **4 bit** và đóng băng; adapter LoRA train ở 16 bit. Khi tính thì giải lượng tử tạm sang BF16.
+| Thành phần | Vai trò |
+| NF4 | 16 mức đặt theo phân bố chuẩn, dày quanh 0 |
+| Double Quant | lượng tử luôn các hệ số scale |
+| Paged Optimizer | đẩy trạng thái optimizer sang RAM khi VRAM đầy |
+$$ w \approx s_{\text{khối}}\cdot c_{q(w/s)}, \qquad q\in\{0,\dots,15\} $$
+~~~py quantize4.py
+import numpy as np
+rng = np.random.default_rng(0)
+w = rng.standard_normal(64 * 1000).reshape(-1, 64)
+w[0, 0] = 40.0                                  # một ngoại lai
+
+def q4(x):
+    s = np.abs(x).max(-1, keepdims=True) / 7
+    return np.round(x / s).clip(-8, 7) * s
+
+block = q4(w)
+whole = q4(w.reshape(1, -1)).reshape(w.shape)
+for name, o in [("scale theo khối 64", block), ("một scale cả tensor", whole)]:
+    print(f"{name:20s} sai số RMS = {np.sqrt(((w - o) ** 2)[1:].mean()):.3f}")
+~~~
+~~~out
+scale theo khối 64   sai số RMS = 0.108
+một scale cả tensor  sai số RMS = 0.992
+~~~
+> Đây là lượng tử đều để minh hoạ vai trò của khối; NF4 dùng các mức không đều.
+!fig bars | Trọng số model 7B
+@unit GB
+BF16 = 14
+INT8 = 7
+NF4 (khoảng 4,5 bit hiệu dụng) = 4 ; ~4
+!end
+?? QLoRA 7B trên GPU 8 GB: phần còn lại dùng cho gì?
+=> Adapter, gradient, optimizer và activation; nên bật gradient checkpointing và giữ chuỗi ngắn.
+
+=== 8
+@goal Phân biệt continual pretraining và SFT
+@goal Chọn learning rate và dữ liệu
+## Học ngôn ngữ chuyên ngành
+Continual pretraining train tiếp trên **văn bản thô** (hợp đồng, hồ sơ, tiếng Việt chuyên ngành) để model quen từ vựng và văn phong, trước khi SFT.
+!fig flow | Thứ tự thường dùng
+model nền
+continual pretrain :: văn bản thô chuyên ngành + một phần dữ liệu chung
+SFT :: cặp hỏi–đáp
+đánh giá chuyên ngành và đánh giá chung
+!end
+$$ \mathrm{PPL} = \exp\Big(-\frac1T\sum_t \log p_\theta(x_t\mid x_{<t})\Big) $$
+Đo perplexity trên tập chuyên ngành để thấy tiến bộ.
+~~~py perplexity.py
+import math
+for name, mean_nll in [("trước", 3.2), ("sau", 2.4)]:
+    print(f"{name}: PPL = {math.exp(mean_nll):.1f}")
+~~~
+~~~out
+trước: PPL = 24.5
+sau: PPL = 11.0
+~~~
+## Lưu ý
+- LR thấp hơn lúc pretrain đáng kể, có warmup.
+- Trộn thêm dữ liệu chung để không quên.
+- Tokenizer cũ cắt từ chuyên ngành quá vụn thì cân nhắc thêm token, kèm mở rộng embedding.
+!! Văn bản nội bộ có thể chứa PII và bí mật; model có thể nhả lại nguyên văn. Lọc trước khi train.
+?? PPL giảm có đảm bảo trả lời câu hỏi tốt hơn?
+=> Không. PPL đo khả năng đoán chữ, cần thêm bộ đánh giá theo tác vụ.
+
+=== 9
+@goal Nhận biết catastrophic forgetting
+@goal Dùng replay để giữ năng lực cũ
+## Học mới, quên cũ
+Gradient chỉ phục vụ dữ liệu mới, trọng số trôi khỏi vùng tốt cho dữ liệu cũ.
+!fig plot | Minh hoạ: điểm tác vụ cũ giảm theo số bước fine-tune
+không replay = 50+35*exp(-x/300)
+trộn 10% replay = 75+10*exp(-x/300)
+@x 0 2000 bước
+@y điểm tác vụ cũ
+@ymin 40
+!end
+| Cách | Ý tưởng |
+| Replay | trộn dữ liệu cũ hoặc dữ liệu chung |
+| LR nhỏ, ít epoch | trôi ít hơn |
+| LoRA | đóng băng trọng số gốc |
+| Distill từ model cũ | phạt khi lệch quá xa |
+$$ \mathcal L = \mathcal L_{\text{mới}} + \lambda\,\mathrm{KL}\big(p_{\text{cũ}}\,\Vert\,p_{\theta}\big) $$
+~~~py forgetting.py
+# Hai tác vụ kéo một tham số về hai phía
+def train(mix_old, steps=200, lr=0.05):
+    w = 1.0                                  # đang tốt cho tác vụ cũ (đích 1)
+    for _ in range(steps):
+        g = (1 - mix_old) * (w - 3.0) + mix_old * (w - 1.0)
+        w -= lr * g
+    return w
+
+for m in (0.0, 0.2, 0.5):
+    w = train(m)
+    print(f"replay {m:.0%}: w={w:.2f} lỗi cũ={(w-1)**2:.2f} lỗi mới={(w-3)**2:.2f}")
+~~~
+~~~out
+replay 0%: w=3.00 lỗi cũ=4.00 lỗi mới=0.00
+replay 20%: w=2.60 lỗi cũ=2.56 lỗi mới=0.16
+replay 50%: w=2.00 lỗi cũ=1.00 lỗi mới=1.00
+~~~
+!! Luôn giữ bộ đánh giá "năng lực cũ" (ngôn ngữ chung, an toàn) và chạy sau mỗi lần fine-tune.
+?? LoRA có loại bỏ hoàn toàn việc quên không?
+=> Không. Trọng số gốc giữ nguyên nhưng model có adapter vẫn có thể đổi hành vi ngoài miền.
+
+=== 10
+@goal Merge adapter đúng công thức
+@goal Phục vụ nhiều adapter trên một model nền
+## Merge
+$$ W_{\text{merged}} = W + \frac{\alpha}{r}BA $$
+Suy luận không tốn thêm phép tính, nhưng mất khả năng đổi adapter.
+!fig compare | Hai cách triển khai
+# Merge
+một model cho mỗi khách
+nhanh nhất
+tốn VRAM theo số model
+# Multi-adapter
+một model nền
+nạp adapter theo yêu cầu
+thêm chi phí nhỏ mỗi token
+!end
+~~~py merge.py
+import numpy as np
+rng = np.random.default_rng(0)
+W = rng.standard_normal((256, 256)).astype(np.float32)
+A = rng.standard_normal((8, 256)).astype(np.float32) * 0.02
+B = rng.standard_normal((256, 8)).astype(np.float32) * 0.02
+x = rng.standard_normal(256).astype(np.float32)
+
+ref = W @ x + 2 * (B @ (A @ x))
+for dtype in (np.float32, np.float16):
+    merged = (W + 2 * B @ A).astype(dtype).astype(np.float32)
+    print(f"{dtype.__name__}: lệch tương đối {np.linalg.norm(merged @ x - ref) / np.linalg.norm(ref):.1e}")
+~~~
+~~~out
+float32: lệch tương đối 1.6e-07
+float16: lệch tương đối 2.3e-04
+~~~
+!! Với model nền đã lượng tử, merge phải giải lượng tử rồi lượng tử lại, sai số có thể đủ làm đổi câu trả lời. Đánh giá **bản sẽ triển khai**, không chỉ bản lúc train.
+?? 50 khách hàng, mỗi người một adapter: chọn cách nào?
+=> Multi-adapter: 50 bản merge tốn VRAM và vận hành hơn nhiều.
+
+=== 11
+@goal Nhận diện overfit trong SFT
+@goal Chỉnh epoch, LR và độ dài
+## Triệu chứng
+- Trả lời y hệt mẫu train, kể cả khi câu hỏi đã khác.
+- Val loss tăng trong khi train loss giảm.
+- Độ dài và cách mở đầu rập khuôn.
+!fig plot | Dừng ở đáy đường val, không phải cuối đường train
+train = 0.2+1.8*exp(-x/1.2)
+val = 0.8+1.4*exp(-x/0.9)+0.08*max(0,x-2.5)*max(0,x-2.5)*0.6
+@x 0 7 epoch
+@y loss
+!end
+## Phân tích độ dài
+Model học cả **phân bố độ dài** của câu trả lời.
+~~~py length_check.py
+import statistics as st
+data = [12, 15, 11, 14, 13, 210, 12, 16]
+gen = [13, 14, 12, 13, 15, 14, 13, 12]
+for name, xs in [("data", data), ("model", gen)]:
+    print(f"{name:5s}: trung vị {st.median(xs)} | lớn nhất {max(xs)}")
+~~~
+~~~out
+data : trung vị 13.5 | lớn nhất 210
+model: trung vị 13.0 | lớn nhất 15
+~~~
+| Núm chỉnh | Hướng |
+| số epoch | giảm, thường 1–3 |
+| learning rate | giảm |
+| dữ liệu | đa dạng hoá cách hỏi, khử trùng |
+| rank LoRA, dropout | giảm rank, thêm dropout |
+?? Model luôn mở đầu bằng cùng một câu chào: sửa ở đâu?
+=> Ở dữ liệu: các mẫu đang có chung câu mở đầu.
+
+=== 12
+@goal Lập checklist trước khi phát hành
+@goal Dùng so sánh cặp và khoảng tin cậy
+## Checklist
+!fig flow | Cổng chất lượng
+chạy đúng bản sẽ phục vụ (đã merge/lượng tử)
+tác vụ đích :: cải thiện so với baseline
+năng lực cũ và an toàn :: không tụt quá ngưỡng
+độ trễ, chi phí :: trong ngân sách
+phát hành dần, giữ đường lùi
+!end
+## So sánh cặp
+Cho hai model cùng bộ câu hỏi, đếm thắng/thua. Kiểm định dấu cho biết chênh lệch có ý nghĩa không:
+$$ P(W\ge w) = \sum_{k=w}^{n}\binom{n}{k}\frac{1}{2^n} $$
+~~~py sign_test.py
+from math import comb
+def p_value(win, lose):
+    n, w = win + lose, max(win, lose)
+    return min(1.0, 2 * sum(comb(n, k) for k in range(w, n + 1)) / 2 ** n)
+
+for win, lose in [(12, 8), (60, 40), (35, 10)]:
+    print(f"thắng {win} thua {lose}: p = {p_value(win, lose):.4f}")
+~~~
+~~~out
+thắng 12 thua 8: p = 0.5034
+thắng 60 thua 40: p = 0.0569
+thắng 35 thua 10: p = 0.0002
+~~~
+!! Cùng tỉ lệ 60% thắng nhưng 20 mẫu chưa nói lên gì; 100 mẫu mới bắt đầu đáng tin.
+?? Điểm trung bình tăng nhưng có 3 câu trước đúng nay sai: bỏ qua được không?
+=> Phải xem 3 câu đó. Hồi quy ở trường hợp quan trọng có thể chặn phát hành.

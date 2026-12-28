@@ -1,0 +1,676 @@
+=== 1
+@goal Đọc được shape và đoán đúng shape kết quả trước khi chạy code
+@goal Áp dụng quy tắc broadcasting và nhận ra lỗi broadcast ngầm
+@goal Nhẩm nhanh dung lượng bộ nhớ của tensor và của một mô hình
+## Tensor là gì
+Tensor là một mảng số nhiều chiều. **Shape** cho biết mỗi chiều dài bao nhiêu, **dtype** cho biết mỗi phần tử chiếm mấy byte. Trong LLM, hidden state thường có shape $(B, T, D)$: batch, độ dài chuỗi, số chiều ẩn.
+!fig flow | Số chiều tăng dần: mỗi chiều mới là một lớp "xếp chồng"
+Scalar — shape () :: một con số, ví dụ loss
+Vector — shape (D,) :: một embedding
+Ma trận — shape (T, D) :: một câu gồm T token
+Tensor 3 chiều — shape (B, T, D) :: một batch B câu
+!end
+$$ N_{\text{phần tử}} = \prod_{i=1}^{k} d_i, \qquad \text{bytes} = N_{\text{phần tử}} \times b_{\text{dtype}} $$
+> $b$ = 4 byte (FP32), 2 byte (BF16/FP16), 1 byte (INT8), 0,5 byte (INT4).
+## Broadcasting
+Khi cộng hay nhân từng phần tử hai tensor khác shape, ta so **từ chiều phải cùng sang trái**. Hai chiều hợp nhau nếu bằng nhau hoặc một trong hai bằng 1; chiều thiếu coi như bằng 1.
+$$ \text{out}_i = \begin{cases} a_i & \text{nếu } a_i = b_i \text{ hoặc } b_i = 1 \\ b_i & \text{nếu } a_i = 1 \\ \text{lỗi} & \text{còn lại} \end{cases} $$
+| Shape A | Shape B | Kết quả |
+| $(32, 1, 128)$ | $(8, 128)$ | $(32, 8, 128)$ |
+| $(32, 1)$ | $(32,)$ | $(32, 32)$ — bẫy! |
+| $(4, 3)$ | $(4,)$ | lỗi |
+!fig matrix | (3,1) + (3,) giãn thành ma trận 3×3, không phải vector 3 phần tử
+@cols b=10|b=20|b=30
+@rows a=1|a=2|a=3
+11 21 31
+12 22 32
+13 23 33
+!end
+~~~py broadcast.py
+import numpy as np
+
+pred = np.array([[1.0], [2.0], [3.0]])   # (3, 1)
+target = np.array([1.0, 2.0, 3.0])       # (3,)
+
+print("shape của pred - target:", (pred - target).shape)
+print("MSE sai :", round(float(((pred - target) ** 2).mean()), 4))
+print("MSE đúng:", float(((pred.squeeze(-1) - target) ** 2).mean()))
+~~~
+~~~out
+shape của pred - target: (3, 3)
+MSE sai : 1.3333
+MSE đúng: 0.0
+~~~
+!! Dự đoán đúng hoàn toàn mà MSE vẫn khác 0: đó là dấu hiệu broadcast ngầm. Luôn `assert pred.shape == target.shape` trước khi tính loss.
+## Stride: dữ liệu nằm trong bộ nhớ ra sao
+Bộ nhớ chỉ là một dải thẳng. **Stride** $s_k$ là số bước phải nhảy khi chỉ số chiều $k$ tăng 1.
+$$ \text{offset}(i_1, \dots, i_n) = \sum_{k=1}^{n} i_k \, s_k $$
+> Với shape (2, 3) lưu theo hàng: stride = (3, 1). Transpose chỉ đổi stride thành (1, 3), không di chuyển dữ liệu — vì vậy `view` sau `transpose` có thể lỗi trong PyTorch.
+## Ước lượng bộ nhớ mô hình
+Full fine-tune bằng AdamW ở mixed precision, mỗi tham số cần:
+$$ \underbrace{2}_{\text{weight BF16}} + \underbrace{2}_{\text{grad}} + \underbrace{4}_{\text{master FP32}} + \underbrace{8}_{m,\,v} = 16 \text{ byte} $$
+!fig bars | Bộ nhớ tĩnh khi full fine-tune model 7B (chưa tính activation)
+@unit GB
+Trọng số BF16 = 14
+Gradient BF16 = 14
+Master weights FP32 = 28
+Adam m và v = 56
+Tổng = 112
+!end
+~~~py memory.py
+def gb(shape, bytes_per):
+    n = 1
+    for d in shape:
+        n *= d
+    return n * bytes_per / 1e9
+
+print("Hidden state (8, 4096, 4096) BF16:", round(gb((8, 4096, 4096), 2), 3), "GB")
+for name, per in [("Chỉ suy luận BF16", 2), ("Full train AdamW", 16)]:
+    print(f"{name} 7B: {7e9 * per / 1e9:.0f} GB")
+~~~
+~~~out
+Hidden state (8, 4096, 4096) BF16: 0.268 GB
+Chỉ suy luận BF16 7B: 14 GB
+Full train AdamW 7B: 112 GB
+~~~
+?? Cộng hai tensor shape (5, 1, 4) và (3, 1) ra shape gì?
+=> So từ phải: 4 với 1 → 4; 1 với 3 → 3; 5 giữ nguyên. Kết quả $(5, 3, 4)$.
+?? Model 3B chỉ suy luận ở INT4 cần khoảng bao nhiêu GB trọng số?
+=> $3 \times 10^9 \times 0{,}5 = 1{,}5$ GB (chưa tính KV cache).
+
+=== 2
+@goal Hiểu tích vô hướng vừa là phép tính vừa là phép đo hình học
+@goal Phân biệt chuẩn L1, L2, L∞ và biết khi nào dùng cosine
+@goal Giải thích vì sao vector ngẫu nhiên nhiều chiều gần như vuông góc
+## Hai cách nhìn một phép tính
+Embedding biến chữ thành điểm trong không gian nhiều chiều. "Gần nghĩa" được đo bằng tích vô hướng:
+$$ \mathbf a \cdot \mathbf b = \sum_{i=1}^{d} a_i b_i = \lVert\mathbf a\rVert \, \lVert\mathbf b\rVert \cos\theta $$
+> Vế đại số để máy tính; vế hình học để hiểu: độ dài nhân độ dài nhân độ cùng hướng.
+!fig svg | Hình chiếu của a lên b: phần của a "đi cùng hướng" với b
+<line x1="40" y1="180" x2="400" y2="180" stroke="#2563eb" stroke-width="4"/>
+<polygon points="410,180 396,173 396,187" fill="#2563eb"/>
+<text x="400" y="205" font-size="14" fill="#2563eb" font-weight="700">b</text>
+<line x1="40" y1="180" x2="240" y2="40" stroke="#f59e0b" stroke-width="4"/>
+<polygon points="250,33 233,36 241,48" fill="#f59e0b"/>
+<text x="246" y="28" font-size="14" fill="#b45309" font-weight="700">a</text>
+<line x1="240" y1="40" x2="240" y2="180" stroke="#475569" stroke-width="2" stroke-dasharray="6 4"/>
+<line x1="40" y1="190" x2="240" y2="190" stroke="#15803d" stroke-width="5"/>
+<text x="140" y="212" text-anchor="middle" font-size="13" fill="#15803d" font-weight="700">‖a‖ cos θ</text>
+<path d="M85 180 A45 45 0 0 0 77 154" fill="none" stroke="#0f172a" stroke-width="2"/>
+<text x="96" y="163" font-size="15" fill="#0f172a">θ</text>
+<rect x="0" y="0" width="440" height="220" fill="none"/>
+!end
+## Chuẩn: đo độ dài kiểu nào
+$$ \lVert\mathbf x\rVert_p = \Big(\sum_i |x_i|^p\Big)^{1/p}, \qquad \lVert\mathbf x\rVert_\infty = \max_i |x_i| $$
+| Chuẩn | Tính | Gặp ở đâu |
+| L1 | tổng trị tuyệt đối | phạt thưa (sparsity) |
+| L2 | độ dài Euclid | weight decay, gradient clipping |
+| L∞ | phần tử lớn nhất | tìm hệ số scale khi lượng tử hoá |
+$$ \cos(\mathbf a, \mathbf b) = \frac{\mathbf a \cdot \mathbf b}{\lVert\mathbf a\rVert_2 \lVert\mathbf b\rVert_2}, \qquad \lVert\hat{\mathbf a} - \hat{\mathbf b}\rVert_2^2 = 2 - 2\cos\theta $$
+> Sau khi chuẩn hoá L2, xếp hạng theo dot, cosine hay khoảng cách Euclid cho **cùng thứ tự**.
+## Lời nguyền (và phước lành) của nhiều chiều
+Hai vector đơn vị ngẫu nhiên $d$ chiều có $\cos$ trung bình 0 và độ lệch chuẩn khoảng $1/\sqrt d$. Chiều càng lớn, chúng càng gần vuông góc, nên không gian chứa được rất nhiều "hướng khác nhau".
+!fig plot | Độ lệch chuẩn của cosine giữa hai vector ngẫu nhiên giảm theo 1/√d
+1/√d = 1/sqrt(x)
+@x 2 1024 số chiều d
+@y độ lệch chuẩn cos
+!end
+~~~py cosine.py
+import numpy as np
+rng = np.random.default_rng(0)
+
+for d in (2, 16, 256, 1024):
+    a = rng.standard_normal((5000, d))
+    b = rng.standard_normal((5000, d))
+    a /= np.linalg.norm(a, axis=1, keepdims=True)
+    b /= np.linalg.norm(b, axis=1, keepdims=True)
+    cos = (a * b).sum(1)
+    print(f"d={d:5d}  std(cos)={cos.std():.4f}  1/sqrt(d)={1/np.sqrt(d):.4f}")
+~~~
+~~~out
+d=    2  std(cos)=0.7065  1/sqrt(d)=0.7071
+d=   16  std(cos)=0.2511  1/sqrt(d)=0.2500
+d=  256  std(cos)=0.0626  1/sqrt(d)=0.0625
+d= 1024  std(cos)=0.0307  1/sqrt(d)=0.0312
+~~~
+!! Cosine 0,3 ở 1024 chiều đã là rất có ý nghĩa, còn ở 2 chiều thì chẳng nói lên gì. Đừng dùng một ngưỡng chung cho mọi model embedding.
+?? a = (3, 4), b = (4, 3). Cosine bằng bao nhiêu?
+=> $\mathbf a\cdot\mathbf b = 24$, hai độ dài đều là 5 nên $\cos = 24/25 = 0{,}96$.
+?? Vì sao vector DB hay chuẩn hoá embedding trước khi lưu?
+=> Khi độ dài bằng 1 thì cosine chính là dot product: rẻ hơn và dùng được chỉ mục inner product.
+
+=== 3
+@goal Hiểu SVD như ba phép biến đổi: xoay, co giãn, xoay
+@goal Biết xấp xỉ hạng thấp tốt nhất và đo phần năng lượng giữ lại
+@goal Tính được số tham số LoRA tiết kiệm
+## Mọi ma trận đều là xoay – co giãn – xoay
+$$ \mathbf W_{m\times n} = \mathbf U \, \boldsymbol\Sigma \, \mathbf V^\top = \sum_{i=1}^{\min(m,n)} \sigma_i \, \mathbf u_i \mathbf v_i^\top $$
+> $\mathbf U, \mathbf V$ trực giao; $\sigma_1 \ge \sigma_2 \ge \dots \ge 0$ là các giá trị suy biến.
+!fig flow | Tác dụng của W lên đường tròn đơn vị
+Đường tròn đơn vị
+Vᵀ: xoay (hoặc lật) :: chưa đổi hình dạng
+Σ: kéo giãn theo trục :: tròn thành elip, bán trục σ₁, σ₂
+U: xoay elip :: ra kết quả W·x
+!end
+## Cắt hạng: giữ phần quan trọng
+Định lý Eckart–Young: giữ $r$ thành phần lớn nhất cho ma trận hạng $r$ **gần W nhất** theo chuẩn Frobenius.
+$$ \mathbf W_r = \sum_{i=1}^{r}\sigma_i\mathbf u_i\mathbf v_i^\top, \qquad \lVert\mathbf W-\mathbf W_r\rVert_F^2 = \sum_{i>r}\sigma_i^2, \qquad \text{năng lượng} = \frac{\sum_{i\le r}\sigma_i^2}{\sum_i\sigma_i^2} $$
+~~~py svd.py
+import numpy as np
+rng = np.random.default_rng(0)
+
+# Ma trận "thật" hạng 20 cộng nhiễu nhỏ
+W = rng.standard_normal((512, 20)) @ rng.standard_normal((20, 512))
+W += 0.05 * rng.standard_normal((512, 512))
+
+U, S, Vt = np.linalg.svd(W, full_matrices=False)
+for r in (5, 10, 20, 40):
+    energy = (S[:r] ** 2).sum() / (S ** 2).sum()
+    err = np.linalg.norm(W - (U[:, :r] * S[:r]) @ Vt[:r]) / np.linalg.norm(W)
+    print(f"r={r:2d}  năng lượng={energy:.4f}  sai số tương đối={err:.4f}")
+print("σ20 =", round(float(S[19]), 1), "| σ21 =", round(float(S[20]), 2))
+~~~
+~~~out
+r= 5  năng lượng=0.3500  sai số tương đối=0.8062
+r=10  năng lượng=0.6241  sai số tương đối=0.6131
+r=20  năng lượng=0.9999  sai số tương đối=0.0108
+r=40  năng lượng=0.9999  sai số tương đối=0.0100
+σ20 = 377.9 | σ21 = 2.19
+~~~
+Khoảng trống lớn giữa $\sigma_{20}$ và $\sigma_{21}$ cho biết hạng thật của dữ liệu.
+## Từ SVD đến LoRA
+LoRA không cập nhật cả $\Delta\mathbf W$ cỡ $d\times k$ mà học hai ma trận mỏng:
+$$ \Delta\mathbf W = \mathbf B_{d\times r}\,\mathbf A_{r\times k}, \qquad \#\text{tham số} = r(d+k) \ll dk $$
+!fig bars | Số tham số huấn luyện với W cỡ 4096 × 4096
+Full W = 16777216 ; 16.777.216
+LoRA r = 64 = 524288 ; 524.288 (3,13%)
+LoRA r = 16 = 131072 ; 131.072 (0,78%)
+LoRA r = 8 = 65536 ; 65.536 (0,39%)
+!end
+!! LoRA không chạy SVD. SVD chỉ cho trực giác rằng nếu thay đổi cần học có hạng thấp thì hai ma trận mỏng là đủ; $\mathbf A, \mathbf B$ được học bằng gradient.
+## Lỗi hay gặp
+- Lẫn trị riêng (chỉ ma trận vuông) với giá trị suy biến (mọi ma trận).
+- Lấy `Vh` làm $\mathbf V$: NumPy và PyTorch trả về sẵn $\mathbf V^\top$.
+- Chọn $r$ theo cảm tính mà không xem phổ $\sigma_i$.
+?? σ = (4, 2, 1). Giữ r = 1 thì được bao nhiêu phần năng lượng?
+=> $16/(16+4+1) = 16/21 \approx 76{,}2\%$.
+
+=== 4
+@goal Viết đúng shape của gradient và Jacobian
+@goal Phân biệt JVP (forward mode) và VJP (reverse mode)
+@goal Suy ra gradient của lớp Linear mà không cần học thuộc
+## Gradient và Jacobian
+Với $f:\mathbb R^n \to \mathbb R$, gradient là vector cùng shape với đầu vào. Với $f:\mathbb R^n\to\mathbb R^m$, đạo hàm là ma trận Jacobian:
+$$ \mathbf J = \frac{\partial \mathbf y}{\partial \mathbf x} \in \mathbb R^{m\times n}, \qquad J_{ij} = \frac{\partial y_i}{\partial x_j} $$
+Chain rule cho hàm hợp $\mathbf x \to \mathbf y \to L$ trở thành phép nhân ma trận:
+$$ \nabla_{\mathbf x} L = \mathbf J^\top \, \nabla_{\mathbf y} L $$
+## Không bao giờ dựng cả Jacobian
+Lớp 4096 → 4096 có Jacobian 16,7 triệu phần tử cho **một** vector. Autograd chỉ tính tích của nó với một vector.
+| | JVP (forward) | VJP (reverse) |
+| Công thức | $\mathbf J\mathbf v$ | $\mathbf u^\top\mathbf J$ |
+| Một lần chạy cho | đạo hàm theo 1 hướng đầu vào | gradient của 1 đầu ra theo mọi đầu vào |
+| Rẻ khi | ít đầu vào | ít đầu ra (loss vô hướng) |
+!fig flow | Forward tính giá trị; backward đẩy vector u ngược lại từng lớp
+x → f → y → g → z → L :: chiều forward, lưu lại x, y, z
+u = ∂L/∂z :: bắt đầu từ loss
+VJP qua g: ∂L/∂y = Jg ᵀ · u
+VJP qua f: ∂L/∂x = Jf ᵀ · (∂L/∂y)
+!end
+## Gradient của lớp Linear
+Cho $\mathbf Y = \mathbf X\mathbf W$ với $\mathbf X: (B, n)$, $\mathbf W: (n, m)$ và $\bar{\mathbf Y} = \partial L/\partial\mathbf Y: (B, m)$:
+$$ \bar{\mathbf W} = \mathbf X^\top \bar{\mathbf Y}, \qquad \bar{\mathbf X} = \bar{\mathbf Y}\,\mathbf W^\top $$
+> Mẹo nhớ: gradient luôn cùng shape với biến, và chỉ có một cách ghép ma trận cho ra đúng shape đó.
+~~~py vjp.py
+import numpy as np
+rng = np.random.default_rng(1)
+X, W = rng.standard_normal((4, 3)), rng.standard_normal((3, 2))
+loss = lambda W_: 0.5 * ((X @ W_) ** 2).sum()
+
+Y_bar = X @ W                 # dL/dY
+W_bar = X.T @ Y_bar           # VJP
+
+num = np.zeros_like(W)
+h = 1e-5
+for i in range(3):
+    for j in range(2):
+        E = np.zeros_like(W); E[i, j] = h
+        num[i, j] = (loss(W + E) - loss(W - E)) / (2 * h)
+
+print("shape grad:", W_bar.shape)
+print("lệch lớn nhất < 1e-8:", bool(np.abs(W_bar - num).max() < 1e-8))
+~~~
+~~~out
+shape grad: (3, 2)
+lệch lớn nhất < 1e-8: True
+~~~
+?? Vì sao huấn luyện mạng neural dùng reverse mode?
+=> Loss là một số, còn tham số hàng tỷ: một lượt VJP cho toàn bộ gradient, trong khi forward mode cần một lượt cho mỗi tham số.
+?? Reverse mode trả giá bằng gì?
+=> Bộ nhớ: phải giữ activation của forward cho tới khi backward dùng xong.
+
+=== 5
+@goal Vẽ được đồ thị tính toán của một biểu thức
+@goal Tự viết autograd vô hướng khoảng 30 dòng
+@goal Biết vì sao phải cộng dồn gradient và đi theo thứ tự topo
+## Đồ thị tính toán
+Mỗi phép toán là một nút. Forward đi từ lá lên gốc và ghi lại giá trị; backward đi ngược và nhân đạo hàm cục bộ.
+Ví dụ $L = (a\cdot b + c)^2$ với $a=2$, $b=-3$, $c=10$:
+!fig flow | Số trong ô: giá trị (forward) và gradient (backward)
+a = 2 :: ∂L/∂a = −24 || b = −3 :: ∂L/∂b = 16
+d = a·b = −6 :: ∂L/∂d = 8 || c = 10 :: ∂L/∂c = 8
+e = d + c = 4 :: ∂L/∂e = 2e = 8
+L = e² = 16 :: ∂L/∂L = 1
+!end
+$$ \frac{\partial L}{\partial a} = \underbrace{\frac{\partial L}{\partial e}}_{8}\cdot\underbrace{\frac{\partial e}{\partial d}}_{1}\cdot\underbrace{\frac{\partial d}{\partial a}}_{b=-3} = -24 $$
+| Phép toán | Đạo hàm cục bộ | Trực giác |
+| $z = x + y$ | 1 và 1 | chia đều gradient |
+| $z = xy$ | $y$ và $x$ | tráo đầu vào |
+| $z = \max(0, x)$ | 1 nếu $x>0$, ngược lại 0 | cổng đóng mở |
+## Tự viết autograd
+~~~py micro_autograd.py
+class Value:
+    def __init__(self, data, parents=()):
+        self.data, self.grad = data, 0.0
+        self.parents, self._backward = parents, lambda: None
+
+    def __add__(self, o):
+        out = Value(self.data + o.data, (self, o))
+        def back():
+            self.grad += out.grad
+            o.grad += out.grad
+        out._backward = back
+        return out
+
+    def __mul__(self, o):
+        out = Value(self.data * o.data, (self, o))
+        def back():
+            self.grad += o.data * out.grad
+            o.grad += self.data * out.grad
+        out._backward = back
+        return out
+
+    def backward(self):
+        order, seen = [], set()
+        def visit(v):
+            if v not in seen:
+                seen.add(v)
+                for p in v.parents:
+                    visit(p)
+                order.append(v)
+        visit(self)
+        self.grad = 1.0
+        for v in reversed(order):
+            v._backward()
+
+a, b, c = Value(2.0), Value(-3.0), Value(10.0)
+e = a * b + c
+L = e * e
+L.backward()
+print("L =", L.data)
+print("da, db, dc =", a.grad, b.grad, c.grad)
+~~~
+~~~out
+L = 16.0
+da, db, dc = -24.0 16.0 8.0
+~~~
+## Hai chi tiết sống còn
+- **Cộng dồn** (`+=`): một biến dùng nhiều lần nhận gradient từ nhiều nhánh. Gán `=` sẽ mất nhánh.
+- **Thứ tự topo**: chỉ lan ngược từ một nút khi nó đã nhận đủ gradient từ mọi nút con.
+!! PyTorch cũng cộng dồn vào `.grad` giữa các lần `backward()`. Quên `optimizer.zero_grad()` là gradient của nhiều batch bị cộng lẫn — trừ khi bạn cố ý gradient accumulation.
+?? Với y = x + x, gradient dy/dx bằng mấy, và nếu dùng gán "=" thì ra mấy?
+=> Đúng là 2. Dùng gán thì nhánh sau đè nhánh trước, ra 1.
+
+=== 6
+@goal Liên hệ cross-entropy, entropy và KL divergence
+@goal Tính softmax và log-softmax không bị tràn số
+@goal Nhớ gradient gọn của softmax + cross-entropy
+## Đo độ "bất ngờ"
+Sự kiện xác suất $p$ mang lượng bất ngờ $-\log p$. Entropy là bất ngờ trung bình; cross-entropy là bất ngờ khi dùng phân bố $q$ để đoán dữ liệu sinh từ $p$.
+$$ H(p) = -\sum_i p_i\log p_i, \quad H(p,q) = -\sum_i p_i\log q_i, \quad \mathrm{KL}(p\,\Vert\,q) = H(p,q) - H(p) \ge 0 $$
+!fig plot | Loss một mẫu = −ln(xác suất gán cho lớp đúng)
+−ln q = -log(x)
+@x 0.01 1 xác suất q của lớp đúng
+@y loss
+!end
+Đoán đúng với $q=0{,}9$ chỉ mất 0,105; tự tin sai với $q=0{,}01$ mất 4,6.
+## Softmax an toàn số học
+$$ q_i = \frac{e^{z_i}}{\sum_j e^{z_j}}, \qquad \log q_i = z_i - \underbrace{\Big(m + \log\sum_j e^{z_j - m}\Big)}_{\text{logsumexp}},\ \ m = \max_j z_j $$
+> Trừ $m$ không đổi kết quả nhưng giữ mọi số mũ $\le 0$, nên không tràn thành `inf`.
+~~~py stable_ce.py
+import numpy as np
+z = np.array([1000.0, 1001.0, 1002.0])
+
+with np.errstate(over="ignore", invalid="ignore"):
+    print("ngây thơ :", np.exp(z) / np.exp(z).sum())
+
+m = z.max()
+log_q = z - (m + np.log(np.exp(z - m).sum()))
+print("an toàn  :", np.round(np.exp(log_q), 4))
+print("loss lớp 2:", round(float(-log_q[2]), 4))
+
+onehot = np.array([0, 0, 1.0])
+print("gradient :", np.round(np.exp(log_q) - onehot, 4))
+~~~
+~~~out
+ngây thơ : [nan nan nan]
+an toàn  : [0.09   0.2447 0.6652]
+loss lớp 2: 0.4076
+gradient : [ 0.09    0.2447 -0.3348]
+~~~
+## Gradient đẹp đến bất ngờ
+$$ \mathcal L = -\log q_y \;\Rightarrow\; \frac{\partial\mathcal L}{\partial z_i} = q_i - \mathbb 1[i=y] $$
+Gradient chính là "dự đoán trừ sự thật", luôn nằm trong $[-1, 1]$.
+## KL không đối xứng
+| | KL thuận $\mathrm{KL}(p \Vert q)$ | KL ngược $\mathrm{KL}(q \Vert p)$ |
+| Phạt nặng khi | $p$ có mà $q$ bỏ sót | $q$ đặt khối lượng nơi $p$ gần 0 |
+| Xu hướng của $q$ | phủ rộng mọi đỉnh | bám một đỉnh |
+!! `nn.CrossEntropyLoss` của PyTorch nhận **logits**. Đưa vào xác suất đã softmax là softmax hai lần: không báo lỗi nhưng học rất chậm.
+?? Model đoán đều trên 50.000 token thì loss ban đầu khoảng bao nhiêu?
+=> $\ln 50000 \approx 10{,}8$. Loss bước đầu lệch xa số này là dấu hiệu lỗi khởi tạo hoặc nhãn.
+
+=== 7
+@goal Hiểu vì sao learning rate quá lớn gây phân kỳ
+@goal Giải thích zigzag trên bài toán điều kiện kém
+@goal Viết cập nhật Momentum và Nesterov
+## Đi xuống dốc
+$$ \boldsymbol\theta_{t+1} = \boldsymbol\theta_t - \eta\,\nabla L(\boldsymbol\theta_t) $$
+Gần cực tiểu, loss xấp xỉ một "cái bát". Với bát một chiều $L = \frac{\lambda}{2}x^2$ thì $x_{t+1} = (1-\eta\lambda)x_t$, nên:
+$$ \text{hội tụ} \iff 0 < \eta < \frac{2}{\lambda_{\max}}, \qquad \kappa = \frac{\lambda_{\max}}{\lambda_{\min}} $$
+> $\kappa$ (condition number) càng lớn, bát càng dẹt, GD càng chậm: hướng dốc giới hạn $\eta$, hướng thoải bò từng chút.
+!fig plot | |x| sau mỗi bước với λ = 10: ngưỡng ổn định là η = 0,2
+η = 0,05 (hội tụ êm) = pow(abs(1-0.05*10), x)
+η = 0,19 (dao động nhưng hội tụ) = pow(abs(1-0.19*10), x)
+η = 0,21 (phân kỳ) = pow(abs(1-0.21*10), x)
+@x 0 20 bước t
+@y |x|
+@ymax 4
+!end
+## Momentum và Nesterov
+$$ \mathbf v_{t+1} = \mu\mathbf v_t + \nabla L(\boldsymbol\theta_t), \qquad \boldsymbol\theta_{t+1} = \boldsymbol\theta_t - \eta\,\mathbf v_{t+1} $$
+> $\mu\approx 0{,}9$: vận tốc cộng dồn hướng ổn định và triệt tiêu phần lắc qua lại.
+Nesterov "nhìn trước" rồi mới tính gradient:
+$$ \mathbf v_{t+1} = \mu\mathbf v_t + \nabla L(\boldsymbol\theta_t - \eta\mu\mathbf v_t) $$
+~~~py momentum.py
+import numpy as np
+H = np.array([1.0, 100.0])                 # độ cong hai hướng, kappa = 100
+grad = lambda x: H * x
+
+def run(mu, lr, nesterov=False, steps=100):
+    x, v = np.array([1.0, 1.0]), np.zeros(2)
+    for _ in range(steps):
+        g = grad(x - lr * mu * v) if nesterov else grad(x)
+        v = mu * v + g
+        x = x - lr * v
+    return np.linalg.norm(x)
+
+print(f"GD       : {run(0.0, 0.018):.2e}")
+print(f"Momentum : {run(0.8, 0.018):.2e}")
+print(f"Nesterov : {run(0.8, 0.012, True):.2e}")
+~~~
+~~~out
+GD       : 1.63e-01
+Momentum : 1.43e-05
+Nesterov : 1.73e-04
+~~~
+## Lỗi hay gặp
+- Loss nhảy rồi thành NaN: thường là $\eta$ vượt ngưỡng, hãy giảm 3–10 lần.
+- Đổi $\mu$ từ 0,9 sang 0,99 mà giữ nguyên $\eta$: bước hiệu dụng cỡ $\eta/(1-\mu)$ tăng 10 lần.
+?? λ lớn nhất bằng 50 thì learning rate tối đa của GD thuần là bao nhiêu?
+=> $2/50 = 0{,}04$.
+
+=== 8
+@goal Viết đủ công thức Adam gồm bias correction
+@goal Giải thích khác biệt giữa AdamW và Adam + L2
+@goal Biết nhóm tham số nào không nên weight decay
+## Mỗi tham số một bước riêng
+Adam giữ trung bình trượt của gradient $m$ (hướng) và của bình phương gradient $v$ (độ lớn):
+$$ \begin{aligned} m_t &= \beta_1 m_{t-1} + (1-\beta_1)\,g_t \\ v_t &= \beta_2 v_{t-1} + (1-\beta_2)\,g_t^2 \\ \hat m_t &= \frac{m_t}{1-\beta_1^t}, \quad \hat v_t = \frac{v_t}{1-\beta_2^t} \\ \theta_t &= \theta_{t-1} - \eta\,\frac{\hat m_t}{\sqrt{\hat v_t}+\epsilon} \end{aligned} $$
+> Bias correction bù việc $m_0 = v_0 = 0$ làm các bước đầu bị nhỏ.
+!fig plot | Phần bị thiếu (1 − βᵗ) ở những bước đầu
+β₁ = 0,9 = 1-pow(0.9,x)
+β₂ = 0,999 = 1-pow(0.999,x)
+@x 1 100 bước t
+@y 1 − βᵗ
+!end
+## AdamW: tách weight decay
+$$ \underbrace{g_t \leftarrow \nabla L + \lambda\theta}_{\text{Adam + L2: decay bị chia cho }\sqrt{\hat v}} \qquad\text{so với}\qquad \underbrace{\theta_t \leftarrow \theta_{t-1} - \eta\Big(\tfrac{\hat m_t}{\sqrt{\hat v_t}+\epsilon} + \lambda\theta_{t-1}\Big)}_{\text{AdamW: decay đồng đều}} $$
+!fig compare | Cùng λ, hai kết quả khác nhau
+# Adam + L2
+Decay đi qua m và v
+Trọng số có gradient lớn bị co ít
+Trọng số có gradient nhỏ bị co nhiều
+# AdamW
+Decay trừ thẳng vào θ
+Mọi trọng số co cùng tỉ lệ ηλ
+Chỉnh λ gần như độc lập với η
+!end
+~~~py adamw.py
+import numpy as np
+
+def step(theta, g, m, v, t, lr=0.1, wd=0.1, decoupled=True, b1=0.9, b2=0.999):
+    if not decoupled:
+        g = g + wd * theta
+    m = b1 * m + (1 - b1) * g
+    v = b2 * v + (1 - b2) * g * g
+    mh, vh = m / (1 - b1 ** t), v / (1 - b2 ** t)
+    new = theta - lr * mh / (np.sqrt(vh) + 1e-8)
+    if decoupled:
+        new -= lr * wd * theta
+    return new
+
+theta = np.array([5.0, 5.0])
+g = np.array([10.0, 0.01])     # một gradient rất lớn, một rất nhỏ
+for name, dec in [("Adam+L2", False), ("AdamW  ", True)]:
+    print(name, np.round(step(theta, g, 0, 0, 1, decoupled=dec), 4))
+~~~
+~~~out
+Adam+L2 [4.9 4.9]
+AdamW   [4.85 4.85]
+~~~
+Ở bước đầu Adam gần như chỉ lấy **dấu** của gradient, nên Adam + L2 làm mất hẳn thông tin về decay. AdamW vẫn co thêm $\eta\lambda\theta = 0{,}05$.
+## Thực hành
+- Không decay bias và trọng số của LayerNorm/RMSNorm.
+- Điểm xuất phát thường gặp cho LLM: $\beta_1=0{,}9$, $\beta_2 = 0{,}95$–$0{,}999$, $\lambda = 0{,}01$–$0{,}1$.
+- Trạng thái $m, v$ tốn 8 byte mỗi tham số ở FP32.
+?? Vì sao bước đầu tiên của Adam có độ lớn gần đúng bằng η?
+=> $\hat m_1 = g$ và $\hat v_1 = g^2$ nên $\hat m_1/\sqrt{\hat v_1} = \pm 1$.
+
+=== 9
+@goal Biết vai trò của warmup và decay
+@goal Viết công thức warmup + cosine và WSD
+@goal Chọn lịch phù hợp khi chưa biết trước tổng số bước
+## Vì sao không giữ learning rate cố định
+- **Warmup**: lúc đầu $v_t$ của Adam ước lượng còn nhiễu và trọng số ngẫu nhiên, bước lớn dễ nổ.
+- **Decay**: cuối quá trình cần bước nhỏ để lắng xuống đáy thay vì dao động quanh nó.
+## Warmup + cosine
+$$ \eta_t = \begin{cases} \eta_{\max}\,\dfrac{t}{T_w} & t < T_w \\[2mm] \eta_{\min} + \dfrac{\eta_{\max}-\eta_{\min}}{2}\Big(1+\cos\pi\dfrac{t-T_w}{T-T_w}\Big) & t \ge T_w \end{cases} $$
+## WSD: Warmup – Stable – Decay
+Giữ $\eta$ phẳng rồi chỉ hạ ở đoạn cuối. Không cần chốt $T$ từ đầu, có thể train tiếp từ cuối đoạn phẳng.
+!fig plot | Ba lịch với 1000 bước, warmup 100 bước
+cosine = x<100 ? x/100 : 0.5*(1+cos(PI*(x-100)/900))
+WSD = x<100 ? x/100 : (x<800 ? 1 : 1-(x-800)/200)
+bậc thang = x<100 ? x/100 : (x<600 ? 1 : (x<850 ? 0.3 : 0.1))
+@x 0 1000 bước t
+@y η / η_max
+!end
+~~~py schedule.py
+import math
+
+def lr_at(t, T=1000, Tw=100, peak=3e-4, floor=3e-5):
+    if t < Tw:
+        return peak * t / Tw
+    p = (t - Tw) / (T - Tw)
+    return floor + 0.5 * (peak - floor) * (1 + math.cos(math.pi * p))
+
+for t in (0, 50, 100, 550, 1000):
+    print(f"bước {t:4d}: lr = {lr_at(t):.2e}")
+~~~
+~~~out
+bước    0: lr = 0.00e+00
+bước   50: lr = 1.50e-04
+bước  100: lr = 3.00e-04
+bước  550: lr = 1.65e-04
+bước 1000: lr = 3.00e-05
+~~~
+## Lỗi hay gặp
+- Đếm bước theo micro-batch thay vì bước optimizer khi dùng gradient accumulation, khiến lịch chạy nhanh gấp nhiều lần.
+- Resume từ checkpoint mà không lưu trạng thái scheduler, warmup chạy lại từ đầu.
+- Đặt $T$ ngắn hơn số bước thật làm $\eta$ quay đầu tăng theo cosine.
+?? Ở giữa giai đoạn cosine (p = 0,5), η bằng bao nhiêu?
+=> $\cos(\pi/2)=0$ nên $\eta = (\eta_{\max}+\eta_{\min})/2$.
+
+=== 10
+@goal Đọc được trị riêng của Hessian như độ cong
+@goal Ước lượng trị riêng lớn nhất mà không dựng Hessian
+@goal Hiểu giả thuyết cực tiểu phẳng và giới hạn của nó
+## Xấp xỉ bậc hai
+$$ L(\boldsymbol\theta+\boldsymbol\delta) \approx L(\boldsymbol\theta) + \nabla L^\top\boldsymbol\delta + \tfrac12\,\boldsymbol\delta^\top \mathbf H\,\boldsymbol\delta, \qquad H_{ij} = \frac{\partial^2 L}{\partial\theta_i\partial\theta_j} $$
+Trị riêng $\lambda_i$ của $\mathbf H$ là độ cong theo hướng riêng tương ứng.
+| Dấu các trị riêng (tại điểm gradient = 0) | Đó là |
+| đều dương | cực tiểu địa phương |
+| đều âm | cực đại |
+| lẫn lộn | điểm yên ngựa — rất phổ biến trong mạng sâu |
+## Phẳng và nhọn
+Nếu loss tập test lệch nhẹ so với train, cực tiểu **nhọn** bị tăng loss nhiều hơn cực tiểu **phẳng**.
+!fig plot | Cùng độ lệch nhỏ: thung lũng nhọn trả giá đắt hơn
+nhọn = 20*pow(x,2)
+phẳng = 2*pow(x,2)
+nhọn khi bị lệch = 20*pow(x-0.25,2)
+phẳng khi bị lệch = 2*pow(x-0.25,2)
+@x -0.6 0.8 tham số θ
+@y loss
+@ymax 6
+!end
+!! Đây là trực giác hữu ích chứ chưa phải định luật: đổi cách tham số hoá có thể làm một cực tiểu "nhọn hơn" mà hàm mạng không đổi.
+## Lấy λ lớn nhất bằng tích Hessian–vector
+Không cần $\mathbf H$, chỉ cần hai lần gradient:
+$$ \mathbf H\mathbf v \approx \frac{\nabla L(\boldsymbol\theta+h\mathbf v) - \nabla L(\boldsymbol\theta-h\mathbf v)}{2h} $$
+~~~py power_iteration.py
+import numpy as np
+A = np.array([[4.0, 1.0], [1.0, 2.0]])
+grad = lambda x: A @ x                      # loss = 0.5 x^T A x
+
+def hvp(x, v, h=1e-4):
+    return (grad(x + h * v) - grad(x - h * v)) / (2 * h)
+
+x, v = np.zeros(2), np.array([1.0, 0.0])
+for _ in range(30):
+    w = hvp(x, v)
+    v = w / np.linalg.norm(w)
+
+print("lambda_max ≈", round(float(v @ hvp(x, v)), 4))
+print("đáp án thật =", round(float(np.linalg.eigvalsh(A)[-1]), 4))
+~~~
+~~~out
+lambda_max ≈ 4.4142
+đáp án thật = 4.4142
+~~~
+Liên hệ với bài 7: $\lambda_{\max}$ quyết định learning rate tối đa. Kỹ thuật như SAM chủ động tìm vùng phẳng bằng cách tối thiểu loss ở điểm xấu nhất lân cận.
+?? Tại điểm dừng, Hessian có trị riêng 3 và −1. Đó là gì?
+=> Điểm yên ngựa: đi theo hướng ứng với −1 thì loss còn giảm.
+
+=== 11
+@goal Áp dụng định lý Bayes và tránh bỏ quên tỉ lệ nền
+@goal Thấy weight decay như prior Gauss trong MAP
+@goal Đo hiệu chuẩn bằng ECE và sửa bằng temperature scaling
+## Bayes
+$$ \underbrace{p(\theta\mid D)}_{\text{posterior}} = \frac{\overbrace{p(D\mid\theta)}^{\text{likelihood}}\;\overbrace{p(\theta)}^{\text{prior}}}{p(D)} $$
+Ví dụ tung đồng xu được 7 ngửa 3 sấp, prior $\mathrm{Beta}(2,2)$ cho posterior $\mathrm{Beta}(9,5)$:
+!fig plot | Dữ liệu kéo niềm tin từ prior về phía likelihood
+prior Beta(2,2) = 6*x*(1-x)
+likelihood (chuẩn hoá) = 1320*pow(x,7)*pow(1-x,3)
+posterior Beta(9,5) = 6435*pow(x,8)*pow(1-x,4)
+@x 0 1 xác suất ngửa θ
+@y mật độ
+!end
+## MLE và MAP
+$$ \theta_{\text{MLE}} = \arg\max_\theta \log p(D\mid\theta), \qquad \theta_{\text{MAP}} = \arg\max_\theta \big[\log p(D\mid\theta) + \log p(\theta)\big] $$
+Prior Gauss $\theta\sim\mathcal N(0,\sigma^2)$ cho $-\log p(\theta) = \frac{\lVert\theta\rVert^2}{2\sigma^2} + C$: chính là phạt L2. Ví dụ đồng xu: MLE $=0{,}7$, MAP $= (9-1)/(14-2) = 2/3$.
+## Hiệu chuẩn (calibration)
+Model được hiệu chuẩn nếu trong số các câu nó tự tin 80% thì đúng khoảng 80%.
+$$ \mathrm{ECE} = \sum_{b=1}^{B}\frac{|S_b|}{N}\,\big|\mathrm{acc}(S_b)-\mathrm{conf}(S_b)\big|, \qquad q_i = \mathrm{softmax}(z_i/T) $$
+> $T>1$ làm xác suất bớt cực đoan. $T$ không đổi lớp dự đoán, nên không đổi accuracy.
+~~~py calibration.py
+import numpy as np
+rng = np.random.default_rng(0)
+
+# Nhãn sinh từ logits thật, model lại tự tin gấp 3 lần
+z_true = rng.standard_normal((20000, 3))
+p = np.exp(z_true) / np.exp(z_true).sum(1, keepdims=True)
+y = (p.cumsum(1) > rng.random((20000, 1))).argmax(1)
+z_model = 3 * z_true
+
+def ece(T, bins=10):
+    q = np.exp(z_model / T)
+    q /= q.sum(1, keepdims=True)
+    conf, ok = q.max(1), q.argmax(1) == y
+    idx = np.minimum((conf * bins).astype(int), bins - 1)
+    return sum(abs(ok[idx == b].mean() - conf[idx == b].mean()) * (idx == b).mean()
+               for b in range(bins) if (idx == b).any())
+
+for T in (1.0, 2.0, 3.0, 4.0):
+    print(f"T={T}: ECE={ece(T):.4f}")
+~~~
+~~~out
+T=1.0: ECE=0.2191
+T=2.0: ECE=0.0850
+T=3.0: ECE=0.0047
+T=4.0: ECE=0.0566
+~~~
+!! Chọn $T$ trên tập validation, không chọn trên test.
+?? Bệnh hiếm 1%, xét nghiệm nhạy 99%, dương tính giả 5%. Dương tính thì xác suất có bệnh?
+=> $\dfrac{0{,}99\times0{,}01}{0{,}99\times0{,}01+0{,}05\times0{,}99} = \dfrac{1}{6} \approx 16{,}7\%$.
+
+=== 12
+@goal Dùng sai phân trung tâm để kiểm gradient
+@goal Chọn bước h hợp lý
+@goal Đánh giá bằng sai số tương đối
+## Ý tưởng
+Đạo hàm là độ dốc; ta đo độ dốc bằng cách nhích $\theta$ một chút và xem loss đổi bao nhiêu.
+$$ \underbrace{\frac{f(x+h)-f(x)}{h}}_{\text{tiến: sai số } O(h)} \qquad \underbrace{\frac{f(x+h)-f(x-h)}{2h}}_{\text{trung tâm: sai số } O(h^2)} $$
+!fig plot | Cát tuyến trung tâm (quanh x = 1) song song với tiếp tuyến hơn hẳn
+f(x) = x² = x*x
+tiếp tuyến tại 1 = 2*x-1
+cát tuyến tiến h = 0,8 = 2.8*x-1.8
+cát tuyến trung tâm = 2*x-0.36
+@x 0.2 2 x
+@y f
+!end
+## h nhỏ quá cũng sai
+Sai số gồm hai phần: **cắt cụt** (giảm khi $h$ nhỏ) và **làm tròn** (tăng khi $h$ nhỏ, cỡ $\varepsilon_{\text{máy}}/h$).
+!fig plot | Sai số của sai phân trung tâm có hình chữ V (FP64, mô hình lý thuyết)
+tổng sai số = x*x/6 + 1.1e-16/x
+@x 1e-9 1e-1 bước h
+@logx
+@logy
+@y sai số
+!end
+~~~py gradcheck.py
+import numpy as np
+f = np.sin
+x, true = 1.0, np.cos(1.0)
+
+for h in (1e-1, 1e-3, 1e-5, 1e-8, 1e-11):
+    fwd = (f(x + h) - f(x)) / h
+    cen = (f(x + h) - f(x - h)) / (2 * h)
+    print(f"h={h:.0e}  tiến={abs(fwd-true):.1e}  trung tâm={abs(cen-true):.1e}")
+~~~
+~~~out
+h=1e-01  tiến=4.3e-02  trung tâm=9.0e-04
+h=1e-03  tiến=4.2e-04  trung tâm=9.0e-08
+h=1e-05  tiến=4.2e-06  trung tâm=1.1e-11
+h=1e-08  tiến=3.0e-09  trung tâm=2.6e-09
+h=1e-11  tiến=1.2e-06  trung tâm=1.2e-06
+~~~
+## Tiêu chí đạt
+$$ \text{rel} = \frac{\lVert g_{\text{giải tích}} - g_{\text{số}}\rVert}{\lVert g_{\text{giải tích}}\rVert + \lVert g_{\text{số}}\rVert + 10^{-12}} $$
+| rel (FP64) | Kết luận |
+| $< 10^{-7}$ | tốt |
+| $10^{-7}$ đến $10^{-4}$ | đáng ngờ, xem lại chỗ không trơn |
+| $> 10^{-4}$ | gần như chắc chắn sai |
+## Lỗi hay gặp
+- Kiểm bằng FP32: nhiễu làm tròn che mất lỗi thật.
+- Để dropout hoặc nhiễu ngẫu nhiên bật: hai lần gọi $f$ cho hai hàm khác nhau.
+- Kiểm ngay tại điểm gãy của ReLU.
+?? Mô hình có 1 triệu tham số, kiểm toàn bộ cần bao nhiêu lần forward?
+=> 2 triệu lần. Thực tế chỉ kiểm ngẫu nhiên vài chục tham số mỗi lớp.

@@ -1,0 +1,454 @@
+=== 1
+@goal Biết dữ liệu tổng hợp dùng khi nào
+@goal Hiểu model collapse và cách tránh
+## Vì sao tạo dữ liệu
+Thiếu dữ liệu cho tác vụ hiếm, hoặc dữ liệu thật chứa thông tin nhạy cảm.
+## Model collapse
+Train thế hệ sau **chỉ** trên đầu ra thế hệ trước: phần đuôi hiếm của phân bố mất dần.
+!fig flow | Vòng khép kín làm mất đa dạng
+model thế hệ n
+sinh dữ liệu (thiên về thứ phổ biến)
+train thế hệ n+1
+lặp lại: đuôi phân bố biến mất
+!end
+~~~py collapse.py
+import numpy as np
+rng = np.random.default_rng(0)
+data = rng.standard_normal(200)
+for gen in range(1, 41):
+    data = rng.normal(data.mean(), data.std(), 200)   # "học" rồi sinh lại
+    if gen in (1, 10, 20, 40):
+        print(f"thế hệ {gen:2d}: std={data.std():.3f} phạm vi={np.ptp(data):.2f}")
+~~~
+~~~out
+thế hệ  1: std=0.985 phạm vi=6.57
+thế hệ 10: std=0.928 phạm vi=4.22
+thế hệ 20: std=0.848 phạm vi=4.50
+thế hệ 40: std=0.854 phạm vi=4.97
+~~~
+Mô phỏng chỉ học trung bình và độ lệch chuẩn: sai số ước lượng tích luỹ qua các thế hệ.
+## Phòng tránh
+- Luôn giữ một phần dữ liệu **thật**.
+- Lọc và kiểm chứng trước khi dùng.
+- Đo đa dạng qua các đợt.
+!! Điều khoản sử dụng của nhiều dịch vụ model giới hạn việc dùng đầu ra để train model khác. Đọc trước khi sinh dữ liệu.
+?? Dữ liệu tổng hợp đã qua bộ kiểm chứng (ví dụ chạy test) có an toàn hơn không?
+=> Có, vì mỗi mẫu được neo vào một tiêu chuẩn ngoài model.
+
+=== 2
+@goal Tạo câu hỏi khó hơn theo các phép biến đổi
+@goal Lọc kết quả hỏng
+## Evol-Instruct
+Bắt đầu từ câu hỏi gốc, yêu cầu LLM "tiến hoá" nó.
+| Phép | Ví dụ |
+| thêm ràng buộc | "…nhưng chỉ dùng O(1) bộ nhớ" |
+| đào sâu | hỏi nguyên nhân, không chỉ cách làm |
+| cụ thể hoá | thay khái niệm chung bằng trường hợp riêng |
+| tăng bước suy luận | ghép hai bài |
+| mở rộng chủ đề | câu cùng độ khó, miền khác |
+!fig cycle | Vòng tiến hoá có cổng lọc
+chọn câu hỏi trong kho
+LLM biến đổi theo một phép
+lọc :: trả lời được, không trùng, không vô nghĩa
+thêm vào kho
+!end
+## Lọc bắt buộc
+~~~py evolve_filter.py
+def keep(old, new):
+    a, b = set(old.lower().split()), set(new.lower().split())
+    overlap = len(a & b) / len(a | b)
+    if overlap > 0.85:
+        return False, "gần như không đổi"
+    if len(new.split()) > 3 * len(old.split()):
+        return False, "phình quá dài"
+    return True, "ok"
+
+old = "Viết hàm sắp xếp một danh sách số"
+print(keep(old, "Viết hàm sắp xếp một danh sách số nhé"))
+print(keep(old, "Viết hàm sắp xếp ổn định một danh sách số mà không dùng sort có sẵn"))
+~~~
+~~~out
+(False, 'gần như không đổi')
+(True, 'ok')
+~~~
+!! Sau vài vòng, câu hỏi dễ trở nên rối rắm, mâu thuẫn. Đọc mẫu ngẫu nhiên ở mỗi vòng.
+?? Vì sao giới hạn số vòng tiến hoá?
+=> Lợi ích giảm dần, tỉ lệ câu vô nghĩa và không giải được tăng.
+
+=== 3
+@goal Dùng verifier để giữ lời giải đúng
+@goal Mô tả vòng STaR
+## Rejection sampling
+Sinh nhiều lời giải cho mỗi câu, **chỉ giữ** lời giải qua được bộ kiểm.
+$$ P(\text{có lời đúng}) = 1-(1-p)^N, \qquad \mathbb E[\text{mẫu cho 1 lời đúng}] = \frac1p $$
+!fig cycle | STaR: học từ chính lời giải đúng của mình
+model sinh chuỗi suy luận + đáp án
+giữ chuỗi có đáp án đúng
+fine-tune trên chúng
+model mới giải được thêm câu
+!end
+~~~py rejection.py
+import random
+rng = random.Random(0)
+questions = [rng.uniform(0.02, 0.7) for _ in range(1000)]   # độ khó khác nhau
+for N in (1, 4, 16):
+    got = sum(1 - (1 - p) ** N for p in questions) / len(questions)
+    print(f"N={N:2d}: phủ được {got:.0%} câu hỏi")
+~~~
+~~~out
+N= 1: phủ được 36% câu hỏi
+N= 4: phủ được 73% câu hỏi
+N=16: phủ được 93% câu hỏi
+~~~
+## Bẫy
+- Đáp án đúng nhờ **lý luận sai** vẫn lọt.
+- Chỉ giữ được câu dễ: tập train lệch về câu dễ.
+- Câu trắc nghiệm đoán bừa trúng: không nên dùng verifier kiểu này.
+?? Câu có p = 0,1, cần bao nhiêu mẫu để 90% có ít nhất một lời đúng?
+=> $1-0{,}9^N\ge 0{,}9 \Rightarrow N\ge 21{,}9$, tức 22.
+
+=== 4
+@goal Thiết kế hội thoại nhiều lượt có gọi công cụ
+@goal Kiểm tra tính nhất quán của dữ liệu
+## Cấu trúc một mẫu
+!fig flow | Một lượt có công cụ
+user hỏi
+assistant phát lời gọi công cụ (JSON)
+tool trả kết quả
+assistant trả lời dựa trên kết quả
+!end
+~~~json sample.json
+[
+ {"role": "user", "content": "Đơn A12 tới đâu rồi?"},
+ {"role": "assistant", "tool_calls": [{"id": "c1", "name": "track", "args": {"order": "A12"}}]},
+ {"role": "tool", "tool_call_id": "c1", "content": "{\"status\": \"đang giao\"}"},
+ {"role": "assistant", "content": "Đơn A12 đang được giao."}
+]
+~~~
+## Kiểm tự động
+~~~py validate.py
+def check(msgs):
+    pending = set()
+    for i, m in enumerate(msgs):
+        for c in m.get("tool_calls", []):
+            pending.add(c["id"])
+        if m["role"] == "tool":
+            if m["tool_call_id"] not in pending:
+                return f"tin {i}: kết quả không có lời gọi"
+            pending.remove(m["tool_call_id"])
+    return "hợp lệ" if not pending else f"thiếu kết quả cho {sorted(pending)}"
+
+call = {"role": "assistant", "tool_calls": [{"id": "c1"}]}
+print(check([call, {"role": "tool", "tool_call_id": "c1"}]))
+print(check([call]))
+~~~
+~~~out
+hợp lệ
+thiếu kết quả cho ['c1']
+~~~
+## Đa dạng cần có
+- Trường hợp **không** cần công cụ.
+- Công cụ trả lỗi hoặc rỗng: model phải báo thật, không bịa.
+- Thiếu tham số: model hỏi lại.
+- Kết quả công cụ chứa câu lệnh lạ: model coi là dữ liệu.
+?? Vì sao cần mẫu công cụ bị lỗi?
+=> Nếu chỉ thấy lời gọi thành công, model sẽ bịa kết quả khi gặp lỗi thật.
+
+=== 5
+@goal Dựng pipeline lọc nhiều tầng
+@goal Khử trùng theo ngữ nghĩa
+## Tầng lọc
+!fig flow | Rẻ trước, đắt sau
+luật cứng :: rỗng, quá ngắn, sai định dạng
+kiểm chứng :: chạy code, so đáp số
+trùng lặp :: chính xác, rồi ngữ nghĩa
+LLM chấm chất lượng :: đắt nhất
+!end
+## Trùng ngữ nghĩa
+Hai câu khác chữ nhưng cùng ý. Tính embedding, bỏ câu có cosine vượt ngưỡng với câu đã giữ.
+~~~py semantic_dedup.py
+import numpy as np
+
+def dedup(vectors, threshold):
+    kept = []
+    v = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+    for i in range(len(v)):
+        if all(v[i] @ v[j] < threshold for j in kept):
+            kept.append(i)
+    return kept
+
+E = np.array([[1, 0, 0], [0.99, 0.05, 0], [0, 1, 0], [0.7, 0.7, 0]], float)
+for t in (0.999, 0.95, 0.6):
+    print(f"ngưỡng {t}: giữ {dedup(E, t)}")
+~~~
+~~~out
+ngưỡng 0.999: giữ [0, 1, 2, 3]
+ngưỡng 0.95: giữ [0, 2, 3]
+ngưỡng 0.6: giữ [0, 2]
+~~~
+!! Ngưỡng phụ thuộc model embedding. Xem thử các cặp quanh ngưỡng trước khi chạy cả kho.
+## Lọc chống rò rỉ
+So với tập đánh giá: bỏ mọi mẫu train gần giống câu trong eval.
+?? Vì sao đặt LLM chấm điểm ở cuối?
+=> Đắt nhất; các tầng rẻ đã loại phần lớn rác.
+
+=== 6
+@goal Viết loss distillation có temperature
+@goal Phân biệt KL thuận và ngược
+## Học phân bố của thầy
+$$ \mathcal L = (1-\alpha)\,\mathrm{CE}(y, q) + \alpha\,T^2\,\mathrm{KL}(p^T\Vert q^T), \qquad p_i^T = \frac{e^{z_i/T}}{\sum_j e^{z_j/T}} $$
+> $T^2$ giữ độ lớn gradient của phần mềm tương đương khi đổi $T$.
+!fig bars | Temperature làm lộ quan hệ giữa các lớp (xác suất %, T = 4)
+@unit %
+mèo (T=1) = 93.6
+hổ (T=1) = 4.7
+xe (T=1) = 1.7
+mèo (T=4) = 54.3
+hổ (T=4) = 25.7
+xe (T=4) = 20
+!end
+~~~py distill.py
+import numpy as np
+z = np.array([6.0, 3.0, 2.0])
+
+def soft(z, T):
+    e = np.exp(z / T)
+    return e / e.sum()
+
+for T in (1, 4):
+    print(f"T={T}:", np.round(soft(z, T) * 100, 1))
+
+kl = lambda p, q: float((p * np.log(p / q)).sum())
+teacher = np.array([0.49, 0.02, 0.49])          # hai đỉnh
+middle, one = np.array([0.33, 0.34, 0.33]), np.array([0.96, 0.02, 0.02])
+for name, q in [("trải đều", middle), ("một đỉnh", one)]:
+    print(f"{name}: KL thuận {kl(teacher, q):.2f} | KL ngược {kl(q, teacher):.2f}")
+~~~
+~~~out
+T=1: [93.6  4.7  1.7]
+T=4: [54.3 25.7 20. ]
+trải đều: KL thuận 0.33 | KL ngược 0.70
+một đỉnh: KL thuận 1.24 | KL ngược 0.58
+~~~
+Khi thầy có hai đỉnh, KL thuận chuộng bản trải đều; KL ngược chuộng bám một đỉnh (MiniLLM dùng KL ngược).
+?? Vì sao "dark knowledge" hữu ích hơn nhãn cứng?
+=> Nó cho biết lớp sai nào "gần đúng", nhiều thông tin hơn một số 0/1.
+
+=== 7
+@goal So sánh distill CoT với distill logits
+@goal Kiểm chất lượng chuỗi suy luận
+## Dạy bằng lời giải
+Teacher viết từng bước; student học theo chuỗi đó. Chỉ cần văn bản, không cần logits.
+!fig compare | Hai cách chưng cất
+# Logit distillation
+cần truy cập logits
+cùng từ vựng
+tín hiệu dày mỗi token
+# CoT / sequence distillation
+chỉ cần API sinh chữ
+khác tokenizer vẫn được
+tín hiệu theo mẫu đã chọn
+!end
+## Lọc trước khi học
+1. Đáp án cuối đúng.
+2. Các bước không mâu thuẫn (chấm mẫu bằng người hoặc judge).
+3. Độ dài hợp lý với năng lực student.
+~~~py cot_filter.py
+import re
+rows = [("17*3 = 51. 51+4 = 55", 55), ("17*3 = 41. 41+14 = 55", 55), ("17*3 = 51. 51+4 = 54", 55)]
+
+for text, gold in rows:
+    steps_ok = all(eval(a) == int(b) for a, b in re.findall(r"(\d+[*+]\d+) = (\d+)", text))
+    final_ok = int(text.split("=")[-1]) == gold
+    print(f"{text:24s} bước đúng={steps_ok!s:5s} đáp án đúng={final_ok}")
+~~~
+~~~out
+17*3 = 51. 51+4 = 55     bước đúng=True  đáp án đúng=True
+17*3 = 41. 41+14 = 55    bước đúng=False đáp án đúng=True
+17*3 = 51. 51+4 = 54     bước đúng=False đáp án đúng=False
+~~~
+Dòng thứ hai ra đúng đáp số bằng hai bước sai: chỉ kiểm đáp số sẽ bỏ lọt.
+!! Student nhỏ bắt chước được giọng suy luận mà không có năng lực tương ứng. Đo trên bài mới, không phải bài giống train.
+?? Khi nào chuỗi quá dài gây hại?
+=> Student nhỏ dễ lạc giữa chừng, và chi phí sinh tăng.
+
+=== 8
+@goal Xử lý chưng cất khi từ vựng khác nhau
+@goal Chọn chiến lược phù hợp
+## Vấn đề
+Teacher và student cắt chữ khác nhau nên phân bố token **không cùng chỉ số**, không tính KL trực tiếp được.
+!fig compare | Cùng một từ, hai cách cắt
+# Teacher
+ng + ôn + ngữ
+3 phân bố
+# Student
+ngôn + _ngữ
+2 phân bố
+!end
+## Cách xử lý
+| Cách | Ý tưởng | Lưu ý |
+| Sequence-level | học văn bản teacher sinh | đơn giản nhất |
+| Căn theo ký tự/từ | gộp xác suất theo ranh giới chung | phức tạp |
+| Chiếu từ vựng | ánh xạ phần token chung | mất phần riêng |
+| Feature distillation | khớp hidden state qua lớp chiếu | cần trọng số teacher |
+$$ \mathcal L_{\text{feat}} = \lVert P\,h_s - h_t\rVert^2 $$
+~~~py boundaries.py
+def bounds(tokens):
+    out, n = set(), 0
+    for t in tokens:
+        n += len(t); out.add(n)
+    return out
+
+t = ["ng", "ôn", " ngữ"]
+s = ["ngôn", " ngữ"]
+print("ranh giới chung:", sorted(bounds(t) & bounds(s)))
+~~~
+~~~out
+ranh giới chung: [4, 8]
+~~~
+Chỉ so được tại các vị trí ranh giới chung.
+?? Đơn giản nhất nên làm gì?
+=> Sinh văn bản bằng teacher rồi train student trên văn bản đó với tokenizer của student.
+
+=== 9
+@goal Hiểu vì sao hard negative quan trọng
+@goal Khai thác mà không lấy nhầm positive
+## Negative dễ không dạy gì
+Câu lạc đề đã xa sẵn: loss gần 0. **Hard negative** giống bề ngoài nhưng sai.
+$$ \mathcal L = \max\big(0,\ s(q,d^-) - s(q,d^+) + m\big) $$
+!fig svg | Negative khó nằm sát câu hỏi, negative dễ ở xa
+@h 210
+<circle cx="220" cy="105" r="80" fill="none" stroke="#dbe5f5" stroke-width="2"/>
+<circle cx="220" cy="105" r="8" fill="#0f172a"/>
+<text x="220" y="132" text-anchor="middle" font-size="13" fill="#0f172a">câu hỏi q</text>
+<circle cx="260" cy="70" r="7" fill="#15803d"/>
+<text x="272" y="62" font-size="13" fill="#15803d">d+ đúng</text>
+<circle cx="165" cy="70" r="7" fill="#b91c1c"/>
+<text x="153" y="55" text-anchor="end" font-size="13" fill="#b91c1c">negative khó</text>
+<circle cx="390" cy="180" r="7" fill="#475569"/>
+<text x="380" y="200" text-anchor="end" font-size="13" fill="#475569">negative dễ</text>
+!end
+~~~py triplet.py
+def loss(pos, neg, margin=0.2):
+    return max(0.0, neg - pos + margin)
+
+print("negative dễ :", round(loss(0.8, 0.1), 2))
+print("negative khó:", round(loss(0.8, 0.75), 2))
+~~~
+~~~out
+negative dễ : 0.0
+negative khó: 0.15
+~~~
+## Khai thác
+1. Lấy top-K của BM25 hoặc model hiện tại cho mỗi câu hỏi.
+2. Bỏ tài liệu đúng đã biết.
+3. Kiểm (người/LLM) vì một số "negative" thực ra đúng.
+!! Đẩy xa một tài liệu đúng bị gắn nhầm làm model học sai. Với hard negative, false negative là rủi ro lớn nhất.
+?? Vì sao khai thác lại bằng model mới sau mỗi đợt?
+=> Model đã học hết negative cũ; cần những cái nó đang nhầm.
+
+=== 10
+@goal Ghi nguồn gốc từng mẫu
+@goal Kiểm giấy phép trước khi dùng
+## Data provenance
+Mỗi mẫu cần trả lời: từ đâu, giấy phép gì, ai tạo, đã qua bước nào.
+~~~json record.json
+{"id": "s-00017", "source": "wiki-vi", "license": "CC BY-SA 4.0",
+ "created_by": "human", "steps": ["dedup-v2", "pii-mask-v1"]}
+~~~
+!fig flow | Cổng kiểm trước khi đưa vào tập train
+có nguồn rõ ràng?
+giấy phép cho phép mục đích này?
+có PII hoặc bí mật?
+đạt: đưa vào, ghi log || không: loại, ghi lý do
+!end
+## Các loại giấy phép hay gặp
+| Loại | Điều cần chú ý |
+| CC BY | ghi công |
+| CC BY-SA | chia sẻ tương tự |
+| CC BY-NC | không thương mại |
+| MIT/Apache (code) | giữ thông báo bản quyền |
+| Không ghi | **không** mặc nhiên được dùng |
+~~~py license_gate.py
+ALLOW = {"CC0", "CC BY 4.0", "MIT", "Apache-2.0"}
+rows = [("a", "MIT"), ("b", "CC BY-NC 4.0"), ("c", None), ("d", "CC0")]
+print("được dùng:", [i for i, lic in rows if lic in ALLOW])
+~~~
+~~~out
+được dùng: ['a', 'd']
+~~~
+!! Quy định bản quyền cho dữ liệu huấn luyện khác nhau giữa các nước và đang thay đổi. Với sản phẩm thật, hỏi người phụ trách pháp lý.
+?? Nội dung công khai trên web có mặc nhiên được train không?
+=> Không nên mặc định vậy: công khai không đồng nghĩa với được cấp phép.
+
+=== 11
+@goal Đo độ đa dạng bằng entropy
+@goal Phát hiện vùng dữ liệu thiếu
+## Đa dạng đo được
+Phân cụm embedding rồi đo phân bố mẫu trên các cụm:
+$$ H = -\sum_{k=1}^{K} p_k\log p_k, \qquad H_{\text{chuẩn hoá}} = \frac{H}{\log K} $$
+!fig bars | Số mẫu mỗi cụm chủ đề (ví dụ)
+lập trình = 520
+toán = 260
+viết = 150
+pháp luật = 50
+y tế = 20
+!end
+~~~py diversity.py
+import math
+
+def norm_entropy(counts):
+    n = sum(counts)
+    return -sum(c / n * math.log(c / n) for c in counts if c) / math.log(len(counts))
+
+print("hiện tại :", round(norm_entropy([520, 260, 150, 50, 20]), 3))
+print("cân bằng :", round(norm_entropy([200] * 5), 3))
+print("lệch nặng:", round(norm_entropy([960, 10, 10, 10, 10]), 3))
+~~~
+~~~out
+hiện tại : 0.747
+cân bằng : 1.0
+lệch nặng: 0.139
+~~~
+## Dùng kết quả
+Sinh thêm cho cụm mỏng, giảm mẫu ở cụm dày, và đối chiếu với phân bố câu hỏi **thật** của người dùng.
+!! Đa dạng cao không có nghĩa là đúng nhu cầu: phân bố mục tiêu là phân bố sử dụng thật, không phải chia đều.
+?? Entropy chuẩn hoá bằng 1 nghĩa là gì?
+=> Mẫu chia đều tuyệt đối trên các cụm.
+
+=== 12
+@goal Định danh bộ dữ liệu theo nội dung
+@goal Biết vai trò DVC và Hub
+## Version theo nội dung
+Tên "data_final_v2" không nói lên gì. Hash nội dung thì có:
+$$ \text{version} = \mathrm{hash}(\text{nội dung}) $$
+!fig flow | Dữ liệu lớn nằm ngoài git, con trỏ nằm trong git
+file dữ liệu
+tính hash
+git giữ file con trỏ nhỏ || kho (S3, Drive…) giữ dữ liệu thật
+!end
+~~~py dataset_hash.py
+import hashlib, json
+
+def version(rows):
+    h = hashlib.sha256()
+    for r in rows:
+        h.update(json.dumps(r, sort_keys=True, ensure_ascii=False).encode() + b"\n")
+    return h.hexdigest()[:12]
+
+v1 = [{"q": "1+1?", "a": "2"}]
+print(version(v1), version(v1) == version([{"a": "2", "q": "1+1?"}]))
+print(version(v1 + [{"q": "2+2?", "a": "4"}]))
+~~~
+~~~out
+e04b2255ee27 True
+cf7497ff3e47
+~~~
+| Công cụ | Hợp với |
+| DVC | gắn với repo git, tự chọn kho |
+| Hugging Face datasets | chia sẻ, có dataset card |
+| Git LFS | ít file lớn, ít thay đổi |
+## Dataset card
+Mục đích, nguồn, cách lọc, giấy phép, hạn chế đã biết, lịch sử phiên bản.
+?? Vì sao đổi thứ tự khoá JSON không đổi version ở ví dụ trên?
+=> Vì ta dùng `sort_keys=True`: chuẩn hoá trước khi băm. Đổi thứ tự **dòng** thì vẫn đổi.

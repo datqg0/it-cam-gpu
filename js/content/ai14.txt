@@ -1,0 +1,433 @@
+=== 1
+@goal Vẽ kiến trúc tham chiếu
+@goal Biết trách nhiệm từng khối
+## Sơ đồ
+!fig flow | Đường đi một yêu cầu
+client
+API: xác thực, rate limit
+gateway LLM: định tuyến, retry, đếm token
+điều phối: RAG, agent, guardrail
+model serving hoặc nhà cung cấp ngoài
+!end
+!fig compare | Những thứ chạy bên cạnh
+# Dữ liệu
+chỉ mục, cache
+lịch sử hội thoại
+# Quan sát
+trace, metric, log
+cảnh báo
+# Thay đổi
+registry prompt, config
+eval trong CI
+!end
+## Ngân sách độ trễ
+$$ T = \sum_{\text{bước tuần tự}} t_i + \max_{\text{nhánh song song}} t_j $$
+~~~py budget.py
+serial = {"xác thực": 10, "rerank": 80, "LLM TTFT": 500, "guardrail": 40}
+parallel = {"BM25": 30, "vector": 60}
+total = sum(serial.values()) + max(parallel.values())
+print(f"TTFT ước tính {total} ms; chạy tuần tự sẽ là {sum(serial.values()) + sum(parallel.values())} ms")
+~~~
+~~~out
+TTFT ước tính 690 ms; chạy tuần tự sẽ là 720 ms
+~~~
+!! Đừng dựng đủ mọi khối ngay ngày đầu. Bắt đầu với gateway, log và eval; thêm khi có số đo.
+?? Nên đặt rate limit ở đâu?
+=> Ở cửa vào, trước khi tốn tài nguyên model.
+
+=== 2
+@goal Version prompt như code
+@goal Rollback trong vài giây
+## Một phiên bản là cả bộ
+$$ \text{release} = (\text{prompt}, \text{model}, \text{tham số}, \text{công cụ}, \text{chỉ mục}) $$
+!fig flow | Phát hành và rollback
+tạo phiên bản bất biến
+chạy eval, đạt mới được gắn nhãn
+con trỏ "production" → v7
+sự cố: trỏ lại v6, không deploy code
+!end
+~~~py registry.py
+import hashlib, json
+store, pointer = {}, {"prod": None}
+
+def register(cfg):
+    v = hashlib.sha1(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:7]
+    store[v] = cfg
+    return v
+
+a = register({"prompt": "Trả lời ngắn.", "model": "m-1", "temp": 0.2})
+b = register({"prompt": "Trả lời chi tiết.", "model": "m-1", "temp": 0.2})
+pointer["prod"] = b
+print("đang chạy", pointer["prod"])
+pointer["prod"] = a
+print("rollback  ", pointer["prod"], "→", store[pointer["prod"]]["prompt"])
+~~~
+~~~out
+đang chạy f451219
+rollback   b417a35 → Trả lời ngắn.
+~~~
+!! Ghi version vào từng trace; không có nó thì không biết câu trả lời lỗi do bản nào. Ghim tên model cụ thể, tránh bí danh tự đổi.
+?? Vì sao phiên bản phải bất biến?
+=> Sửa tại chỗ thì rollback và điều tra đều vô nghĩa.
+
+=== 3
+@goal Retry có exponential backoff và jitter
+@goal Fallback khi nhà cung cấp lỗi
+## Retry đúng cách
+$$ t_n = \mathrm{random}\big(0, \min(t_{\max}, t_0\cdot 2^n)\big) $$
+!fig plot | Thời gian chờ tối đa tăng gấp đôi rồi chạm trần
+trần chờ (giây) = min(30, pow(2,x))
+@x 0 7 lần thử
+@y giây
+!end
+| Lỗi | Retry? |
+| 429, 503, timeout | có, có backoff |
+| 400, 401 | không |
+| đã stream một phần | cẩn thận, người dùng đã thấy |
+~~~py fallback.py
+import random
+random.seed(1)
+
+def call(provider):
+    if provider == "chính":
+        raise TimeoutError
+    return f"trả lời từ {provider}"
+
+def gateway(providers, tries=2):
+    for p in providers:
+        for n in range(tries):
+            try:
+                return call(p)
+            except TimeoutError:
+                print(f"{p} lỗi lần {n+1}, chờ {random.uniform(0, 2**n):.2f}s")
+    return "chế độ suy giảm"
+
+print(gateway(["chính", "dự phòng"]))
+~~~
+~~~out
+chính lỗi lần 1, chờ 0.13s
+chính lỗi lần 2, chờ 1.69s
+trả lời từ dự phòng
+~~~
+!! Retry ở nhiều tầng nhân nhau: 3 tầng, mỗi tầng 3 lần là 27 lời gọi vào một dịch vụ đang yếu.
+?? Vì sao cần jitter?
+=> Để các client không cùng thử lại một lúc.
+
+=== 4
+@goal Định tuyến theo độ khó
+@goal Tính tiết kiệm và rủi ro
+## Ý tưởng
+!fig flow | Cascade
+model nhỏ trả lời
+kiểm: định dạng, điểm tin cậy, verifier
+đạt → trả || không đạt → gọi model lớn
+!end
+$$ \bar c = c_{\text{nhỏ}} + (1-h)\,c_{\text{lớn}} $$
+> $h$ là tỉ lệ model nhỏ xử lý đạt.
+~~~py routing.py
+small, large = 0.15, 3.0      # USD / 1M token, giả định
+for h in (0.0, 0.5, 0.8):
+    cost = small + (1 - h) * large
+    print(f"h={h:.0%}: {cost:.2f} USD (so với {large:.2f} dùng toàn model lớn)")
+print("hoà vốn khi h >", f"{small / large:.0%}")
+~~~
+~~~out
+h=0%: 3.15 USD (so với 3.00 dùng toàn model lớn)
+h=50%: 1.65 USD (so với 3.00 dùng toàn model lớn)
+h=80%: 0.75 USD (so với 3.00 dùng toàn model lớn)
+hoà vốn khi h > 5%
+~~~
+!fig plot | Chi phí trung bình theo tỉ lệ model nhỏ xử lý được
+cascade = 0.15+(1-x)*3
+toàn model lớn = 3
+@x 0 1 h
+@y USD/1M
+!end
+!! Điểm nguy hiểm là model nhỏ trả lời **sai mà qua được kiểm**. Đo chất lượng theo từng tuyến, không chỉ chi phí.
+?? Cascade làm tăng độ trễ khi nào?
+=> Khi phải gọi cả hai model. Router quyết định trước tránh được nhưng cần phân loại chính xác.
+
+=== 5
+@goal Cache theo ngữ nghĩa có ngưỡng an toàn
+@goal Vô hiệu cache khi dữ liệu đổi
+## Hai câu khác chữ, cùng ý
+!fig flow | Tra cache
+embedding câu hỏi
+tìm câu gần nhất cùng phạm vi quyền
+cosine ≥ ngưỡng và còn hạn? → trả cache || không → gọi LLM, lưu lại
+!end
+~~~py semantic_cache.py
+import numpy as np
+cache = [{"v": np.array([1.0, 0.0]), "scope": "cty-a", "ver": 3, "ans": "12 ngày"}]
+
+def lookup(q, scope, ver, th=0.95):
+    for c in cache:
+        cos = q @ c["v"] / (np.linalg.norm(q) * np.linalg.norm(c["v"]))
+        if c["scope"] == scope and c["ver"] == ver and cos >= th:
+            return c["ans"]
+    return None
+
+near = np.array([0.99, 0.08])
+print(lookup(near, "cty-a", 3), "|", lookup(near, "cty-b", 3), "|", lookup(near, "cty-a", 4))
+~~~
+~~~out
+12 ngày | None | None
+~~~
+## Rủi ro
+"Nghỉ phép **có** lương" và "nghỉ phép **không** lương" rất gần nhau về embedding.
+$$ \text{khoá} = (\text{tenant}, \text{quyền}, \text{version tài liệu}, \text{version prompt}) $$
+!! Không cache câu trả lời phụ thuộc người dùng cụ thể hoặc thời điểm (số dư, trạng thái đơn).
+?? Tài liệu nguồn đổi thì làm gì?
+=> Tăng version hoặc xoá các mục phụ thuộc tài liệu đó.
+
+=== 6
+@goal Cài token bucket
+@goal Chia công bằng giữa tenant
+## Token bucket
+Xô chứa tối đa $C$, nạp $r$ đơn vị mỗi giây; yêu cầu tốn bao nhiêu thì lấy bấy nhiêu.
+$$ \text{mức}(t) = \min\big(C,\ \text{mức}(t_0) + r\,(t-t_0)\big) - \text{chi phí} $$
+~~~py token_bucket.py
+class Bucket:
+    def __init__(self, cap, rate):
+        self.cap, self.rate, self.level, self.t = cap, rate, cap, 0.0
+    def allow(self, now, cost):
+        self.level = min(self.cap, self.level + (now - self.t) * self.rate)
+        self.t = now
+        if cost <= self.level:
+            self.level -= cost
+            return True
+        return False
+
+b = Bucket(cap=10000, rate=100)      # token LLM
+for now, cost in [(0, 8000), (1, 5000), (40, 5000)]:
+    print(f"t={now:2d}s xin {cost}: {'cho' if b.allow(now, cost) else 'từ chối'}")
+~~~
+~~~out
+t= 0s xin 8000: cho
+t= 1s xin 5000: từ chối
+t=40s xin 5000: cho
+~~~
+!fig bars | Giới hạn theo nhiều trục
+RPM: số yêu cầu mỗi phút = 60
+Nghìn token mỗi phút = 40
+Yêu cầu đồng thời = 8
+!end
+## Đa khách hàng
+Mỗi tenant một bucket, ngân sách ngày, hàng đợi riêng để một khách lớn không làm nghẽn khách khác.
+!! Trước khi gọi chỉ biết token vào; giữ chỗ theo `max_tokens` rồi hoàn lại phần thừa.
+?? Vì sao đếm yêu cầu là chưa đủ với LLM?
+=> Một yêu cầu 100 nghìn token tốn gấp hàng trăm lần yêu cầu ngắn.
+
+=== 7
+@goal Thiết kế trace nhiều span
+@goal Tìm bước chậm
+## Trace và span
+Một yêu cầu là một **trace**; mỗi bước là một **span** có cha.
+!fig gantt | Trace một yêu cầu RAG (ms/10)
+@x thời gian
+api : 0-95 tổng
+truy xuất : 2-10 search
+rerank : 10-20 rerank
+LLM : 20-90 generate
+guardrail : 90-95 check
+!end
+~~~py trace.py
+spans = [("api", None, 0, 950), ("search", "api", 20, 100), ("rerank", "api", 100, 200),
+         ("llm", "api", 200, 900), ("guard", "api", 900, 950)]
+children = [s for s in spans if s[1] == "api"]
+for name, _, a, b in sorted(children, key=lambda s: s[2] - s[3]):
+    print(f"{name:7s} {b-a:4d} ms ({(b-a)/950:.0%})")
+~~~
+~~~out
+llm      700 ms (74%)
+rerank   100 ms (11%)
+search    80 ms (8%)
+guard     50 ms (5%)
+~~~
+## Thuộc tính nên ghi
+model, version prompt, token vào/ra, chi phí, id tài liệu, mã lỗi, tenant.
+OpenTelemetry chuẩn hoá cách tạo và truyền `trace_id` giữa các dịch vụ.
+!! Prompt và câu trả lời có thể chứa PII: che hoặc chỉ lấy mẫu, đặt hạn lưu.
+?? Vì sao cần truyền trace id qua hàng đợi?
+=> Nếu không, phần xử lý bất đồng bộ tách thành trace rời.
+
+=== 8
+@goal Phát hiện drift bằng thống kê
+@goal Thu phản hồi có ích
+## Drift
+Đầu vào, tài liệu hoặc hành vi model thay đổi dần. Một thước đo cho phân bố nhóm câu hỏi:
+$$ \mathrm{PSI} = \sum_i (q_i - p_i)\ln\frac{q_i}{p_i} $$
+!fig bars | Tỉ lệ chủ đề: tháng trước và tháng này (%)
+@unit %
+nghỉ phép (trước) = 50
+nghỉ phép (nay) = 30
+bảo hiểm (trước) = 30
+bảo hiểm (nay) = 25
+chính sách mới (trước) = 20
+chính sách mới (nay) = 45
+!end
+~~~py psi.py
+import math
+def psi(p, q):
+    return sum((b - a) * math.log(b / a) for a, b in zip(p, q))
+
+print("ổn định:", round(psi([.5, .3, .2], [.49, .31, .2]), 4))
+print("đổi lớn:", round(psi([.5, .3, .2], [.3, .25, .45]), 4))
+~~~
+~~~out
+ổn định: 0.0005
+đổi lớn: 0.314
+~~~
+Quy ước hay dùng: trên khoảng 0,25 là đáng điều tra.
+## Tín hiệu phản hồi
+| Trực tiếp | Ngầm |
+| thích / không thích | hỏi lại câu tương tự |
+| sửa câu trả lời | bỏ giữa chừng, chuyển người |
+!! Người bấm phản hồi không đại diện cho tất cả. Kết hợp chấm mẫu ngẫu nhiên định kỳ.
+?? Drift đầu vào có chắc làm chất lượng giảm?
+=> Không; đó là tín hiệu để kiểm, cần đo chất lượng trực tiếp.
+
+=== 9
+@goal Phân biệt shadow và canary
+@goal Đặt tiêu chí tự rollback
+## Hai cách thử an toàn
+!fig compare | Người dùng có thấy kết quả mới không
+# Shadow
+nhận bản sao lưu lượng
+kết quả không trả ra
+so ngoại tuyến
+# Canary
+1% → 5% → 25% → 100%
+người dùng thật nhận
+theo dõi và rollback
+!end
+~~~py canary.py
+import hashlib
+def variant(user, pct):
+    return "mới" if int(hashlib.md5(user.encode()).hexdigest(), 16) % 100 < pct else "cũ"
+
+users = [f"u{i}" for i in range(10000)]
+for pct in (1, 5, 25):
+    print(f"{pct:2d}% → {sum(variant(u, pct) == 'mới' for u in users)} người")
+print("một người luôn cùng nhóm:", variant("u42", 25) == variant("u42", 25))
+~~~
+~~~out
+ 1% → 101 người
+ 5% → 492 người
+25% → 2470 người
+một người luôn cùng nhóm: True
+~~~
+$$ \text{rollback nếu } e_{\text{mới}} > e_{\text{cũ}} + \delta \text{ với đủ số mẫu} $$
+!! Shadow với agent phải chặn mọi hành động ghi, nếu không email bị gửi hai lần.
+?? Vì sao chia theo người dùng thay vì theo yêu cầu?
+=> Một người không bị nhảy qua lại giữa hai hành vi.
+
+=== 10
+@goal Tính chi phí theo nhóm người dùng
+@goal Chọn đòn bẩy cho từng nhóm
+## Chi phí không đều
+Một nhóm nhỏ thường tiêu phần lớn token.
+$$ C_u = \frac{t_{in}\,p_{in} + t_{out}\,p_{out}}{10^6}\times n_{\text{yêu cầu}} $$
+~~~py cohort.py
+cohorts = {"nhẹ": (900, 2000, 300, 30), "vừa": (90, 6000, 600, 200), "nặng": (10, 40000, 2000, 800)}
+rows = {k: n * m * (i * 3 + o * 15) / 1e6 for k, (n, i, o, m) in cohorts.items()}
+total = sum(rows.values())
+for k, v in rows.items():
+    print(f"{k:5s}: {cohorts[k][0]:3d} người, {v:7.0f} USD ({v/total:.0%})")
+~~~
+~~~out
+nhẹ  : 900 người,     284 USD (14%)
+vừa  :  90 người,     486 USD (25%)
+nặng :  10 người,    1200 USD (61%)
+~~~
+!fig bars | Tỉ trọng chi phí theo cohort (từ ví dụ)
+@unit %
+nhẹ (900 người) = 14
+vừa (90 người) = 25
+nặng (10 người) = 61
+!end
+| Đòn bẩy | Hợp với |
+| prompt caching | prompt dài lặp lại |
+| routing model nhỏ | câu dễ, lượng lớn |
+| batch bất đồng bộ | việc không gấp |
+| giới hạn và cảnh báo | người dùng nặng |
+?? Vì sao trung bình chi phí mỗi người gây hiểu lầm?
+=> Phân bố lệch mạnh: trung bình không giống ai cả.
+
+=== 11
+@goal Lập runbook cho OOM và API sập
+@goal Ưu tiên khôi phục trước
+## Runbook
+Viết sẵn: dấu hiệu, lệnh kiểm, cách giảm thiểu, người cần gọi.
+!fig flow | GPU OOM
+cảnh báo OOM / tiến trình khởi động lại
+giảm tải: hạ số yêu cầu đồng thời và độ dài tối đa
+rollback nếu vừa đổi cấu hình/model
+khôi phục dịch vụ, rồi mới tìm nguyên nhân gốc
+!end
+## Circuit breaker
+~~~py breaker.py
+class Breaker:
+    def __init__(self, limit=3, cool=30):
+        self.fails, self.limit, self.cool, self.open_at = 0, limit, cool, None
+    def state(self, now):
+        if self.open_at is None:
+            return "đóng"
+        return "nửa mở" if now - self.open_at >= self.cool else "mở"
+    def record(self, ok, now):
+        if ok:
+            self.fails, self.open_at = 0, None
+        else:
+            self.fails += 1
+            if self.fails >= self.limit:
+                self.open_at = now
+
+b = Breaker()
+for t in (1, 2, 3):
+    b.record(False, t)
+print(b.state(10), "|", b.state(40), end=" | ")
+b.record(True, 41)
+print(b.state(42))
+~~~
+~~~out
+mở | nửa mở | đóng
+~~~
+!! Sau sự cố viết postmortem không đổ lỗi: dòng thời gian, nguyên nhân, việc phòng ngừa có người nhận.
+?? Trạng thái "nửa mở" để làm gì?
+=> Cho vài yêu cầu thử; thành công mới mở lại toàn bộ.
+
+=== 12
+@goal Biến lỗi production thành ca kiểm thử
+@goal Giữ bộ golden không trùng lặp
+## Vòng quay
+!fig cycle | Flywheel dữ liệu
+thu trace có phản hồi xấu
+phân loại, che PII
+người viết đáp án đúng
+thêm vào golden set, sửa hệ thống
+!end
+~~~py to_golden.py
+golden = [{"q": "nghỉ ốm cần gì", "expect": "giấy xác nhận"}]
+
+def add(case):
+    key = " ".join(case["q"].lower().split())
+    if any(" ".join(g["q"].lower().split()) == key for g in golden):
+        return "trùng"
+    if not case.get("expect"):
+        return "thiếu đáp án"
+    golden.append(case)
+    return "đã thêm"
+
+print(add({"q": "Nghỉ ốm  cần gì", "expect": "x"}))
+print(add({"q": "lương tháng 13?", "expect": ""}))
+print(add({"q": "lương tháng 13?", "expect": "theo quy chế"}))
+~~~
+~~~out
+trùng
+thiếu đáp án
+đã thêm
+~~~
+$$ \text{tỉ lệ tái phát} = \frac{\text{lỗi đã có ca kiểm mà vẫn lặp}}{\text{tổng ca hồi quy}} $$
+!! Đừng đưa thẳng câu trả lời bị chê vào dữ liệu train. Phải có người xác nhận đáp án đúng, và có quyền dùng dữ liệu người dùng.
+?? Vì sao giữ riêng tập hồi quy và tập train?
+=> Train trên chính bộ kiểm thì bộ kiểm hết tác dụng.

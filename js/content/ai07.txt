@@ -1,0 +1,416 @@
+=== 1
+@goal Mô hình hoá so sánh cặp bằng xác suất
+@goal Liên hệ điểm thưởng với tỉ lệ thắng
+## Con người so sánh giỏi hơn chấm điểm
+Hỏi "câu nào tốt hơn" ổn định hơn hỏi "cho mấy điểm".
+## Bradley–Terry
+Mỗi câu trả lời có điểm ẩn $r$:
+$$ P(a \succ b) = \frac{e^{r_a}}{e^{r_a}+e^{r_b}} = \sigma(r_a-r_b) $$
+!fig plot | Xác suất a thắng theo chênh lệch điểm
+P(a thắng) = 1/(1+exp(-x))
+@x -6 6 r_a − r_b
+@y xác suất
+!end
+~~~py bradley_terry.py
+import numpy as np
+wins = np.array([[0, 8, 9], [2, 0, 7], [1, 3, 0]])   # wins[i][j]: i thắng j
+r = np.zeros(3)
+for _ in range(2000):
+    p = 1 / (1 + np.exp(-(r[:, None] - r[None, :])))
+    n = wins + wins.T
+    r += 0.05 * (wins - n * p).sum(1)
+    r -= r.mean()
+print("điểm ước lượng:", np.round(r, 2))
+~~~
+~~~out
+điểm ước lượng: [ 1.2  -0.18 -1.02]
+~~~
+> Chỉ **hiệu** điểm có nghĩa: cộng cùng một hằng số vào mọi điểm không đổi xác suất nên ta cố định trung bình bằng 0.
+## Giả định cần nhớ
+Mô hình giả định sở thích bắc cầu. Người đánh giá khác nhau, hoặc tiêu chí đổi theo câu hỏi, có thể tạo vòng A > B > C > A.
+?? Hai câu có điểm bằng nhau thì xác suất thắng là bao nhiêu?
+=> $\sigma(0) = 0{,}5$.
+
+=== 2
+@goal Viết loss của reward model
+@goal Nhận ra reward hacking
+## Huấn luyện reward model
+$$ \mathcal L = -\mathbb E\,\log\sigma\big(r_\phi(x,y_w) - r_\phi(x,y_l)\big) $$
+!fig flow | RLHF kinh điển
+SFT model
+thu cặp so sánh từ người
+train reward model
+tối ưu chính sách theo reward (có phạt KL)
+!end
+~~~py rm_loss.py
+import math
+for diff in (-2, 0, 2, 5):
+    print(f"r_w - r_l = {diff:2d}: loss = {math.log(1 + math.exp(-diff)):.3f}")
+~~~
+~~~out
+r_w - r_l = -2: loss = 2.127
+r_w - r_l =  0: loss = 0.693
+r_w - r_l =  2: loss = 0.127
+r_w - r_l =  5: loss = 0.007
+~~~
+## Reward hacking
+Chính sách tìm ra cách tăng điểm mà không tốt hơn thật.
+!fig plot | Điểm proxy tăng mãi, chất lượng thật quay đầu
+điểm reward model = 1-exp(-x/3)+0.04*x
+chất lượng thật = 1-exp(-x/3)-0.006*x*x
+@x 0 12 mức tối ưu
+@y điểm
+!end
+Biểu hiện: dài dòng, xu nịnh, định dạng loè loẹt, né trả lời.
+!! Khắc phục một phần: phạt KL so với SFT, kiểm soát độ dài, ensemble reward model, và cập nhật reward model bằng mẫu mới của chính sách.
+?? Vì sao đánh giá bằng chính reward model đã train là không đủ?
+=> Đó là thước đo đang bị tối ưu; cần người hoặc bộ kiểm độc lập.
+
+=== 3
+@goal Hiểu policy gradient, advantage và clipping
+@goal Vai trò phạt KL
+## Mục tiêu
+$$ \max_\theta\ \mathbb E_{y\sim\pi_\theta}\big[r(x,y)\big] - \beta\,\mathrm{KL}(\pi_\theta\Vert\pi_{\text{ref}}) $$
+## Clipping của PPO
+Tỉ số $\rho = \pi_\theta(a\mid s)/\pi_{\text{old}}(a\mid s)$, advantage $A$:
+$$ L = \mathbb E\,\min\big(\rho A,\ \mathrm{clip}(\rho, 1-\epsilon, 1+\epsilon)\,A\big) $$
+!fig plot | Với A > 0, lợi ích ngừng tăng khi ρ vượt 1 + ε = 1,2
+không clip = x
+PPO (A = +1) = min(x, min(max(x,0.8),1.2))
+@x 0 2 tỉ số ρ
+@y mục tiêu
+!end
+~~~py ppo_clip.py
+def obj(ratio, adv, eps=0.2):
+    clipped = min(max(ratio, 1 - eps), 1 + eps)
+    return min(ratio * adv, clipped * adv)
+
+for r in (0.5, 1.0, 1.5):
+    print(f"ρ={r}: A=+1 → {obj(r, 1):+.2f} | A=-1 → {obj(r, -1):+.2f}")
+~~~
+~~~out
+ρ=0.5: A=+1 → +0.50 | A=-1 → -0.80
+ρ=1.0: A=+1 → +1.00 | A=-1 → -1.00
+ρ=1.5: A=+1 → +1.20 | A=-1 → -1.50
+~~~
+Clipping ngăn một bước đẩy chính sách đi quá xa dựa trên dữ liệu cũ.
+## Trong thực tế
+Cần bốn model: chính sách, tham chiếu, reward, critic (ước lượng giá trị để tính advantage). Tốn bộ nhớ và nhạy siêu tham số.
+?? β lớn quá thì sao?
+=> Chính sách gần như không rời model tham chiếu, học được rất ít.
+
+=== 4
+@goal Viết loss DPO
+@goal Hiểu β điều chỉnh gì
+## Bỏ reward model
+Lời giải tối ưu của bài toán có phạt KL cho phép viết reward theo chính chính sách:
+$$ r(x,y) = \beta\log\frac{\pi_\theta(y\mid x)}{\pi_{\text{ref}}(y\mid x)} + \beta\log Z(x) $$
+Thay vào Bradley–Terry, $Z(x)$ triệt tiêu:
+$$ \mathcal L_{\text{DPO}} = -\mathbb E\,\log\sigma\Big(\beta\Big[\log\frac{\pi_\theta(y_w)}{\pi_{\text{ref}}(y_w)} - \log\frac{\pi_\theta(y_l)}{\pi_{\text{ref}}(y_l)}\Big]\Big) $$
+!fig flow | Một bước DPO
+batch (prompt, câu được chọn, câu bị loại)
+log-prob dưới π đang train || log-prob dưới π tham chiếu (đóng băng)
+margin giữa hai tỉ số
+loss sigmoid rồi backward
+!end
+~~~py dpo.py
+import math
+def dpo(lw, ll, rw, rl, beta=0.1):
+    margin = beta * ((lw - rw) - (ll - rl))
+    return math.log(1 + math.exp(-margin))
+
+print("chưa đổi gì        :", round(dpo(-50, -60, -50, -60), 3))
+print("chọn tăng, loại giảm:", round(dpo(-40, -70, -50, -60), 3))
+print("ngược hướng        :", round(dpo(-60, -50, -50, -60), 3))
+~~~
+~~~out
+chưa đổi gì        : 0.693
+chọn tăng, loại giảm: 0.127
+ngược hướng        : 2.127
+~~~
+!! Theo dõi cả hai log-prob. DPO có thể giảm loss chỉ bằng cách hạ câu bị loại, trong khi câu được chọn cũng tụt.
+?? Loss DPO lúc bắt đầu bằng bao nhiêu?
+=> $\ln 2 \approx 0{,}693$ vì chính sách trùng tham chiếu.
+
+=== 5
+@goal So sánh IPO, SimPO, ORPO
+@goal Biết mỗi biến thể sửa điều gì
+## Ba biến thể
+Đặt $h = \log\dfrac{\pi(y_w)}{\pi_{\text{ref}}(y_w)} - \log\dfrac{\pi(y_l)}{\pi_{\text{ref}}(y_l)}$.
+$$ \text{IPO: } \Big(h - \frac1{2\tau}\Big)^2 $$
+$$ \text{SimPO: } -\log\sigma\Big(\beta\Big[\tfrac{\log\pi(y_w)}{|y_w|} - \tfrac{\log\pi(y_l)}{|y_l|} - \gamma\Big]\Big) $$
+$$ \text{ORPO: } \mathcal L_{\text{SFT}}(y_w) - \lambda\log\sigma\Big(\log\frac{\mathrm{odds}(y_w)}{\mathrm{odds}(y_l)}\Big) $$
+!fig compare | Điểm khác biệt chính
+# IPO
+phạt bình phương
+margin không tăng vô hạn
+# SimPO
+không cần model tham chiếu
+chuẩn hoá theo độ dài
+# ORPO
+gộp SFT và preference
+một giai đoạn, không tham chiếu
+!end
+!fig plot | IPO kéo margin về một đích, DPO thì luôn muốn lớn hơn
+DPO = log(1+exp(-x))
+IPO (τ = 0,5) = 0.25*(x-1)*(x-1)
+@x -3 4 margin h
+@y loss
+!end
+~~~py simpo.py
+logp = {"dài": (-90.0, 180), "ngắn": (-30.0, 40)}
+for k, (lp, n) in logp.items():
+    print(f"{k}: tổng {lp}, trung bình mỗi token {lp / n:.2f}")
+~~~
+~~~out
+dài: tổng -90.0, trung bình mỗi token -0.50
+ngắn: tổng -30.0, trung bình mỗi token -0.75
+~~~
+Tính theo tổng thì câu ngắn "thắng"; chia theo độ dài thì câu dài lại cao hơn: đó là lý do SimPO chuẩn hoá.
+?? Phương pháp nào cần giữ thêm một model trong VRAM?
+=> DPO và IPO (model tham chiếu); SimPO, ORPO thì không.
+
+=== 6
+@goal Hiểu KTO dùng nhãn tốt/xấu đơn lẻ
+@goal Vai trò hàm giá trị không đối xứng
+## Không cần cặp
+KTO dùng từng câu gắn nhãn **được** hoặc **không** (nút thích, không thích).
+!fig compare | Loại dữ liệu
+# DPO
+(prompt, tốt hơn, kém hơn)
+cần cùng prompt
+# KTO
+(prompt, câu trả lời, 0/1)
+dễ thu từ sản phẩm
+!end
+Lấy cảm hứng từ lý thuyết triển vọng: người ta nhạy với mất hơn là được.
+$$ r = \log\frac{\pi_\theta(y\mid x)}{\pi_{\text{ref}}(y\mid x)}, \quad v = \begin{cases} \lambda_D\,\sigma(r - z) & \text{câu tốt} \\ \lambda_U\,\sigma(z - r) & \text{câu xấu} \end{cases} $$
+> Tối đa hoá $v$; $z$ là mốc tham chiếu ước lượng từ KL trung bình.
+~~~py kto.py
+import math
+sig = lambda t: 1 / (1 + math.exp(-t))
+z = 0.0
+for r in (-2, 0, 2):
+    print(f"r={r:+d}: giá trị nếu câu tốt {sig(r - z):.2f} | nếu câu xấu {sig(z - r):.2f}")
+~~~
+~~~out
+r=-2: giá trị nếu câu tốt 0.12 | nếu câu xấu 0.88
+r=+0: giá trị nếu câu tốt 0.50 | nếu câu xấu 0.50
+r=+2: giá trị nếu câu tốt 0.88 | nếu câu xấu 0.12
+~~~
+!! Phản hồi không thích trong sản phẩm lệch mạnh (chỉ người bực mới bấm). Cân bằng hai lớp bằng $\lambda_D, \lambda_U$ và kiểm mẫu.
+?? Khi nào KTO hợp hơn DPO?
+=> Khi chỉ có nhãn tốt/xấu rời rạc, không có cặp cùng prompt.
+
+=== 7
+@goal Phân biệt on-policy và off-policy
+@goal Lập vòng iterative DPO
+## Dữ liệu từ đâu
+**On-policy**: học trên mẫu do chính sách hiện tại sinh ra (PPO, GRPO). **Off-policy**: học trên tập cố định sinh bởi model khác (DPO thường).
+!fig cycle | Iterative DPO thu dữ liệu mới theo vòng
+chính sách hiện tại sinh nhiều câu cho mỗi prompt
+reward model hoặc người chọn cặp
+train DPO một đợt
+cập nhật chính sách (và tham chiếu)
+!end
+## Vì sao quan trọng
+Dữ liệu cũ mô tả lỗi của model **cũ**. Lỗi mới của model hiện tại không xuất hiện trong đó, nên không được sửa.
+$$ \mathrm{KL}(\pi_\theta \Vert \pi_{\text{data}}) \uparrow \;\Rightarrow\; \text{tín hiệu trong dữ liệu kém liên quan} $$
+~~~py on_policy.py
+import random
+rng = random.Random(0)
+quality = 0.0                     # "trình độ" của chính sách
+for it in range(1, 5):
+    cands = [quality + rng.gauss(0, 1) for _ in range(8)]
+    best = max(cands)
+    quality += 0.5 * (best - quality)
+    print(f"vòng {it}: chính sách đạt {quality:.2f}")
+~~~
+~~~out
+vòng 1: chính sách đạt 0.47
+vòng 2: chính sách đạt 1.29
+vòng 3: chính sách đạt 2.50
+vòng 4: chính sách đạt 3.61
+~~~
+Mô phỏng đơn giản: mỗi vòng học theo mẫu tốt nhất của chính nó nên tiến tiếp được.
+!! Lặp nhiều vòng với cùng một bộ chấm cũng khuếch đại thiên lệch của bộ chấm. Đo bằng tập độc lập sau mỗi vòng.
+?? DPO một lượt trên dữ liệu công khai là on hay off-policy?
+=> Off-policy.
+
+=== 8
+@goal Hiểu reward kiểm chứng được
+@goal Viết hàm chấm chặt chẽ
+## Khi đáp án kiểm được
+Toán có đáp số, code có test: không cần reward model.
+$$ R(x,y) = \begin{cases}1 & \text{kiểm tra đạt} \\ 0 & \text{không đạt}\end{cases} $$
+!fig flow | Vòng RLVR
+sinh lời giải
+trích đáp án theo định dạng quy định
+bộ kiểm tra :: so đáp số hoặc chạy unit test
+reward → cập nhật chính sách
+!end
+~~~py verifier.py
+import re
+from fractions import Fraction
+
+def reward(output, answer):
+    found = re.findall(r"<answer>(.*?)</answer>", output, re.S)
+    if len(found) != 1:
+        return 0
+    try:
+        return int(Fraction(found[0].strip().replace(",", ".")) == Fraction(answer))
+    except (ValueError, ZeroDivisionError):
+        return 0
+
+print(reward("... <answer>0,5</answer>", "1/2"))
+print(reward("<answer>1</answer> hoặc <answer>2</answer>", "2"))
+print(reward("đáp án là 2", "2"))
+~~~
+~~~out
+1
+0
+0
+~~~
+## Bẫy
+- Model in nhiều đáp án để trúng một: yêu cầu đúng **một** khối.
+- Sửa hoặc đoán theo unit test: giữ test ẩn, chạy trong sandbox.
+- Reward chỉ 0/1 khiến bài quá khó không có tín hiệu: bắt đầu từ bài vừa sức.
+!! Code sinh ra phải chạy trong sandbox không mạng, có giới hạn thời gian và bộ nhớ.
+?? Verifier sai 5% trường hợp thì RL học được gì?
+=> Học cả cách khai thác 5% đó nếu nó dễ đạt hơn giải đúng.
+
+=== 9
+@goal Hiểu advantage theo nhóm của GRPO
+@goal So với PPO
+## Không cần critic
+Với mỗi prompt sinh $G$ câu trả lời, dùng chính nhóm làm mốc so:
+$$ A_i = \frac{r_i - \mathrm{mean}(r_{1..G})}{\mathrm{std}(r_{1..G})} $$
+!fig flow | Một bước GRPO
+prompt
+sinh G = 4 câu trả lời
+chấm: 1, 0, 0, 1
+advantage: +1, −1, −1, +1
+tăng xác suất câu dương, giảm câu âm (có clip và phạt KL)
+!end
+~~~py grpo_adv.py
+import numpy as np
+for r in ([1, 0, 0, 1], [1, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0]):
+    r = np.array(r, float)
+    a = (r - r.mean()) / (r.std() + 1e-8)
+    print(r.astype(int), "→", np.round(a, 2))
+~~~
+~~~out
+[1 0 0 1] → [ 1. -1. -1.  1.]
+[1 0 0 0] → [ 1.73 -0.58 -0.58 -0.58]
+[1 1 1 1] → [0. 0. 0. 0.]
+[0 0 0 0] → [0. 0. 0. 0.]
+~~~
+Nhóm toàn đúng hoặc toàn sai cho advantage 0: **không học được gì** từ prompt đó.
+| | PPO | GRPO |
+| Critic | có | không |
+| Mẫu mỗi prompt | thường 1 | cả nhóm |
+| Bộ nhớ | lớn hơn | nhỏ hơn |
+| Chi phí sinh | thấp hơn | cao (G mẫu) |
+?? Vì sao câu đúng hiếm (1/4) nhận advantage lớn hơn?
+=> Độ lệch so với trung bình lớn hơn: $+1{,}73$ so với $+1$.
+
+=== 10
+@goal Phân biệt process và outcome reward
+@goal Chọn theo dữ liệu có được
+## Chấm đâu
+**ORM** chấm kết quả cuối. **PRM** chấm từng bước.
+!fig compare | Cùng một lời giải 4 bước, sai ở bước 2
+# ORM
+một điểm cho cả lời giải
+không biết sai ở đâu
+đúng đáp số do may vẫn được thưởng
+# PRM
+điểm từng bước
+chỉ ra bước 2
+cần nhãn bước, tốn công
+!end
+Tổng hợp điểm bước, hai cách hay dùng:
+$$ \text{score} = \min_t s_t \qquad \text{hoặc} \qquad \text{score} = \prod_t s_t $$
+~~~py prm_agg.py
+import math
+a = [0.98, 0.35, 0.99, 0.99]     # có một bước hỏng
+b = [0.80, 0.80, 0.80, 0.80]     # đều đặn
+for name, s in [("a", a), ("b", b)]:
+    print(f"{name}: trung bình {sum(s)/4:.2f} | min {min(s):.2f} | tích {math.prod(s):.2f}")
+~~~
+~~~out
+a: trung bình 0.83 | min 0.35 | tích 0.34
+b: trung bình 0.80 | min 0.80 | tích 0.41
+~~~
+Trung bình xếp a trên b, che mất bước sai; min và tích phạt đúng chỗ.
+!! PRM cũng bị hack: model viết bước "trông hợp lý" để lấy điểm.
+?? Tích điểm bất lợi cho loại lời giải nào?
+=> Lời giải dài: nhân nhiều số nhỏ hơn 1 thì tụt, dù mọi bước đều ổn.
+
+=== 11
+@goal Tính xác suất đúng khi lấy đa số
+@goal So best-of-N, voting và tìm kiếm cây
+## Dùng thêm compute lúc suy luận
+| Cách | Ý tưởng |
+| Best-of-N | sinh N, chọn theo reward/verifier |
+| Majority vote | sinh N, lấy đáp số xuất hiện nhiều nhất |
+| Tree search (MCTS) | mở rộng từng bước, quay lui |
+$$ P(\text{ít nhất một đúng}) = 1-(1-p)^N, \qquad P(\text{đa số đúng}) = \sum_{k>N/2}\binom{N}{k}p^k(1-p)^{N-k} $$
+!fig bars | p = 0,6 mỗi mẫu: xác suất đúng theo cách chọn
+@unit %
+1 mẫu = 60
+Đa số của 5 = 68.3
+Đa số của 11 = 75.3
+Đa số của 25 = 84.6
+5 mẫu + verifier hoàn hảo = 99
+!end
+~~~py voting.py
+from math import comb
+p = 0.6
+for n in (1, 5, 11, 25):
+    major = sum(comb(n, k) * p**k * (1-p)**(n-k) for k in range(n//2 + 1, n + 1))
+    print(f"N={n:2d}: verifier {1-(1-p)**n:.3f} | đa số {major:.3f}")
+~~~
+~~~out
+N= 1: verifier 0.600 | đa số 0.600
+N= 5: verifier 0.990 | đa số 0.683
+N=11: verifier 1.000 | đa số 0.753
+N=25: verifier 1.000 | đa số 0.846
+~~~
+!! Công thức đa số giả định các mẫu **độc lập**. Mẫu của cùng một model thường sai giống nhau, nên lợi ích thật nhỏ hơn. Nếu $p<0{,}5$ thì đa số còn làm tệ đi.
+?? MCTS đắt hơn best-of-N ở đâu?
+=> Nhiều lượt gọi model cho từng nút và cần hàm đánh giá trạng thái dở dang.
+
+=== 12
+@goal Theo dõi entropy và độ dài CoT
+@goal Phát hiện sụp đổ đa dạng và gian lận
+## Entropy của chính sách
+$$ H(\pi) = -\sum_a \pi(a)\log\pi(a) $$
+RL dễ làm $H$ tụt nhanh: các mẫu giống hệt nhau, nhóm GRPO mất phương sai.
+!fig plot | Minh hoạ hai kiểu đường entropy trong khi train
+khoẻ mạnh = 1.2+1.3*exp(-x/600)
+sụp đổ = 2.5*exp(-x/120)
+@x 0 1500 bước
+@y entropy
+!end
+~~~py entropy.py
+import math
+H = lambda p: -sum(x * math.log(x) for x in p if x > 0)
+for name, p in [("đều", [.25]*4), ("lệch", [.7, .1, .1, .1]), ("sụp", [.997, .001, .001, .001])]:
+    print(f"{name:4s} H = {H(p):.3f}")
+~~~
+~~~out
+đều  H = 1.386
+lệch H = 0.940
+sụp  H = 0.024
+~~~
+## Bảng theo dõi
+| Chỉ số | Cảnh báo |
+| reward trung bình | tăng nhưng eval ẩn đứng yên |
+| entropy | tụt về gần 0 |
+| độ dài CoT | phình liên tục |
+| KL so tham chiếu | tăng vọt |
+| đọc mẫu ngẫu nhiên | lặp, né kiểm tra, đổi ngôn ngữ |
+!! Chuỗi suy nghĩ viết ra không bảo đảm phản ánh đúng quá trình tính của model; đừng coi nó là bằng chứng duy nhất khi kiểm hành vi.
+?? Reward tăng mà độ chính xác trên tập ẩn không đổi nói lên gì?
+=> Model đang khai thác bộ chấm của tập train.
