@@ -4,8 +4,8 @@
 // 2. BYOK (học viên tự dán API key Gemini/Groq của riêng họ, chỉ lưu trong localStorage máy họ)
 import { getAiGraderEndpoint, getAiByokSettings } from './config.js';
 
-const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
-const GROQ_DEFAULT_MODEL = 'llama-3.3-70b-versatile';
+const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
 
 export function getAiGraderMode() {
   const endpoint = getAiGraderEndpoint();
