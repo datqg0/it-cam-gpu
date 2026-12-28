@@ -31,6 +31,46 @@ function makeFlowSvg(nodes, accent = '#2563eb') {
 }
 
 const FEATURED_LABS = {
+  'ai19/1': {
+    goal: 'Tự cài phép tích chập bằng NumPy, đối chiếu với PyTorch, rồi fine-tune một backbone nhỏ (ResNet-18 hoặc MobileNet) trên bộ ảnh ít lớp.',
+    diagram: ['conv2d NumPy\nvòng lặp', 'So với PyTorch\nsai số', 'Fine-tune\nbackbone nhỏ', 'Xem ảnh sai\nmatrix lỗi'],
+    steps: [
+      { title: 'Viết <code>conv2d</code> có stride và padding', desc: 'So kết quả với <code>torch.nn.functional.conv2d</code> trên tensor ngẫu nhiên, sai số tối đa dưới <code>1e-5</code>.' },
+      { title: 'Chuẩn bị dữ liệu và augmentation', desc: 'Chọn vài lớp ảnh, chia train/val theo nguồn chụp, dùng đúng mean/std của trọng số pretrained.' },
+      { title: 'Train theo hai pha', desc: 'Pha 1 đóng băng backbone, pha 2 mở băng với learning rate nhỏ. Card 4 GB: batch 16–32 và mixed precision.' },
+      { title: 'Phân tích lỗi', desc: 'Vẽ confusion matrix và xem 20 ảnh sai nhất, ghi nguyên nhân từng nhóm.' },
+    ],
+  },
+  'ai19/2': {
+    goal: 'Tự cài IoU, NMS và AP bằng NumPy, có test cho các trường hợp biên.',
+    diagram: ['Hộp dự đoán\n+ điểm', 'NMS\nbỏ trùng', 'Ghép TP/FP\ntheo IoU', 'PR curve\nAP, mAP'],
+    steps: [
+      { title: 'Cài IoU cho mảng hộp', desc: 'Test: hộp trùng khít cho 1, hộp rời nhau cho 0, hộp lồng nhau bằng tỉ lệ diện tích.' },
+      { title: 'Cài NMS theo từng lớp', desc: 'Hộp khác lớp không được loại nhau.' },
+      { title: 'Ghép dự đoán với hộp thật', desc: 'Duyệt theo điểm giảm dần; mỗi hộp thật chỉ được khớp một lần.' },
+      { title: 'Tính AP và mAP', desc: 'Đối chiếu với <code>pycocotools</code> hoặc <code>torchmetrics</code> trên cùng dữ liệu.' },
+    ],
+  },
+  'ai19/3': {
+    goal: 'Tự chụp, gán nhãn và train một detector YOLO bản nhỏ nhất cho 2–3 loại vật quanh bạn.',
+    diagram: ['Chụp 200–500\nảnh thật', 'Gán nhãn\ntheo quy ước', 'Train bản nano\npretrained', 'Sửa dữ liệu\ntrain lại'],
+    steps: [
+      { title: 'Thu dữ liệu đúng điều kiện dùng', desc: 'Nhiều góc, ánh sáng, nền; giữ riêng một buổi chụp làm tập test.' },
+      { title: 'Viết quy ước gán nhãn', desc: 'Vật bị che, bị cắt ở viền và quá nhỏ thì gán thế nào.' },
+      { title: 'Train và đọc chỉ số', desc: 'Card 4 GB: dùng bản nano, ảnh 640, batch 8. Ghi mAP@0.5 và mAP@0.5:0.95.' },
+      { title: 'Vòng cải tiến theo lỗi', desc: 'Thu thêm đúng loại ảnh model hay sai rồi train lại, so trên cùng tập test.' },
+    ],
+  },
+  'ai19/4': {
+    goal: 'Đưa model ra khỏi môi trường train: xuất ONNX, lượng tử hoá INT8 và đo độ chính xác, độ trễ trên thiết bị đích.',
+    diagram: ['PyTorch\nbản gốc', 'ONNX\nso đầu ra', 'INT8\nhiệu chuẩn', 'Đo FPS\nvà mAP'],
+    steps: [
+      { title: 'Xuất ONNX và kiểm khớp', desc: 'Chạy cùng ảnh qua PyTorch và ONNX Runtime, so sai số đầu ra.' },
+      { title: 'Lượng tử hoá với tập hiệu chuẩn', desc: 'Dùng 100–300 ảnh giống dữ liệu thật.' },
+      { title: 'Đo cả pipeline', desc: 'Tính riêng tiền xử lý, model, hậu xử lý; đo sau vài phút chạy liên tục.' },
+      { title: 'Lập bảng đánh đổi', desc: 'FP32, FP16, INT8: kích thước file, độ trễ p95, độ chính xác.' },
+    ],
+  },
   'ai01/1': {
     goal: 'Tự xây engine autograd tối giản (~120 dòng NumPy) hỗ trợ lan truyền ngược cho +, *, tanh, relu và kiểm chứng gradient với sai phân hữu hạn đến sai số < 1e-6.',
     diagram: ['Tensor / Value\ndata, grad', 'Forward Graph\n_prev, _op', 'Topo Sort\nthứ tự ngược', 'Backward\nchain rule'],

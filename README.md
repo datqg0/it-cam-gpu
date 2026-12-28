@@ -1,7 +1,7 @@
 # IT cầm GPU — Web tự học AI nâng cao & AI System Design
 
 Ứng dụng web tĩnh (HTML + CSS + ES Modules, không cần bundler hay `node_modules`) gồm:
-- 7 chặng, **18 học phần (`AI01`–`AI18`) + 1 đồ án (`DA01`)**
+- 7 chặng, **19 học phần (`AI01`–`AI19`) + 1 đồ án (`DA01`)**
 - Bao gồm **AI System Design (`AI15`–`AI16`)** kèm máy tính ước lượng GPU/QPS/chi phí trực tiếp, **Đạo đức, Pháp lý & Quản trị AI (`AI17`–`AI18`)** và **Đề luyện AI20K (`ĐGNL-01`–`06`, `CĐ-01`–`12`)**
 - Luyện tập đổi số chấm ngay, vòng thi đếm ngược, bảng xếp hạng lưu cục bộ (`localStorage`), xuất đề cương `.md` / in PDF
 

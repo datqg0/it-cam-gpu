@@ -1,8 +1,8 @@
-// Toàn bộ cấu trúc chương trình AI nâng cao: 7 chặng, 18 học phần + 1 đồ án
+// Toàn bộ cấu trúc chương trình AI nâng cao: 7 chặng, 19 học phần + 1 đồ án
 
 export const TRACKS = [
   { id: 'nen-tang', title: 'Nền tảng toán & huấn luyện', ids: ['ai01', 'ai02'] },
-  { id: 'kien-truc', title: 'Kiến trúc lõi & đa phương thức', ids: ['ai03', 'ai04'] },
+  { id: 'kien-truc', title: 'Kiến trúc lõi & đa phương thức', ids: ['ai03', 'ai04', 'ai19'] },
   { id: 'llm', title: 'LLM & huấn luyện quy mô lớn', ids: ['ai05', 'ai06', 'ai07', 'ai08'] },
   { id: 'he-thong', title: 'RAG, Agent & AI System Design', ids: ['ai09', 'ai10', 'ai15', 'ai16'] },
   { id: 'van-hanh', title: 'Suy luận, đánh giá & an toàn', ids: ['ai11', 'ai12', 'ai13', 'ai14'] },
@@ -693,6 +693,44 @@ export const MODULES = [
       { round: 2, title: 'Vòng 2', scope: 'bài 5–8', questions: 8, minutes: 20, pass: 60 },
       { round: 3, title: 'Vòng 3', scope: 'bài 9–12', questions: 8, minutes: 20, pass: 60 },
       { round: 4, title: 'Thi cuối học phần', scope: 'bài 1–12', questions: 12, minutes: 32, pass: 70, isFinal: true },
+    ],
+  },
+  {
+    id: 'ai19',
+    code: 'AI19',
+    track: 'kien-truc',
+    title: 'Computer Vision thực chiến',
+    desc: 'CNN, ResNet, augmentation, object detection (IoU, mAP, YOLO, DETR), segmentation (U-Net, SAM), DINOv2, tracking, hình học camera và triển khai edge.',
+    prereq: 'Nên học sau AI02; bài 6 và 9 nên xem AI04 trước.',
+    questionsCount: 26,
+    unitLabel: 'bài',
+    practiceLabel: 'bài thực hành',
+    roundsCount: 4,
+    lessons: [
+      { n: 1, title: 'Ảnh số, tích chập và mạng CNN', icon: 'matrix', time: '3 giờ' },
+      { n: 2, title: 'Augmentation và transfer learning', icon: 'data', time: '2,5 giờ' },
+      { n: 3, title: 'ResNet, backbone và cách fine-tune', icon: 'layers', time: '3 giờ' },
+      { n: 4, title: 'Object Detection: IoU, NMS và mAP', icon: 'vision', time: '3 giờ' },
+      { n: 5, title: 'Họ YOLO: detector một giai đoạn', icon: 'speed', time: '3 giờ' },
+      { n: 6, title: 'DETR: phát hiện đối tượng bằng Transformer', icon: 'heads', time: '2,5 giờ' },
+      { n: 7, title: 'Segmentation: U-Net, Dice và mIoU', icon: 'mask', time: '3 giờ' },
+      { n: 8, title: 'SAM: phân vùng theo prompt', icon: 'eye', time: '2,5 giờ' },
+      { n: 9, title: 'Tự giám sát: MAE và DINOv2', icon: 'clip', time: '2,5 giờ' },
+      { n: 10, title: 'Video: optical flow và tracking đối tượng', icon: 'wave', time: '3 giờ' },
+      { n: 11, title: 'Hình học camera, depth và 3D cơ bản', icon: 'vector', time: '3 giờ' },
+      { n: 12, title: 'Triển khai: ONNX, lượng tử hoá trên mobile/edge', icon: 'dock', time: '2,5 giờ' },
+    ],
+    practices: [
+      { num: 1, code: 'TH1', title: 'Tự viết tích chập và fine-tune CNN nhỏ phân loại ảnh', hours: '3 giờ', after: 'sau bài 3', needGpu: true, device: 'Cần GPU / Colab' },
+      { num: 2, code: 'TH2', title: 'Tự cài IoU, NMS và mAP bằng NumPy', hours: '2,5 giờ', after: 'sau bài 4', needGpu: false, device: 'Chỉ cần máy tính' },
+      { num: 3, code: 'TH3', title: 'Gán nhãn và train detector YOLO nhỏ của riêng bạn', hours: '4 giờ', after: 'sau bài 5', needGpu: true, device: 'Cần GPU / Colab' },
+      { num: 4, code: 'TH4', title: 'Xuất ONNX, lượng tử hoá INT8 và đo FPS', hours: '3 giờ', after: 'sau bài 12', needGpu: false, device: 'Chỉ cần máy tính' },
+    ],
+    rounds: [
+      { round: 1, title: 'Vòng 1', scope: 'bài 1–4', questions: 8, minutes: 20, pass: 60 },
+      { round: 2, title: 'Vòng 2', scope: 'bài 5–8', questions: 8, minutes: 22, pass: 60 },
+      { round: 3, title: 'Vòng 3', scope: 'bài 9–12', questions: 8, minutes: 22, pass: 60 },
+      { round: 4, title: 'Thi cuối học phần', scope: 'bài 1–12', questions: 12, minutes: 35, pass: 70, isFinal: true },
     ],
   },
   {

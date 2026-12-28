@@ -1,0 +1,711 @@
+=== 1
+@goal Hiểu ảnh là tensor và tích chập làm gì
+@goal Tính được kích thước đầu ra, số tham số và receptive field
+## Ảnh là một khối số
+Ảnh màu là tensor $(C, H, W)$ với $C=3$. Ảnh 224×224 có hơn 150 nghìn số; nối thẳng vào một lớp fully connected thì tốn tham số và mất cấu trúc không gian.
+Tích chập giải quyết bằng hai giả định: điểm ảnh **gần nhau** liên quan nhau, và một mẫu (cạnh, góc) có ích **ở mọi vị trí**.
+$$ (I * K)(i,j) = \sum_{u=0}^{k-1}\sum_{v=0}^{k-1} I(i+u,\ j+v)\,K(u,v) $$
+> Thư viện deep learning thực ra tính tương quan chéo (không lật kernel); vì kernel được học nên không khác gì.
+!fig matrix | Kernel dò cạnh dọc 3×3
+-1 0 1
+-2 0 2
+-1 0 1
+!end
+~~~py conv.py
+import numpy as np
+
+def conv2d(img, k):
+    h, w = img.shape[0] - k.shape[0] + 1, img.shape[1] - k.shape[1] + 1
+    out = np.zeros((h, w))
+    for i in range(h):
+        for j in range(w):
+            out[i, j] = (img[i:i+k.shape[0], j:j+k.shape[1]] * k).sum()
+    return out
+
+img = np.zeros((5, 6)); img[:, 3:] = 1          # nửa trái tối, nửa phải sáng
+sobel_x = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]])
+print(conv2d(img, sobel_x))
+~~~
+~~~out
+[[0. 4. 4. 0.]
+ [0. 4. 4. 0.]
+ [0. 4. 4. 0.]]
+~~~
+Đầu ra chỉ khác 0 ở đúng chỗ có ranh giới sáng tối.
+## Ba công thức phải thuộc
+Với kích thước vào $n$, kernel $k$, padding $p$, stride $s$:
+$$ n_{\text{ra}} = \Big\lfloor \frac{n + 2p - k}{s} \Big\rfloor + 1 $$
+$$ \text{tham số} = (k^2\, C_{\text{vào}} + 1)\, C_{\text{ra}} $$
+$$ r_l = r_{l-1} + (k_l - 1)\prod_{i<l} s_i $$
+$r_l$ là **receptive field**: vùng ảnh gốc mà một ô ở tầng $l$ nhìn thấy.
+~~~py shapes.py
+n, rf, jump, ch = 224, 1, 1, 3
+for name, k, s, p, out in [("conv", 7, 2, 3, 64), ("pool", 3, 2, 1, 64), ("conv", 3, 1, 1, 64), ("conv", 3, 2, 1, 128)]:
+    n = (n + 2*p - k) // s + 1
+    rf += (k - 1) * jump
+    jump *= s
+    params = (k*k*ch + 1) * out if name == "conv" else 0
+    ch = out
+    print(f"{name} k={k} s={s}: ra {out}×{n}×{n} | tham số {params:6d} | receptive field {rf}")
+~~~
+~~~out
+conv k=7 s=2: ra 64×112×112 | tham số   9472 | receptive field 7
+pool k=3 s=2: ra 64×56×56 | tham số      0 | receptive field 11
+conv k=3 s=1: ra 64×56×56 | tham số  36928 | receptive field 19
+conv k=3 s=2: ra 128×28×28 | tham số  73856 | receptive field 27
+~~~
+## Khối CNN điển hình
+!fig flow | Đi sâu thì ảnh nhỏ dần, số kênh tăng dần
+ảnh 3×224×224
+conv + norm + ReLU :: cạnh, màu
+downsample :: hoạ tiết
+nhiều tầng :: bộ phận vật thể
+global average pooling → lớp phân loại
+!end
+!! Quên padding thì ảnh co lại sau mỗi tầng và viền bị xem ít hơn. Hãy in shape một lần khi dựng model mới.
+?? Hai lớp 3×3 liên tiếp (stride 1) có receptive field bao nhiêu, và lợi gì so với một lớp 5×5?
+=> 5×5; ít tham số hơn (18 so với 25 cho mỗi cặp kênh) và thêm một lần phi tuyến.
+
+=== 2
+@goal Chọn augmentation đúng với bài toán
+@goal Fine-tune từ model pretrained khi ít dữ liệu
+## Augmentation: tạo biến thể giữ nguyên nhãn
+| Phép biến đổi | Hợp khi | Cẩn thận |
+| lật ngang | ảnh tự nhiên | chữ, biển báo trái/phải |
+| crop, scale | vật thể nhiều cỡ | cắt mất vật nhỏ |
+| đổi màu, sáng | ánh sáng thay đổi | màu chính là nhãn |
+| xoay | ảnh chụp từ trên | 6 và 9 |
+Mixup trộn hai ảnh và hai nhãn:
+$$ \tilde x = \lambda x_i + (1-\lambda)x_j, \qquad \tilde y = \lambda y_i + (1-\lambda) y_j $$
+~~~py augment.py
+import numpy as np
+rng = np.random.default_rng(0)
+img = np.arange(16).reshape(4, 4)
+print("lật ngang:\n", img[:, ::-1])
+y, x = rng.integers(0, 2, 2)
+print("crop 3×3 ngẫu nhiên:\n", img[y:y+3, x:x+3])
+lam = 0.7
+print("nhãn mixup:", lam * np.array([1, 0]) + (1 - lam) * np.array([0, 1]))
+~~~
+~~~out
+lật ngang:
+ [[ 3  2  1  0]
+ [ 7  6  5  4]
+ [11 10  9  8]
+ [15 14 13 12]]
+crop 3×3 ngẫu nhiên:
+ [[ 5  6  7]
+ [ 9 10 11]
+ [13 14 15]]
+nhãn mixup: [0.7 0.3]
+~~~
+!! Với detection và segmentation, biến đổi ảnh thì phải biến đổi **cả hộp và mask** theo. Đây là lỗi âm thầm rất hay gặp.
+## Transfer learning
+Tầng đầu học cạnh và hoạ tiết dùng chung cho nhiều bài toán, nên không cần học lại từ đầu.
+!fig flow | Quy trình khi có vài trăm đến vài nghìn ảnh
+tải backbone pretrained
+thay lớp đầu ra, đóng băng backbone
+train lớp mới vài epoch
+mở băng, train tiếp với learning rate nhỏ
+chọn theo tập validation
+!end
+!fig compare | Ít dữ liệu hay nhiều dữ liệu
+# Ít, giống ImageNet
+đóng băng gần hết
+chỉ train đầu ra
+# Nhiều, khác xa (y tế, vệ tinh)
+mở băng toàn bộ
+LR tầng đầu nhỏ hơn
+!end
+Dùng đúng phép chuẩn hoá mà backbone đã dùng lúc pretrain:
+$$ x' = \frac{x - \mu}{\sigma} $$
+## Chia dữ liệu
+Ảnh từ cùng một người, một camera hay một đoạn video phải nằm **cùng một tập**, nếu không điểm validation cao giả.
+?? Train loss giảm, validation tăng sau epoch 5 thì làm gì?
+=> Đang overfit: thêm augmentation, đóng băng nhiều hơn, weight decay, hoặc dừng sớm và thu thêm dữ liệu.
+
+=== 3
+@goal Hiểu vì sao kết nối tắt cho phép mạng rất sâu
+@goal Chọn backbone theo độ chính xác, tốc độ, bộ nhớ
+## Kết nối tắt
+Mạng sâu kiểu chồng thẳng khó tối ưu: thêm tầng có khi làm cả lỗi train tăng. ResNet cho mỗi khối học **phần chênh lệch**:
+$$ y = x + F(x), \qquad \frac{\partial y}{\partial x} = I + \frac{\partial F}{\partial x} $$
+Số hạng $I$ cho gradient một đường đi thẳng về tầng đầu.
+!fig flow | Một khối bottleneck
+vào x (256 kênh)
+1×1 giảm còn 64 kênh
+3×3 trên 64 kênh
+1×1 tăng lại 256 kênh
+cộng với x rồi ReLU
+!end
+~~~py residual.py
+import numpy as np
+rng = np.random.default_rng(0)
+def run(skip, depth=50, d=64):
+    x = rng.standard_normal(d); g = np.ones(d)
+    Ws = [rng.standard_normal((d, d)) * 0.5 / np.sqrt(d) for _ in range(depth)]
+    for W in reversed(Ws):                       # lan truyền ngược qua phần tuyến tính
+        g = W.T @ g + (g if skip else 0)
+    return np.linalg.norm(g)
+
+print(f"không tắt: chuẩn gradient {run(False):.1e}")
+print(f"có tắt   : chuẩn gradient {run(True):.1e}")
+~~~
+~~~out
+không tắt: chuẩn gradient 3.5e-15
+có tắt   : chuẩn gradient 1.5e+03
+~~~
+Đây là mô hình đơn giản hoá (chỉ phần tuyến tính); mạng thật còn nhờ normalization để không phình to.
+~~~py bottleneck.py
+plain = 2 * (3*3*256*256)
+bottleneck = 256*64 + 3*3*64*64 + 64*256
+print(f"hai lớp 3×3 trên 256 kênh: {plain:,} tham số")
+print(f"khối bottleneck          : {bottleneck:,} tham số")
+~~~
+~~~out
+hai lớp 3×3 trên 256 kênh: 1,179,648 tham số
+khối bottleneck          : 69,632 tham số
+~~~
+## Chọn backbone
+| Họ | Điểm mạnh | Lúc chọn |
+| ResNet | ổn định, nhiều công cụ | baseline đầu tiên |
+| MobileNet, EfficientNet | nhẹ | mobile, edge |
+| ConvNeXt | CNN hiện đại | cần chính xác cao |
+| ViT | hợp pretrain lớn | nhiều dữ liệu hoặc có sẵn trọng số tốt |
+Depthwise separable convolution, nền của MobileNet, giảm chi phí theo tỉ lệ:
+$$ \frac{\text{tách}}{\text{thường}} = \frac{1}{C_{\text{ra}}} + \frac{1}{k^2} $$
+~~~py depthwise.py
+k, cin, cout = 3, 128, 256
+normal = k*k*cin*cout
+sep = k*k*cin + cin*cout
+print(f"thường {normal:,} | tách {sep:,} | còn {sep/normal:.1%}")
+~~~
+~~~out
+thường 294,912 | tách 33,920 | còn 11.5%
+~~~
+!! Đừng chọn backbone theo bảng điểm ImageNet. Đo trên dữ liệu và **thiết bị đích** của bạn.
+?? Nhánh tắt làm gì khi $F(x) \approx 0$?
+=> Khối trở thành hàm đồng nhất, nên thêm tầng không nhất thiết làm kết quả tệ đi.
+
+=== 4
+@goal Tính IoU và áp dụng NMS
+@goal Đọc đúng precision, recall và mAP
+## Đầu ra của detector
+Mỗi dự đoán là một hộp, một lớp và một điểm tin cậy. Đo độ khớp hộp bằng IoU:
+$$ \mathrm{IoU}(A,B) = \frac{\lvert A\cap B\rvert}{\lvert A\cup B\rvert} $$
+!fig svg | Phần giao (đậm) chia cho phần hợp
+@h 200
+<rect x="90" y="30" width="160" height="110" fill="#bfdbfe" stroke="#2563eb" stroke-width="3"/>
+<rect x="190" y="75" width="160" height="100" fill="#fde68a" fill-opacity="0.7" stroke="#f59e0b" stroke-width="3"/>
+<rect x="190" y="75" width="60" height="65" fill="#64748b"/>
+<text x="98" y="50" font-size="13" fill="#1e3a8a">hộp thật</text>
+<text x="272" y="166" font-size="13" fill="#92400e">dự đoán</text>
+<text x="200" y="112" font-size="12" fill="#ffffff">giao</text>
+!end
+## Non-Maximum Suppression
+Một vật thường bị nhiều hộp chồng nhau. NMS giữ hộp điểm cao nhất, bỏ các hộp trùng nó quá ngưỡng, rồi lặp.
+~~~py nms.py
+def iou(a, b):
+    x1, y1, x2, y2 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter)
+
+def nms(boxes, scores, th=0.5):
+    order, keep = sorted(range(len(boxes)), key=lambda i: -scores[i]), []
+    while order:
+        best = order.pop(0); keep.append(best)
+        order = [i for i in order if iou(boxes[best], boxes[i]) <= th]
+    return keep
+
+boxes = [(10, 10, 110, 110), (15, 12, 115, 108), (200, 50, 260, 120)]
+print("IoU hộp 0 và 1:", round(iou(boxes[0], boxes[1]), 2))
+print("giữ lại:", nms(boxes, [0.9, 0.75, 0.6]))
+~~~
+~~~out
+IoU hộp 0 và 1: 0.87
+giữ lại: [0, 2]
+~~~
+!! Hai vật cùng lớp đứng sát nhau (đám đông) có thể bị NMS xoá mất một. Ngưỡng NMS là một tham số cần chỉnh.
+## Precision, recall và AP
+Một dự đoán là đúng (TP) khi cùng lớp, IoU đủ lớn và hộp thật đó chưa được khớp.
+$$ \text{precision} = \frac{TP}{TP+FP}, \qquad \text{recall} = \frac{TP}{\text{số hộp thật}} $$
+Xếp dự đoán theo điểm, hạ ngưỡng dần sẽ vẽ ra đường precision–recall. **AP** là diện tích dưới đường đó; **mAP** là trung bình AP trên các lớp.
+~~~py ap.py
+hits = [1, 1, 0, 1, 0, 0, 1]      # đã xếp theo điểm giảm dần
+n_gt, tp, points = 5, 0, []
+for i, h in enumerate(hits, 1):
+    tp += h
+    points.append((tp / n_gt, tp / i))
+ap, prev_r = 0, 0
+for i, (r, _) in enumerate(points):
+    if r > prev_r:
+        ap += (r - prev_r) * max(p for _, p in points[i:])
+        prev_r = r
+print(f"recall cuối {points[-1][0]:.0%} | AP = {ap:.3f}")
+~~~
+~~~out
+recall cuối 80% | AP = 0.664
+~~~
+| Ký hiệu | Nghĩa |
+| mAP@0.5 | chỉ cần IoU ≥ 0,5 |
+| mAP@0.5:0.95 | trung bình 10 ngưỡng từ 0,5 đến 0,95, khó hơn |
+?? Recall tối đa trong ví dụ là bao nhiêu và vì sao không đạt 100%?
+=> 80%: có một hộp thật không được dự đoán nào khớp.
+
+=== 5
+@goal Hiểu cách detector một giai đoạn dự đoán
+@goal Gán nhãn, train và chọn ngưỡng tin cậy
+## Một lần nhìn
+YOLO dự đoán lớp và hộp tại mọi ô của bản đồ đặc trưng trong **một** lần forward, nên nhanh. Detector hai giai đoạn (Faster R-CNN) đề xuất vùng trước rồi mới phân loại.
+!fig flow | Ba phần của một detector hiện đại
+backbone :: trích đặc trưng
+neck (FPN/PAN) :: trộn nhiều độ phân giải
+head :: tại mỗi ô: lớp và 4 cạnh hộp
+NMS (bản NMS-free bỏ bước này) → kết quả
+!end
+~~~py cells.py
+size = 640
+total = 0
+for stride in (8, 16, 32):
+    g = size // stride
+    total += g * g
+    print(f"stride {stride:2d}: lưới {g}×{g} = {g*g:5d} ô")
+print("tổng vị trí dự đoán:", total)
+~~~
+~~~out
+stride  8: lưới 80×80 =  6400 ô
+stride 16: lưới 40×40 =  1600 ô
+stride 32: lưới 20×20 =   400 ô
+tổng vị trí dự đoán: 8400
+~~~
+Một số bản (YOLOv10, YOLO26) thêm nhánh ghép một–một như DETR nên suy luận **không cần NMS**.
+Lưới mịn (stride 8) lo vật nhỏ, lưới thô lo vật lớn. Nhiều bản gần đây là **anchor-free**: mỗi ô dự đoán khoảng cách tới 4 cạnh.
+## Nền áp đảo vật thể
+Hầu hết các ô là nền. Focal loss giảm trọng số mẫu dễ:
+$$ \mathrm{FL}(p_t) = -\alpha\,(1-p_t)^{\gamma}\log p_t $$
+~~~py focal.py
+import math
+for p in (0.99, 0.7, 0.1):
+    ce = -math.log(p)
+    fl = 0.25 * (1 - p) ** 2 * ce
+    print(f"p_t={p:.2f}: CE {ce:.4f} | focal {fl:.6f}")
+~~~
+~~~out
+p_t=0.99: CE 0.0101 | focal 0.000000
+p_t=0.70: CE 0.3567 | focal 0.008025
+p_t=0.10: CE 2.3026 | focal 0.466273
+~~~
+## Làm một bài toán thật
+!fig flow | Quy trình
+chụp ảnh đúng điều kiện sẽ dùng
+gán nhãn hộp theo một quy ước viết ra
+chia train/val theo phiên chụp
+train bản nhỏ nhất từ trọng số pretrained
+xem ảnh sai, thu thêm đúng loại đó
+!end
+~~~yaml data.yaml
+path: datasets/linh-kien
+train: images/train
+val: images/val
+names: {0: tu_dien, 1: dien_tro}
+~~~
+> Ngưỡng tin cậy chọn theo nghiệp vụ: đếm hàng cần cân bằng precision–recall, cảnh báo an toàn ưu tiên recall.
+!! Thư viện Ultralytics phát hành theo giấy phép AGPL-3.0 (có bản thương mại riêng). Kiểm điều khoản trước khi đưa vào sản phẩm đóng.
+?? Vật rất nhỏ bị bỏ sót thì thử gì?
+=> Tăng độ phân giải đầu vào, cắt ảnh thành ô chồng nhau rồi gộp, và thêm mẫu vật nhỏ.
+
+=== 6
+@goal Hiểu detection như dự đoán một tập hợp
+@goal Giải thích ghép cặp Hungarian và vì sao bỏ được NMS
+## Ý tưởng DETR
+CNN hoặc ViT tạo đặc trưng, Transformer decoder nhận $N$ **object query** cố định; mỗi query cho ra một hộp và một lớp, kể cả lớp "không có gì".
+!fig flow | DETR
+ảnh → backbone
+transformer encoder :: nhìn toàn ảnh
+decoder với N object query
+N cặp (lớp, hộp)
+!end
+## Ghép cặp một–một
+Khi train, tìm cách ghép rẻ nhất giữa dự đoán và hộp thật:
+$$ \hat\sigma = \arg\min_{\sigma} \sum_{i} \big[ -\hat p_{\sigma(i)}(c_i) + \lambda\,\mathcal L_{\text{hộp}}(b_i, \hat b_{\sigma(i)}) \big] $$
+Mỗi hộp thật chỉ thuộc **một** query, các query còn lại bị phạt nếu nhận là có vật. Nhờ vậy model tự học không đưa ra hộp trùng.
+~~~py matching.py
+from itertools import permutations
+# chi phí[query][vật]: càng thấp càng khớp
+cost = [[0.9, 0.2], [0.1, 0.8], [0.3, 0.4], [0.7, 0.7]]
+best = min(permutations(range(4), 2), key=lambda q: sum(cost[q[j]][j] for j in range(2)))
+for obj, q in enumerate(best):
+    print(f"vật {obj} ← query {q} (chi phí {cost[q][obj]})")
+print("query còn lại học lớp 'không có gì':", [q for q in range(4) if q not in best])
+~~~
+~~~out
+vật 0 ← query 1 (chi phí 0.1)
+vật 1 ← query 0 (chi phí 0.2)
+query còn lại học lớp 'không có gì': [2, 3]
+~~~
+> Ví dụ duyệt mọi hoán vị cho dễ hiểu; thực tế dùng thuật toán Hungarian $O(n^3)$.
+## So với detector kiểu YOLO
+!fig compare | Đánh đổi
+# Dày đặc + NMS
+hội tụ nhanh
+nhẹ, hợp edge
+phải chỉnh ngưỡng NMS
+# Kiểu DETR
+pipeline gọn, không NMS
+nhìn ngữ cảnh toàn ảnh
+bản gốc hội tụ chậm
+!end
+Deformable DETR chỉ attention vào vài điểm quanh vị trí tham chiếu nên hội tụ nhanh hơn; RT-DETR nhắm tới thời gian thực.
+!! Số query giới hạn số vật tối đa trong một ảnh. Cảnh đông hơn $N$ thì chắc chắn bỏ sót.
+?? Vì sao ghép cặp một–một thay được NMS?
+=> Hộp trùng bị coi là sai lúc train, nên model học để chỉ một query nhận mỗi vật.
+
+=== 7
+@goal Phân biệt semantic, instance và panoptic
+@goal Dùng U-Net và tính Dice, IoU
+## Ba loại phân vùng
+| Loại | Trả lời |
+| semantic | điểm ảnh này thuộc lớp nào |
+| instance | thuộc **con nào** trong lớp đó |
+| panoptic | cả hai, kể cả nền như trời, đường |
+## U-Net
+Nhánh xuống lấy ngữ cảnh, nhánh lên khôi phục độ phân giải. Kết nối tắt đưa chi tiết biên từ tầng nông sang.
+!fig svg | U-Net: xuống, lên và các đường tắt
+@h 210
+<rect x="60" y="20" width="70" height="28" rx="6" fill="#dbeafe" stroke="#2563eb"/>
+<rect x="100" y="70" width="60" height="28" rx="6" fill="#dbeafe" stroke="#2563eb"/>
+<rect x="140" y="120" width="50" height="28" rx="6" fill="#dbeafe" stroke="#2563eb"/>
+<rect x="200" y="165" width="50" height="28" rx="6" fill="#fde68a" stroke="#f59e0b"/>
+<rect x="260" y="120" width="50" height="28" rx="6" fill="#dcfce7" stroke="#15803d"/>
+<rect x="290" y="70" width="60" height="28" rx="6" fill="#dcfce7" stroke="#15803d"/>
+<rect x="320" y="20" width="70" height="28" rx="6" fill="#dcfce7" stroke="#15803d"/>
+<path d="M95 48 L130 70 M130 98 L165 120 M165 148 L225 165 M225 165 L285 148 M285 120 L320 98 M320 70 L355 48" stroke="#475569" stroke-width="2" fill="none"/>
+<path d="M130 34 L320 34 M160 84 L290 84 M190 134 L260 134" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 4" fill="none"/>
+<text x="196" y="28" font-size="12" fill="#7c3aed">đường tắt</text>
+!end
+## Loss cho lớp mất cân bằng
+Khối u chiếm 1% ảnh thì đoán toàn nền đã đúng 99% điểm ảnh. Dice đo độ chồng lấp của riêng vùng cần tìm:
+$$ \mathrm{Dice} = \frac{2\lvert P\cap G\rvert}{\lvert P\rvert+\lvert G\rvert}, \qquad \mathrm{Dice} = \frac{2\,\mathrm{IoU}}{1+\mathrm{IoU}} $$
+~~~py dice.py
+import numpy as np
+gt = np.zeros((100, 100), bool); gt[40:50, 40:50] = True
+empty = np.zeros_like(gt)
+pred = np.zeros_like(gt); pred[42:52, 40:50] = True
+
+def report(name, p):
+    inter = (p & gt).sum()
+    iou = inter / (p | gt).sum()
+    dice = 2 * inter / (p.sum() + gt.sum())
+    print(f"{name:10s} pixel acc {(p == gt).mean():.1%} | IoU {iou:.2f} | Dice {dice:.2f}")
+
+report("đoán rỗng", empty)
+report("lệch 2px", pred)
+~~~
+~~~out
+đoán rỗng  pixel acc 99.0% | IoU 0.00 | Dice 0.00
+lệch 2px   pixel acc 99.6% | IoU 0.67 | Dice 0.80
+~~~
+mIoU là trung bình IoU trên các lớp. Loss thường dùng là cross-entropy cộng soft Dice:
+$$ \mathcal L = \mathrm{CE} + \Big(1 - \frac{2\sum p\,g + \epsilon}{\sum p + \sum g + \epsilon}\Big) $$
+!! Đừng báo cáo pixel accuracy cho vùng nhỏ. Xem cả ảnh sai, nhất là ở biên.
+?? Vật nhỏ lệch 2 điểm ảnh và vật lớn lệch 2 điểm ảnh, IoU cái nào giảm nhiều hơn?
+=> Vật nhỏ, vì phần lệch chiếm tỉ lệ lớn hơn.
+
+=== 8
+@goal Hiểu kiến trúc và cách dùng prompt của SAM
+@goal Ghép detector với SAM để gán nhãn nhanh
+## Phân vùng theo yêu cầu
+Segment Anything (SAM) không cần train lại cho từng lớp: với SAM 1 và 2, bạn chỉ điểm hoặc vẽ hộp, model trả mask của thứ ở đó.
+!fig flow | Phần nặng chạy một lần, phần nhẹ chạy mỗi lần bấm
+image encoder (ViT lớn) :: một lần cho mỗi ảnh
+prompt encoder :: điểm, hộp
+mask decoder nhẹ :: vài mili giây đến vài chục mili giây
+mask kèm điểm chất lượng
+!end
+$$ t_{\text{tổng}} = t_{\text{encoder}} + N_{\text{prompt}}\cdot t_{\text{decoder}} $$
+~~~py amortize.py
+enc, dec = 400, 15          # ms, số minh hoạ
+for n in (1, 10, 50):
+    print(f"{n:2d} lần bấm: {enc + n*dec:5d} ms (chạy lại encoder mỗi lần: {n*(enc+dec):6d} ms)")
+~~~
+~~~out
+ 1 lần bấm:   415 ms (chạy lại encoder mỗi lần:    415 ms)
+10 lần bấm:   550 ms (chạy lại encoder mỗi lần:   4150 ms)
+50 lần bấm:  1150 ms (chạy lại encoder mỗi lần:  20750 ms)
+~~~
+## Mơ hồ
+Bấm vào áo một người: muốn cái áo hay cả người? SAM trả **nhiều mask** ứng viên; bạn chọn hoặc thêm điểm loại trừ.
+~~~py pick_mask.py
+cands = [{"tên": "cúc áo", "điểm": 0.71, "px": 120},
+         {"tên": "cái áo", "điểm": 0.93, "px": 9000},
+         {"tên": "cả người", "điểm": 0.88, "px": 26000}]
+print("chọn theo điểm:", max(cands, key=lambda c: c["điểm"])["tên"])
+print("chọn vùng lớn :", max(cands, key=lambda c: c["px"])["tên"])
+~~~
+~~~out
+chọn theo điểm: cái áo
+chọn vùng lớn : cả người
+~~~
+## Kết hợp
+!fig flow | Gán nhãn bán tự động
+detector (hoặc người) đưa hộp
+SAM sinh mask trong hộp
+người sửa chỗ sai
+dùng mask để train model nhỏ chạy nhanh
+!end
+SAM 2 mở rộng sang video bằng bộ nhớ theo khung hình: chỉ một khung, mask được lan sang các khung sau.
+## SAM 3: nhắc bằng khái niệm
+SAM 3 (11/2025) nhận cụm danh từ ngắn như `yellow school bus` hoặc ảnh mẫu, rồi tìm, phân vùng và theo dõi **mọi** đối tượng khớp.
+| Phiên bản | Prompt | Trả về |
+| SAM 1 | điểm, hộp | mask của một vật trong ảnh |
+| SAM 2 | điểm, hộp, mask | một vật, theo suốt video |
+| SAM 3 | thêm chữ, ảnh mẫu | mọi vật khớp khái niệm, kèm ID |
+!! Prompt điểm hoặc hộp cho vùng, **không cho tên lớp**. Ảnh chuyên ngành (y tế, vệ tinh) có thể sai biên; luôn kiểm bằng nhãn thật.
+?? Vì sao không dùng thẳng SAM trên điện thoại cho video thời gian thực?
+=> Image encoder nặng; cần bản rút gọn hoặc train model nhỏ từ mask SAM sinh ra.
+
+=== 9
+@goal Hiểu MAE và tự chưng cất kiểu DINO
+@goal Dùng đặc trưng pretrained khi có ít nhãn
+## Học không cần nhãn
+Gán nhãn đắt, ảnh thì nhiều. Tự giám sát tạo bài tập từ chính ảnh.
+## MAE: che rồi đoán
+Cắt ảnh thành patch, che phần lớn (thường 75%), encoder chỉ xử lý phần còn lại, decoder nhẹ dựng lại phần bị che.
+$$ \mathcal L = \frac{1}{\lvert M\rvert}\sum_{i\in M} \lVert x_i - \hat x_i\rVert^2 $$
+~~~py mae_mask.py
+import numpy as np
+rng = np.random.default_rng(0)
+n = (224 // 16) ** 2
+visible = rng.permutation(n)[: int(n * 0.25)]
+print(f"{n} patch, encoder chỉ thấy {len(visible)}")
+grid = np.array(["■" if i in set(visible) else "□" for i in range(n)]).reshape(14, 14)
+for row in grid[:4]:
+    print(" ".join(row))
+~~~
+~~~out
+196 patch, encoder chỉ thấy 49
+■ □ □ □ □ ■ ■ □ □ □ ■ □ □ ■
+□ □ □ □ □ □ □ □ □ □ □ □ □ □
+□ □ □ □ □ □ □ ■ ■ □ □ ■ □ □
+□ □ □ □ □ □ □ □ □ □ □ □ ■ □
+~~~
+Ảnh dư thừa thông tin, nên che ít thì đoán quá dễ.
+## DINO: học trò theo thầy trung bình
+Hai bản của cùng một ảnh đi qua student và teacher. Student học khớp đầu ra teacher; teacher **không** nhận gradient mà là trung bình trượt của student:
+$$ \theta_t \leftarrow m\,\theta_t + (1-m)\,\theta_s $$
+!fig flow | Một bước DINO
+một ảnh → hai cách cắt
+student nhìn mảnh nhỏ || teacher nhìn mảnh lớn
+khớp phân bố đầu ra
+cập nhật student, rồi EMA sang teacher
+!end
+~~~py ema.py
+teacher, student, m = 0.0, 1.0, 0.99
+for step in range(1, 301):
+    teacher = m * teacher + (1 - m) * student
+    if step in (1, 100, 300):
+        print(f"bước {step:3d}: teacher = {teacher:.3f}")
+~~~
+~~~out
+bước   1: teacher = 0.010
+bước 100: teacher = 0.634
+bước 300: teacher = 0.951
+~~~
+## Dùng thế nào
+Trích đặc trưng bằng DINOv2 rồi train một lớp tuyến tính hoặc k-NN: baseline rất mạnh khi chỉ có vài chục ảnh mỗi lớp.
+~~~py knn_probe.py
+import numpy as np
+rng = np.random.default_rng(1)
+centers = rng.standard_normal((3, 64)) * 1.5        # giả lập đặc trưng của 3 lớp
+def sample(n):
+    y = rng.integers(0, 3, n)
+    x = centers[y] + rng.standard_normal((n, 64))
+    return x / np.linalg.norm(x, axis=1, keepdims=True), y
+
+xtr, ytr = sample(30); xte, yte = sample(300)
+pred = ytr[(xte @ xtr.T).argmax(1)]
+print(f"1-NN với 30 ảnh có nhãn: đúng {(pred == yte).mean():.0%}")
+~~~
+~~~out
+1-NN với 30 ảnh có nhãn: đúng 100%
+~~~
+!! Kiểm giấy phép trước khi dùng thương mại: DINOv2 theo Apache 2.0, còn bản mới hơn là DINOv3 (8/2025) có giấy phép riêng của Meta.
+?? Vì sao teacher dùng EMA thay vì train trực tiếp?
+=> Cho mục tiêu ổn định, giúp tránh việc hai mạng cùng sụp về một đầu ra hằng.
+
+=== 10
+@goal Hiểu optical flow
+@goal Ghép detector thành tracker giữ ID
+## Video là ảnh có thời gian
+Chạy detector từng khung cho ra hộp nhưng không biết hộp nào là **cùng một vật**.
+## Optical flow
+Giả sử điểm ảnh giữ độ sáng khi di chuyển:
+$$ I_x u + I_y v + I_t = 0 $$
+Một phương trình, hai ẩn: Lucas–Kanade giả sử cả cửa sổ nhỏ cùng chuyển động rồi giải bình phương tối thiểu.
+~~~py lucas_kanade.py
+import numpy as np
+y, x = np.mgrid[0:40, 0:40].astype(float)
+blob = lambda cx, cy: np.exp(-((x-cx)**2 + (y-cy)**2) / 40)
+a, b = blob(20, 20), blob(20.6, 19.7)          # dịch thật (0.6, -0.3)
+Iy, Ix = np.gradient((a + b) / 2)
+It = b - a
+A = np.stack([Ix.ravel(), Iy.ravel()], 1)
+u, v = np.linalg.lstsq(A, -It.ravel(), rcond=None)[0]
+print(f"ước lượng dịch chuyển: u={u:.2f}, v={v:.2f}")
+~~~
+~~~out
+ước lượng dịch chuyển: u=0.61, v=-0.30
+~~~
+## Tracking-by-detection
+!fig flow | SORT và các biến thể
+dự đoán vị trí mới của từng track (Kalman)
+tính IoU với các hộp vừa phát hiện
+ghép cặp tối ưu (Hungarian)
+hộp dư → track mới; track mất lâu → xoá
+!end
+$$ x_{t} \approx x_{t-1} + v_{t-1}\,\Delta t $$
+~~~py tracker.py
+def iou(a, b):
+    w = max(0, min(a[2], b[2]) - max(a[0], b[0])); h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = w * h
+    return inter / ((a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - inter)
+
+tracks, next_id = {}, 1
+frames = [[(0, 0, 10, 10), (50, 0, 60, 10)], [(3, 0, 13, 10), (48, 0, 58, 10)], [(6, 0, 16, 10)]]
+for t, dets in enumerate(frames):
+    free, out = dict(tracks), []
+    for d in dets:
+        best = max(free, key=lambda i: iou(free[i], d), default=None)
+        if best is None or iou(free[best], d) < 0.3:
+            best, next_id = next_id, next_id + 1
+        free.pop(best, None); tracks[best] = d; out.append(best)
+    print(f"khung {t}: ID {out}")
+~~~
+~~~out
+khung 0: ID [1, 2]
+khung 1: ID [1, 2]
+khung 2: ID [1]
+~~~
+> Ví dụ ghép tham lam cho ngắn; SORT dùng Hungarian và Kalman.
+DeepSORT thêm đặc trưng ngoại hình để nối lại sau che khuất; ByteTrack tận dụng cả hộp điểm thấp ở vòng ghép thứ hai.
+## Đo
+$$ \mathrm{MOTA} = 1 - \frac{FN + FP + IDSW}{GT} $$
+IDF1 và HOTA phản ánh việc giữ đúng ID tốt hơn MOTA.
+!! Theo dõi người là dữ liệu nhạy cảm: cần mục đích rõ, thông báo và hạn lưu.
+?? Hai người đi ngang qua nhau thì lỗi gì hay xảy ra?
+=> Đổi ID cho nhau (identity switch).
+
+=== 11
+@goal Chiếu điểm 3D lên ảnh bằng ma trận nội tại
+@goal Tính độ sâu từ stereo
+## Mô hình camera lỗ kim
+$$ u = f_x\frac{X}{Z} + c_x, \qquad v = f_y\frac{Y}{Z} + c_y $$
+$$ K = \begin{bmatrix} f_x & 0 & c_x \\ 0 & f_y & c_y \\ 0 & 0 & 1 \end{bmatrix}, \qquad z\,p = K\,[R \mid t]\,P $$
+$K$ là thông số **nội tại** (của camera), $R, t$ là **ngoại tại** (vị trí, hướng).
+~~~py project.py
+import numpy as np
+K = np.array([[800, 0, 320], [0, 800, 240], [0, 0, 1.]])
+for P in ([0.5, 0.0, 2.0], [0.5, 0.0, 4.0], [1.0, 0.0, 4.0]):
+    p = K @ np.array(P)
+    print(f"điểm {P} → pixel ({p[0]/p[2]:.0f}, {p[1]/p[2]:.0f})")
+~~~
+~~~out
+điểm [0.5, 0.0, 2.0] → pixel (520, 240)
+điểm [0.5, 0.0, 4.0] → pixel (420, 240)
+điểm [1.0, 0.0, 4.0] → pixel (520, 240)
+~~~
+Điểm xa gấp đôi và to gấp đôi rơi đúng vào cùng một pixel: **một ảnh đơn không cho biết tỉ lệ thật**.
+## Stereo
+Hai camera cách nhau $B$; vật càng gần, độ lệch $d$ giữa hai ảnh càng lớn:
+$$ Z = \frac{f\,B}{d} $$
+!fig plot | f = 800 px, B = 0,1 m: xa thì một pixel sai số thành sai nhiều mét
+độ sâu (m) = 80/x
+@x 2 80 độ lệch d (px)
+@y Z
+!end
+~~~py stereo.py
+f, B = 800, 0.1
+for d in (40, 10, 4):
+    z, z1 = f*B/d, f*B/(d-1)
+    print(f"d={d:2d}px → Z={z:4.1f} m | lệch 1px → {z1:4.1f} m")
+~~~
+~~~out
+d=40px → Z= 2.0 m | lệch 1px →  2.1 m
+d=10px → Z= 8.0 m | lệch 1px →  8.9 m
+d= 4px → Z=20.0 m | lệch 1px → 26.7 m
+~~~
+## Hiệu chuẩn và 3D
+!fig flow | Từ ảnh tới 3D
+chụp bàn cờ nhiều góc → K và méo ống kính
+khử méo ảnh
+khớp điểm giữa các ảnh
+tam giác hoá hoặc structure-from-motion
+đám mây điểm, mesh, hoặc NeRF / Gaussian Splatting
+!end
+Model ước lượng độ sâu từ một ảnh cho độ sâu **tương đối** rất đẹp, nhưng muốn ra mét thì cần thêm mốc tỉ lệ hoặc model huấn luyện cho độ sâu tuyệt đối.
+!! Đổi độ phân giải ảnh thì $f_x, f_y, c_x, c_y$ phải đổi theo cùng tỉ lệ.
+?? Muốn đo xa chính xác hơn thì đổi gì ở cặp stereo?
+=> Tăng khoảng cách hai camera, tiêu cự hoặc độ phân giải (đổi lại vùng nhìn chung hẹp hơn ở gần).
+
+=== 12
+@goal Xuất model và chạy trên thiết bị đích
+@goal Lượng tử hoá INT8 và đo lại độ chính xác
+## Đường ra sản phẩm
+!fig flow | Từ PyTorch tới thiết bị
+train xong, cố định phiên bản
+xuất ONNX
+so đầu ra ONNX với bản gốc
+chuyển sang runtime đích :: TensorRT, Core ML, LiteRT, ONNX Runtime
+lượng tử hoá, đo lại độ chính xác và độ trễ
+!end
+## Lượng tử hoá INT8
+$$ q = \mathrm{clip}\Big(\mathrm{round}\big(\tfrac{x}{s}\big) + z,\ 0,\ 255\Big), \qquad \hat x = s\,(q - z) $$
+Scale $s$ và zero-point $z$ lấy từ một **tập hiệu chuẩn** giống dữ liệu thật.
+~~~py quantize.py
+import numpy as np
+rng = np.random.default_rng(0)
+x = rng.normal(0, 1, 100_000)
+
+def roundtrip(x, lo, hi):
+    s = (hi - lo) / 255
+    z = round(-lo / s)
+    q = np.clip(np.round(x / s) + z, 0, 255)
+    return s * (q - z)
+
+print(f"min/max đúng dải : sai số TB {np.abs(roundtrip(x, x.min(), x.max()) - x).mean():.4f}")
+x2 = x.copy(); x2[0] = 100          # một giá trị ngoại lai
+print(f"có ngoại lai     : sai số TB {np.abs(roundtrip(x2, x2.min(), x2.max()) - x2).mean():.4f}")
+lo, hi = np.percentile(x2, [0.1, 99.9])
+print(f"cắt theo phân vị : sai số TB {np.abs(roundtrip(x2, lo, hi) - x2)[1:].mean():.4f}")
+~~~
+~~~out
+min/max đúng dải : sai số TB 0.0090
+có ngoại lai     : sai số TB 0.1026
+cắt theo phân vị : sai số TB 0.0066
+~~~
+## Đo đúng
+!fig gantt | Một khung hình gồm nhiều hơn là model (ms)
+@x ms
+tiền xử lý : 0-8 resize
+model : 8-28 suy luận
+hậu xử lý : 28-33 NMS
+vẽ : 33-37 -
+!end
+$$ \mathrm{FPS} = \frac{1000}{t_{\text{tiền}} + t_{\text{model}} + t_{\text{hậu}} + t_{\text{vẽ}}} $$
+~~~py fps.py
+stages = {"tiền xử lý": 8, "model": 20, "hậu xử lý": 5, "vẽ": 4}
+print(f"FPS thật {1000/sum(stages.values()):.0f} | nếu chỉ tính model {1000/stages['model']:.0f}")
+~~~
+~~~out
+FPS thật 27 | nếu chỉ tính model 50
+~~~
+## Lỗi hay gặp khi chuyển đổi
+| Triệu chứng | Nguyên nhân hay gặp |
+| chính xác tụt hẳn | nhầm RGB/BGR, sai mean/std |
+| hộp lệch | resize khác cách lúc train |
+| chỉ INT8 sai | tập hiệu chuẩn không đại diện |
+| chậm bất thường | toán tử rơi về CPU |
+!! Trên điện thoại, máy nóng sẽ hạ xung. Đo sau vài phút chạy liên tục, không chỉ vài khung đầu.
+?? INT8 làm mAP giảm nhiều thì thử gì?
+=> Đổi tập và cách hiệu chuẩn, giữ FP16 cho tầng nhạy, hoặc quantization-aware training.

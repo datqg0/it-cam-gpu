@@ -47,6 +47,36 @@ const NUMERIC_GENERATORS = {
       explain: `VRAM tĩnh ≈ 16 × N = 16 × ${N} = ${ans} GB (gồm trọng số BF16 2B, grad BF16 2B, master weight FP32 4B, Adam m&v FP32 8B).`,
     };
   },
+  conv_out: (rng) => {
+    const n = pick(rng, [64, 128, 224, 256]);
+    const k = pick(rng, [3, 5, 7]);
+    const s = pick(rng, [1, 2]);
+    const p = pick(rng, [0, 1, 2, 3]);
+    const ans = Math.floor((n + 2 * p - k) / s) + 1;
+    return {
+      type: 'number',
+      tag: 'Đổi số · CNN',
+      prompt: `Ảnh ${n} × ${n} đi qua tích chập kernel ${k} × ${k}, stride ${s}, padding ${p}. Chiều cao của đầu ra là bao nhiêu?`,
+      unit: '',
+      answer: ans,
+      tol: 0.05,
+      explain: `⌊(${n} + 2×${p} − ${k}) / ${s}⌋ + 1 = ${ans}.`,
+    };
+  },
+  iou: (rng) => {
+    const side = pick(rng, [10, 20, 40]);
+    const shift = (side * pick(rng, [1, 2, 3, 4, 5])) / 10;
+    const ans = Math.round(((side - shift) / (side + shift)) * 100) / 100;
+    return {
+      type: 'number',
+      tag: 'Đổi số · Detection',
+      prompt: `Hai hộp vuông cạnh ${side} px bằng nhau, lệch nhau ${shift} px theo chiều ngang (cùng độ cao). IoU bằng bao nhiêu? (làm tròn 2 chữ số)`,
+      unit: '',
+      answer: ans,
+      tol: 0.01,
+      explain: `Giao = (${side} − ${shift}) × ${side}; hợp = (${side} + ${shift}) × ${side}; IoU = ${ans}.`,
+    };
+  },
   lora_params: (rng) => {
     const d = pick(rng, [1024, 2048, 4096]);
     const r = pick(rng, [4, 8, 16, 32]);
@@ -531,6 +561,152 @@ const MCQ_BANK = {
       explain: 'Đảm bảo tuân thủ nguyên tắc tối thiểu hoá dữ liệu và tránh rò rỉ bí mật doanh nghiệp.',
     },
   ],
+  ai19: [
+    {
+      prompt: 'Vì sao tích chập cần ít tham số hơn lớp fully connected trên ảnh?',
+      options: ['Cùng một kernel nhỏ được dùng lại ở mọi vị trí', 'Kernel chỉ được cập nhật ở một vài bước khi huấn luyện', 'Ảnh được thu nhỏ còn 3×3 trước khi nhân', 'Mỗi điểm ảnh có một trọng số riêng nhưng rất nhỏ'],
+      answer: 0,
+      explain: 'Chia sẻ trọng số và kết nối cục bộ.',
+    },
+    {
+      prompt: 'Padding 1 với kernel 3×3 và stride 1 cho kích thước đầu ra thế nào?',
+      options: ['Giữ nguyên chiều cao và chiều rộng', 'Giảm đi một nửa mỗi chiều của ảnh', 'Tăng thêm 2 điểm ảnh mỗi chiều', 'Giảm đi 2 điểm ảnh mỗi chiều'],
+      answer: 0,
+      explain: 'floor((n + 2 − 3)/1) + 1 = n.',
+    },
+    {
+      prompt: 'Khi lật ngang ảnh trong bài toán detection, cần làm thêm gì?',
+      options: ['Lật toạ độ các hộp theo đúng phép đó', 'Giữ nguyên các hộp vì nhãn lớp không đổi', 'Đổi ngưỡng NMS cho ảnh đã lật', 'Tắt chuẩn hoá mean và std của ảnh đó'],
+      answer: 0,
+      explain: 'Ảnh đổi thì hộp và mask phải đổi theo.',
+    },
+    {
+      prompt: 'Vì sao các khung hình của cùng một video nên nằm chung một tập khi chia train/val?',
+      options: ['Tránh ảnh gần trùng làm điểm validation cao giả', 'Giúp dataloader đọc file nhanh hơn từ ổ đĩa', 'Vì batch norm yêu cầu khung hình liên tiếp', 'Để tổng số ảnh của hai tập bằng nhau'],
+      answer: 0,
+      explain: 'Ảnh gần trùng ở hai tập là rò rỉ dữ liệu.',
+    },
+    {
+      prompt: 'Kết nối tắt y = x + F(x) giúp gì khi huấn luyện mạng rất sâu?',
+      options: ['Cho gradient một đường đi thẳng về các tầng đầu', 'Giảm số kênh của mọi tầng xuống còn một nửa', 'Loại bỏ hẳn nhu cầu dùng hàm kích hoạt phi tuyến', 'Bảo đảm mạng không bao giờ bị overfit nữa'],
+      answer: 0,
+      explain: 'Đạo hàm có thêm số hạng đơn vị.',
+    },
+    {
+      prompt: 'Depthwise separable convolution tách tích chập thường thành gì?',
+      options: ['Lọc riêng từng kênh rồi trộn bằng 1×1', 'Hai tích chập 3×3 chạy trên hai GPU', 'Một lớp pooling và một lớp fully connected', 'Tích chập theo hàng rồi bỏ qua các cột'],
+      answer: 0,
+      explain: 'Depthwise rồi pointwise, rẻ hơn nhiều.',
+    },
+    {
+      prompt: 'IoU giữa hai hộp được tính thế nào?',
+      options: ['Phần giao chia cho phần hợp', 'Diện tích phần giao chia diện tích hộp lớn hơn', 'Khoảng cách hai tâm chia đường chéo ảnh', 'Tổng diện tích hai hộp chia diện tích ảnh'],
+      answer: 0,
+      explain: 'IoU = giao / hợp.',
+    },
+    {
+      prompt: 'NMS dùng để làm gì?',
+      options: ['Bỏ các hộp trùng lặp quanh cùng một vật', 'Tăng độ phân giải của các bản đồ đặc trưng', 'Chuẩn hoá điểm ảnh trước khi vào model', 'Ghép nhãn thật với dự đoán khi gán nhãn'],
+      answer: 0,
+      explain: 'Giữ hộp điểm cao, bỏ hộp chồng nhiều với nó.',
+    },
+    {
+      prompt: 'mAP@0.5:0.95 khác mAP@0.5 ở điểm nào?',
+      options: ['Lấy trung bình nhiều ngưỡng IoU', 'Chỉ tính các lớp có hơn 95 mẫu', 'Bỏ đi 5% dự đoán có điểm thấp nhất', 'Đo trên ảnh đã giảm còn một nửa kích thước'],
+      answer: 0,
+      explain: 'Trung bình 10 ngưỡng từ 0,5 đến 0,95.',
+    },
+    {
+      prompt: 'Focal loss giải quyết vấn đề gì trong detector dày đặc?',
+      options: ['Vô số ô nền dễ lấn át các mẫu khó', 'Hộp dự đoán có toạ độ âm ở viền ảnh', 'Số lớp lớn hơn số ảnh trong tập train', 'Ảnh đầu vào có nhiều kích thước khác nhau'],
+      answer: 0,
+      explain: 'Giảm trọng số mẫu đã phân loại tốt.',
+    },
+    {
+      prompt: 'Trong detector nhiều tỉ lệ, bản đồ đặc trưng stride 8 chủ yếu phục vụ gì?',
+      options: ['Phát hiện các vật nhỏ nhờ lưới mịn', 'Phát hiện vật chiếm gần hết khung hình', 'Phân loại toàn ảnh thay cho các hộp', 'Thay thế bước NMS ở cuối pipeline'],
+      answer: 0,
+      explain: 'Stride nhỏ giữ được chi tiết.',
+    },
+    {
+      prompt: 'Vì sao DETR không cần NMS?',
+      options: ['Ghép một–một phạt hộp trùng khi train', 'Decoder chỉ cho ra đúng một hộp mỗi ảnh', 'Transformer tự cắt ảnh thành từng vật trước', 'Hộp được sắp theo diện tích rồi lấy hộp đầu'],
+      answer: 0,
+      explain: 'Mỗi hộp thật chỉ thuộc một query.',
+    },
+    {
+      prompt: 'Instance segmentation khác semantic segmentation thế nào?',
+      options: ['Tách riêng từng cá thể trong cùng lớp', 'Chỉ trả về hộp chữ nhật thay vì mask', 'Gán một nhãn duy nhất cho cả bức ảnh', 'Không cần dữ liệu có nhãn khi huấn luyện'],
+      answer: 0,
+      explain: 'Instance phân biệt con này với con kia.',
+    },
+    {
+      prompt: 'Vì sao pixel accuracy gây hiểu lầm khi vùng cần tìm rất nhỏ?',
+      options: ['Đoán toàn nền vẫn đạt điểm rất cao', 'Nó luôn bằng đúng một nửa giá trị Dice', 'Nó chỉ tính các điểm ảnh ở viền vùng', 'Nó phụ thuộc thứ tự duyệt điểm ảnh'],
+      answer: 0,
+      explain: 'Lớp nền chiếm gần hết số điểm ảnh.',
+    },
+    {
+      prompt: 'Kết nối tắt trong U-Net đưa gì sang nhánh giải mã?',
+      options: ['Chi tiết không gian từ các tầng nông', 'Nhãn thật của ảnh đang được dự đoán', 'Gradient của optimizer từ bước trước', 'Danh sách lớp xuất hiện trong tập val'],
+      answer: 0,
+      explain: 'Giúp biên mask sắc nét.',
+    },
+    {
+      prompt: 'Trong SAM, phần nào chỉ cần chạy một lần cho mỗi ảnh?',
+      options: ['Image encoder của ảnh', 'Mask decoder cho từng cú bấm chuột', 'Prompt encoder cho điểm và hộp', 'Bước chọn mask theo điểm chất lượng'],
+      answer: 0,
+      explain: 'Encoder nặng, kết quả được dùng lại.',
+    },
+    {
+      prompt: 'Khi nhắc SAM bằng một điểm bấm, model KHÔNG cho biết gì?',
+      options: ['Tên lớp của vùng được phân ra', 'Đường biên của vùng theo prompt', 'Điểm chất lượng cho mỗi mask', 'Nhiều mask ứng viên khi mơ hồ'],
+      answer: 0,
+      explain: 'Cần detector hoặc người gán tên.',
+    },
+    {
+      prompt: 'Trong MAE, encoder xử lý phần nào của ảnh?',
+      options: ['Chỉ các patch không bị che', 'Toàn bộ patch kể cả phần bị che', 'Chỉ các patch nằm ở viền ảnh', 'Phiên bản ảnh đã chuyển sang xám'],
+      answer: 0,
+      explain: 'Nhờ vậy pretrain rẻ hơn.',
+    },
+    {
+      prompt: 'Teacher trong DINO được cập nhật ra sao?',
+      options: ['Trung bình trượt từ trọng số student', 'Gradient descent với learning rate lớn hơn', 'Sao chép nguyên student sau mỗi ảnh', 'Giữ cố định từ lúc khởi tạo ngẫu nhiên'],
+      answer: 0,
+      explain: 'EMA, không nhận gradient.',
+    },
+    {
+      prompt: 'Tracker kiểu SORT ghép hộp mới với track cũ dựa trên gì?',
+      options: ['IoU với vị trí dự đoán của track cũ', 'Thứ tự hộp trong đầu ra của detector', 'Màu trung bình của toàn bộ khung hình', 'Số khung hình đã trôi qua từ lúc bắt đầu'],
+      answer: 0,
+      explain: 'Kalman dự đoán, Hungarian ghép theo IoU.',
+    },
+    {
+      prompt: 'Lỗi identity switch nghĩa là gì?',
+      options: ['Một vật bị đổi sang ID khác giữa chừng', 'Detector gán sai lớp cho một ảnh tĩnh', 'Hai tập train và val bị trộn lẫn nhau', 'Model bị nạp nhầm file trọng số'],
+      answer: 0,
+      explain: 'Thường xảy ra khi che khuất hoặc đi chéo.',
+    },
+    {
+      prompt: 'Với stereo, vật ở càng xa thì độ lệch (disparity) thế nào?',
+      options: ['Càng nhỏ, nên sai số độ sâu càng lớn', 'Càng lớn, nên đo càng chính xác hơn', 'Không đổi vì hai camera đặt cố định', 'Đổi dấu khi qua khỏi một mét'],
+      answer: 0,
+      explain: 'Z = fB/d.',
+    },
+    {
+      prompt: 'Model chạy đúng trong PyTorch nhưng sai hẳn sau khi chuyển lên thiết bị. Nên kiểm gì đầu tiên?',
+      options: ['Tiền xử lý: thứ tự kênh, mean/std, resize', 'Số epoch đã dùng khi huấn luyện model', 'Loại optimizer đã chọn lúc bắt đầu train', 'Tổng số ảnh có trong tập validation'],
+      answer: 0,
+      explain: 'So đầu ra từng bước trên cùng một ảnh.',
+    },
+    {
+      prompt: 'Tập hiệu chuẩn khi lượng tử hoá INT8 dùng để làm gì?',
+      options: ['Ước lượng scale và zero-point cần dùng', 'Train lại toàn bộ trọng số từ đầu', 'Gán nhãn tự động cho dữ liệu mới', 'Chọn kích thước batch khi suy luận'],
+      answer: 0,
+      explain: 'Tập này phải giống dữ liệu thật.',
+    },
+  ],
   da01: [
     {
       prompt: 'Tiêu chí đúng để qua một mốc trong đồ án AI Production là gì?',
@@ -562,6 +738,7 @@ function moduleNumericKeys(modId) {
     ai17: ['fairness_dir', 'eo_gap'],
     ai18: ['fairness_dir', 'eo_gap', 'total_latency'],
     da01: ['rrf_score', 'kv_cache', 'roofline_tps'],
+    ai19: ['conv_out', 'iou'],
   };
   return map[modId] || ['vram_train', 'attn_scale'];
 }
