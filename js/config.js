@@ -36,3 +36,65 @@ export function setClientIdOverride(id) {
 export function isValidClientId(id) {
   return /^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(String(id || '').trim());
 }
+
+// ===== Cấu hình Chấm bài bằng AI (AN TOÀN — không bao giờ dán API key thật vào file này!) =====
+// Khi deploy Cloudflare Worker (xem worker/README.md), dán URL Worker vào đây (URL là công khai, key nằm trong Worker Secret):
+export const DEFAULT_AI_GRADER_ENDPOINT = '';
+
+const GRADER_ENDPOINT_KEY = 'it_cam_gpu_ai_endpoint';
+const BYOK_KEY = 'it_cam_gpu_ai_byok';
+
+export function getAiGraderEndpoint() {
+  if (DEFAULT_AI_GRADER_ENDPOINT && DEFAULT_AI_GRADER_ENDPOINT.trim()) {
+    return DEFAULT_AI_GRADER_ENDPOINT.trim();
+  }
+  try {
+    return (localStorage.getItem(GRADER_ENDPOINT_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function hasBuiltInAiEndpoint() {
+  return Boolean(DEFAULT_AI_GRADER_ENDPOINT && DEFAULT_AI_GRADER_ENDPOINT.trim());
+}
+
+export function setAiGraderEndpointOverride(url) {
+  const clean = String(url || '').trim();
+  try {
+    if (clean) localStorage.setItem(GRADER_ENDPOINT_KEY, clean);
+    else localStorage.removeItem(GRADER_ENDPOINT_KEY);
+  } catch { /* noop */ }
+  return clean;
+}
+
+export function getAiByokSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BYOK_KEY) || '{}');
+    return {
+      provider: raw.provider === 'groq' ? 'groq' : 'gemini',
+      geminiKey: String(raw.geminiKey || '').trim(),
+      groqKey: String(raw.groqKey || '').trim(),
+    };
+  } catch {
+    return { provider: 'gemini', geminiKey: '', groqKey: '' };
+  }
+}
+
+export function saveAiByokSettings({ provider, geminiKey, groqKey }) {
+  const clean = {
+    provider: provider === 'groq' ? 'groq' : 'gemini',
+    geminiKey: String(geminiKey || '').trim(),
+    groqKey: String(groqKey || '').trim(),
+  };
+  try {
+    localStorage.setItem(BYOK_KEY, JSON.stringify(clean));
+  } catch { /* noop */ }
+  return clean;
+}
+
+export function clearAiByokSettings() {
+  try {
+    localStorage.removeItem(BYOK_KEY);
+  } catch { /* noop */ }
+}

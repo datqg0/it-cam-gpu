@@ -46,10 +46,18 @@ import {
   reconnectGoogleSync,
   scheduleCloudSync,
   clearGoogleToken,
+  hasDriveToken,
+  preloadGoogle,
   getSyncStatus,
   onSyncStatusChange,
 } from './googleSync.js';
-import { setClientIdOverride, isValidClientId } from './config.js';
+import {
+  setClientIdOverride,
+  isValidClientId,
+  setAiGraderEndpointOverride,
+  saveAiByokSettings,
+  clearAiByokSettings,
+} from './config.js';
 
 let activeTimerId = null;
 let scrollSpyCleanup = null;
@@ -70,7 +78,52 @@ function stopTimers() {
   }
 }
 
+// Dải nhắc khi tự động lưu Drive đang dừng (phiên Google chỉ sống khoảng 1 giờ)
+function updateSyncBanner() {
+  let bar = document.getElementById('thanh-drive');
+  const user = getCurrentUser();
+  const st = user?.authType === 'google' ? getSyncStatus() : null;
+  if (!st || (st.state !== 'expired' && st.state !== 'error')) {
+    bar?.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'thanh-drive';
+    bar.className = 'thanh-drive';
+    bar.setAttribute('role', 'status');
+    document.querySelector('header.dau').after(bar);
+  }
+  bar.innerHTML = '<span>Tiến độ mới đang chỉ lưu trên máy này, chưa lên Drive.</span><button type="button" class="nut vang nho">Nối lại Drive</button>';
+  bar.querySelector('button').addEventListener('click', async () => {
+    const res = await reconnectGoogleSync();
+    if (!res.ok) {
+      showToast(res.error || 'Không kết nối lại được.');
+      return;
+    }
+    showToast('Đã nối lại và lưu lên Google Drive!');
+    if (res.changed) refreshAfterPull();
+  });
+}
+
+// Vẽ lại trang khi Drive có dữ liệu mới, trừ lúc đang làm bài
+async function refreshAfterPull() {
+  if (/^#\/(thi|luyen|ai20k)/.test(location.hash)) return;
+  const y = window.scrollY;
+  await renderRoute();
+  window.scrollTo(0, y);
+}
+
+let lastPullAt = 0;
+async function pullFromDrive() {
+  if (getCurrentUser()?.authType !== 'google' || !hasDriveToken()) return;
+  lastPullAt = Date.now();
+  const res = await syncWithGoogleDrive();
+  if (res.changed) refreshAfterPull();
+}
+
 function updateHeaderAuth() {
+  updateSyncBanner();
   const host = document.getElementById('o-tai-khoan');
   if (!host) return;
   const user = getCurrentUser();
@@ -682,6 +735,34 @@ function renderRoute() {
       renderRoute();
     });
     bindGoogleButtons('#/du-lieu');
+    document.getElementById('btn-save-ai-endpoint')?.addEventListener('click', () => {
+      const url = (document.getElementById('ai-endpoint-input')?.value || '').trim();
+      if (url && !/^https?:\/\//i.test(url)) {
+        showToast('URL Worker phải bắt đầu bằng https://');
+        return;
+      }
+      setAiGraderEndpointOverride(url);
+      showToast(url ? 'Đã lưu URL Worker chấm bài AI.' : 'Đã xoá URL Worker.');
+      renderRoute();
+    });
+    document.getElementById('btn-clear-ai-endpoint')?.addEventListener('click', () => {
+      setAiGraderEndpointOverride('');
+      showToast('Đã xoá URL Worker.');
+      renderRoute();
+    });
+    document.getElementById('btn-save-ai-byok')?.addEventListener('click', () => {
+      const provider = document.getElementById('ai-provider-select')?.value || 'gemini';
+      const geminiKey = document.getElementById('ai-gemini-key')?.value || '';
+      const groqKey = document.getElementById('ai-groq-key')?.value || '';
+      saveAiByokSettings({ provider, geminiKey, groqKey });
+      showToast('Đã lưu API key cá nhân cục bộ trên trình duyệt này.');
+      renderRoute();
+    });
+    document.getElementById('btn-clear-ai-byok')?.addEventListener('click', () => {
+      clearAiByokSettings();
+      showToast('Đã xoá API key cục bộ.');
+      renderRoute();
+    });
     window.scrollTo({ top: 0 });
     return;
   }
@@ -929,3 +1010,14 @@ if (topBtn) {
 
 window.addEventListener('hashchange', renderRoute);
 window.addEventListener('DOMContentLoaded', renderRoute);
+
+// Kéo dữ liệu từ Drive khi mở trang, khi có mạng lại và khi quay lại tab
+window.addEventListener('DOMContentLoaded', () => {
+  if (getCurrentUser()?.authType !== 'google') return;
+  preloadGoogle();
+  pullFromDrive();
+});
+window.addEventListener('online', pullFromDrive);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastPullAt > 60000) pullFromDrive();
+});

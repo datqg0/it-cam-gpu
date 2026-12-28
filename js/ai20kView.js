@@ -21,6 +21,7 @@ import {
   formatDuration,
 } from './storage.js';
 import { escapeHtml, highlightPython, showToast } from './components.js';
+import { gradeWithAi, getAiGraderMode } from './aiGrader.js';
 import { iconSvg } from './icons.js';
 
 function formatRichPrompt(text = '') {
@@ -203,6 +204,7 @@ export function mountAi20kRunner(container, { examId, mode = 'knowledge', forced
         graded: {},       // knowledge mode: q.id -> true
         firstCorrect: {}, // knowledge mode: q.id -> bool
         rubric: {},       // q.id -> { [idx]: bool }
+        aiFeedback: {},   // q.id -> { provider, model, earned, maxPoints, summary, missing, suggestion, gradedAt }
         submitted: false,
         elapsedSec: 0,
         timerStarted: false,
@@ -301,12 +303,30 @@ export function mountAi20kRunner(container, { examId, mode = 'knowledge', forced
     if (!showRubric) return '';
     const checks = state.rubric[q.id] || {};
     const earned = (q.rubric || []).reduce((acc, r, idx) => acc + (checks[idx] ? r.points : 0), 0);
+    const aiInfo = state.aiFeedback?.[q.id];
+    const graderMode = getAiGraderMode();
     return `
       <div class="rubric-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <strong>Tự chấm theo rubric</strong>
-          <span class="nhan ${earned > 0 ? 'dung' : ''}">${fmtPts(earned)} / ${fmtPts(q.points)} điểm</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <strong>Chấm theo rubric (tự tick hoặc dùng AI)</strong>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="nut-ai" data-ai-grade="${q.id}" title="${escapeHtml(graderMode.label)}">
+              ✨ Chấm bằng AI
+            </button>
+            <span class="nhan ${earned > 0 ? 'dung' : ''}">${fmtPts(earned)} / ${fmtPts(q.points)} điểm</span>
+          </div>
         </div>
+        ${aiInfo ? `
+          <div class="ai-feedback">
+            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+              <strong>Nhận xét AI (${escapeHtml(aiInfo.provider)} · ${escapeHtml(aiInfo.model)})</strong>
+              <span class="mo" style="font-size:.82rem">${escapeHtml(aiInfo.gradedAt || '')}</span>
+            </div>
+            <p>${escapeHtml(aiInfo.summary)}</p>
+            ${aiInfo.missing?.length ? `<p style="margin-top:6px"><b>Ý còn thiếu:</b> ${aiInfo.missing.map(escapeHtml).join('; ')}</p>` : ''}
+            ${aiInfo.suggestion ? `<p style="margin-top:6px"><b>Gợi ý sửa:</b> ${escapeHtml(aiInfo.suggestion)}</p>` : ''}
+          </div>
+        ` : ''}
         <div style="display:grid;gap:8px">
           ${(q.rubric || []).map((r, idx) => `
             <label class="muc-rubric">
@@ -502,6 +522,7 @@ export function mountAi20kRunner(container, { examId, mode = 'knowledge', forced
         graded: {},
         firstCorrect: {},
         rubric: {},
+        aiFeedback: {},
         submitted: false,
         elapsedSec: 0,
         timerStarted: false,
@@ -623,6 +644,36 @@ export function mountAi20kRunner(container, { examId, mode = 'knowledge', forced
         persist();
         render();
         window.scrollTo({ top: y });
+      });
+    });
+
+    // Chấm Tự luận / Code bằng AI (Worker Proxy hoặc BYOK Gemini/Groq)
+    container.querySelectorAll('[data-ai-grade]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const qid = btn.dataset.aiGrade;
+        const q = attempt.allQuestions.find((x) => x.id === qid);
+        if (!q) return;
+        const ans = state.answers[qid] || '';
+        const y = window.scrollY;
+        btn.disabled = true;
+        btn.textContent = 'Đang chấm…';
+        const res = await gradeWithAi(q, ans);
+        if (!res.ok) {
+          btn.disabled = false;
+          btn.textContent = '✨ Chấm bằng AI';
+          showToast(res.error);
+          return;
+        }
+        state.rubric[qid] = {};
+        res.result.rubricChecks.forEach((checked, i) => {
+          state.rubric[qid][i] = checked;
+        });
+        if (!state.aiFeedback) state.aiFeedback = {};
+        state.aiFeedback[qid] = res.result;
+        persist();
+        render();
+        window.scrollTo({ top: y });
+        showToast(`AI chấm xong: ${fmtPts(res.result.earned)}/${fmtPts(res.result.maxPoints)} điểm (bạn vẫn chỉnh tay được).`);
       });
     });
   };

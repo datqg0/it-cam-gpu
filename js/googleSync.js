@@ -122,6 +122,10 @@ function requestAccessToken(clientId, prompt = '') {
           reject(new Error(msg));
           return;
         }
+        if (resp.scope && !resp.scope.includes('drive.appdata')) {
+          reject(new Error('Bạn chưa cho phép lưu vào Google Drive. Đăng nhập lại và tích ô quyền Drive.'));
+          return;
+        }
         storeToken(resp.access_token, Number(resp.expires_in) || 3500);
         resolve(resp.access_token);
       },
@@ -146,7 +150,7 @@ async function findCloudFile(token) {
   const url = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,name,modifiedTime)&pageSize=5`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 401) {
-    clearGoogleToken();
+    dropToken();
     emitStatus({ state: 'expired', error: 'Phiên Google đã hết hạn, bấm kết nối lại để đồng bộ.' });
     throw new Error('Phiên Google đã hết hạn.');
   }
@@ -181,7 +185,7 @@ async function uploadCloudJson(token, fileId, payloadObj) {
       body: jsonStr,
     });
     if (res.status === 401) {
-      clearGoogleToken();
+      dropToken();
       emitStatus({ state: 'expired', error: 'Phiên Google đã hết hạn.' });
       throw new Error('Phiên Google đã hết hạn.');
     }
@@ -213,12 +217,31 @@ async function uploadCloudJson(token, fileId, payloadObj) {
     body,
   });
   if (res.status === 401) {
-    clearGoogleToken();
+    dropToken();
     emitStatus({ state: 'expired', error: 'Phiên Google đã hết hạn.' });
     throw new Error('Phiên Google đã hết hạn.');
   }
   if (!res.ok) throw new Error(`Không tạo được file lưu trên Drive (${res.status}).`);
   return res.json();
+}
+
+export function hasDriveToken() {
+  return Boolean(getStoredToken());
+}
+
+// Bỏ token hỏng/hết hạn mà KHÔNG thu hồi quyền (thu hồi chỉ dành cho đăng xuất)
+function dropToken() {
+  try { sessionStorage.removeItem(TOKEN_SESSION_KEY); } catch { /* noop */ }
+}
+
+// Tải sẵn thư viện Google để cửa sổ "Nối lại" mở ngay khi bấm, không bị chặn popup
+export function preloadGoogle() {
+  loadGisScript().catch(() => {});
+}
+
+function stableJson(v) {
+  if (!v || typeof v !== 'object') return JSON.stringify(v);
+  return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
 }
 
 // Gộp tiến trình 2 thiết bị không làm mất bài nào
@@ -231,6 +254,20 @@ export function mergeProgress(localProg, cloudProg) {
   merged.readLessons = { ...(cld.readLessons || {}), ...(loc.readLessons || {}) };
   merged.doneLabs = { ...(cld.doneLabs || {}), ...(loc.doneLabs || {}) };
   merged.doneRoadmap = { ...(cld.doneRoadmap || {}), ...(loc.doneRoadmap || {}) };
+
+  // Đánh dấu có thể bật/tắt: bên nào bấm sau cùng thì theo bên đó
+  const locAt = loc.changedAt || {};
+  const cldAt = cld.changedAt || {};
+  for (const k of new Set([...Object.keys(locAt), ...Object.keys(cldAt)])) {
+    merged.changedAt[k] = Math.max(locAt[k] || 0, cldAt[k] || 0);
+    const [kind, ...rest] = k.split('/');
+    const field = { lab: 'doneLabs', road: 'doneRoadmap' }[kind];
+    if (!field) continue;
+    const id = rest.join('/');
+    const newer = (locAt[k] || 0) >= (cldAt[k] || 0) ? loc : cld;
+    if (newer[field]?.[id]) merged[field][id] = true;
+    else delete merged[field][id];
+  }
 
   // passedLessons: giữ điểm cao nhất và số lượt lớn nhất
   const pKeys = new Set([...Object.keys(cld.passedLessons || {}), ...Object.keys(loc.passedLessons || {})]);
@@ -273,14 +310,19 @@ export function mergeProgress(localProg, cloudProg) {
   for (const examId of aKeys) {
     const out = {};
     for (const m of ['knowledge', 'exam']) {
-      const a = loc.ai20k?.[examId]?.[m];
-      const b = cld.ai20k?.[examId]?.[m];
+      // Bỏ bản đã lưu trước lần bấm "làm lại đề"
+      const cleared = merged.changedAt[`clear/${examId}/${m}`] || 0;
+      const alive = (e) => (e && (!cleared || (e.savedAt || 0) > cleared) ? e : undefined);
+      const a = alive(loc.ai20k?.[examId]?.[m]);
+      const b = alive(cld.ai20k?.[examId]?.[m]);
       if (a && !b) out[m] = a;
       else if (b && !a) out[m] = b;
       else if (a && b) {
         const aRank = (a.submitted ? 1000 : 0) + (a.doneCount || 0) * 2 + (a.totalScore || 0) * 0.01;
         const bRank = (b.submitted ? 1000 : 0) + (b.doneCount || 0) * 2 + (b.totalScore || 0) * 0.01;
-        out[m] = aRank >= bRank ? a : b;
+        // Cùng một mã đề thì lấy bản sửa sau cùng, khác mã thì lấy bản làm được nhiều hơn
+        if (a.code && a.code === b.code) out[m] = (a.savedAt || 0) >= (b.savedAt || 0) ? a : b;
+        else out[m] = aRank >= bRank ? a : b;
       }
     }
     if (Object.keys(out).length) merged.ai20k[examId] = out;
@@ -320,8 +362,13 @@ export async function syncWithGoogleDrive(explicitToken = null) {
       cloudData = raw?.progress || raw || null;
     }
 
+    // Đăng xuất hoặc đổi tài khoản giữa chừng thì dừng, không trộn dữ liệu sang người khác
+    if (getCurrentUser()?.sub !== user.sub) return { ok: false, skipped: true };
+
     const s = loadState();
-    const merged = mergeProgress(extractCurrentProgress(s), cloudData);
+    const before = extractCurrentProgress(s);
+    const merged = mergeProgress(before, cloudData);
+    const changed = stableJson(before) !== stableJson(merged);
     applyMergedProgress(s.owner, merged);
 
     await uploadCloudJson(token, existing?.id || null, {
@@ -333,9 +380,9 @@ export async function syncWithGoogleDrive(explicitToken = null) {
 
     const nowStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
     emitStatus({ state: 'synced', lastSyncAt: nowStr, error: '' });
-    return { ok: true, syncedAt: nowStr, hadCloud: Boolean(cloudData) };
+    return { ok: true, syncedAt: nowStr, hadCloud: Boolean(cloudData), changed };
   } catch (err) {
-    emitStatus({ state: 'error', error: err.message || 'Lỗi đồng bộ Google Drive.' });
+    emitStatus({ state: getStoredToken() ? 'error' : 'expired', error: err.message || 'Lỗi đồng bộ Google Drive.' });
     return { ok: false, error: err.message };
   } finally {
     inFlight = false;
@@ -379,7 +426,7 @@ export async function signInWithGoogle() {
       name: profile.name || profile.email?.split('@')[0] || 'Học viên',
       email: profile.email || '',
       picture: profile.picture || '',
-    });
+    }, mergeProgress);
     const syncRes = await syncWithGoogleDrive(token);
     return { ok: true, user: getCurrentUser(), sync: syncRes };
   } catch (err) {
@@ -394,6 +441,12 @@ export async function reconnectGoogleSync() {
   try {
     emitStatus({ state: 'syncing', error: '' });
     const token = await requestAccessToken(clientId, '');
+    const user = getCurrentUser();
+    const profile = await fetchUserProfile(token);
+    if (user?.sub && profile.sub !== user.sub) {
+      dropToken();
+      throw new Error(`Bạn vừa chọn tài khoản khác. Hãy chọn ${user.email || user.name}, hoặc đăng xuất rồi đăng nhập tài khoản kia.`);
+    }
     const syncRes = await syncWithGoogleDrive(token);
     return syncRes;
   } catch (err) {

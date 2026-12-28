@@ -19,6 +19,7 @@ export const PROGRESS_KEYS = [
   'examResults', // "ai01/1": { bestScore, bestTimeSec, attempts, passed }
   'doneRoadmap', // "0": true
   'ai20k', // examId -> { knowledge: {...}, exam: {...} }
+  'changedAt', // mốc lần bỏ/đánh dấu hoặc làm lại đề, để đồng bộ không khôi phục thứ đã xoá
 ];
 
 const progressSavedListeners = new Set();
@@ -109,11 +110,16 @@ export function applyMergedProgress(ownerKey, mergedProg) {
   }
 }
 
-export function loginGoogleAccount({ sub, name, email, picture }) {
+export function loginGoogleAccount({ sub, name, email, picture }, merge) {
   const s = loadState();
   const key = `g:${sub}`;
   const avatarColor = colorForName(name || email || 'G');
-  const hadOwn = Boolean(s.progress?.[key]);
+  // Tiến độ đang mở (khách hoặc tài khoản cục bộ) được GỘP vào, không ghi đè tiến độ Google đã lưu trên máy
+  const own = { ...emptyProgress(), ...s.progress?.[key] };
+  const carried = s.owner.startsWith('g:')
+    ? null
+    : Object.fromEntries(PROGRESS_KEYS.map((k) => [k, s[k]]));
+  Object.assign(s, carried ? merge(own, carried) : own);
   s.user = {
     sub,
     name: name || email || 'Học viên',
@@ -122,7 +128,7 @@ export function loginGoogleAccount({ sub, name, email, picture }) {
     authType: 'google',
     avatarColor,
   };
-  if (!hadOwn && s.owner === '') {
+  if (s.owner === '') {
     delete s.progress[''];
   }
   s.owner = key;
@@ -236,6 +242,7 @@ export function toggleLabDone(modId, num) {
   const k = `${modId}/${num}`;
   if (s.doneLabs[k]) delete s.doneLabs[k];
   else s.doneLabs[k] = true;
+  s.changedAt[`lab/${k}`] = Date.now();
   saveState(s);
   return !!s.doneLabs[k];
 }
@@ -245,6 +252,7 @@ export function toggleRoadmapDone(step) {
   const k = String(step);
   if (s.doneRoadmap[k]) delete s.doneRoadmap[k];
   else s.doneRoadmap[k] = true;
+  s.changedAt[`road/${k}`] = Date.now();
   saveState(s);
   return !!s.doneRoadmap[k];
 }
@@ -357,7 +365,7 @@ export function saveAi20kState(examId, mode, data) {
   const s = loadState();
   if (!s.ai20k) s.ai20k = {};
   if (!s.ai20k[examId]) s.ai20k[examId] = {};
-  s.ai20k[examId][mode] = data;
+  s.ai20k[examId][mode] = { ...data, savedAt: Date.now() };
   saveState(s);
 }
 
@@ -370,6 +378,7 @@ export function clearAi20kMode(examId, mode) {
   const s = loadState();
   if (s.ai20k?.[examId]) {
     delete s.ai20k[examId][mode];
+    s.changedAt[`clear/${examId}/${mode}`] = Date.now();
     saveState(s);
   }
 }

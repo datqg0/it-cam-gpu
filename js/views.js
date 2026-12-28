@@ -21,8 +21,15 @@ import {
   renderGoogleIcon,
   renderLabChip,
 } from './components.js';
-import { getGoogleClientId, hasBuiltInClientId } from './config.js';
+import {
+  getGoogleClientId,
+  hasBuiltInClientId,
+  getAiGraderEndpoint,
+  hasBuiltInAiEndpoint,
+  getAiByokSettings,
+} from './config.js';
 import { getSyncStatus } from './googleSync.js';
+import { getAiGraderMode } from './aiGrader.js';
 
 // 1. TRANG CHỦ
 export function renderHomeView() {
@@ -940,6 +947,55 @@ export function renderPrivacyView() {
             </ol>
           </div>
         </details>
+      </div>
+
+      <div class="the" style="display:grid;gap:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <h2 style="font-size:1.3rem">Chấm bài bằng AI (Gemini / Groq)</h2>
+          <span class="nhan ${getAiGraderMode().ready ? 'dung' : 'vang'}">${escapeHtml(getAiGraderMode().label)}</span>
+        </div>
+        <div class="luu-y" style="font-size:.9rem;padding:12px 14px">
+          <b>Lưu ý bảo mật:</b> Không bao giờ đưa API key thật lên GitHub / JS công khai (sẽ bị lộ &amp; thu hồi ngay). Hãy dùng <b>Cloudflare Worker Proxy</b> (mã nguồn sẵn trong <code>worker/</code>, giữ key dạng secret mã hoá) hoặc tự dán <b>API key cá nhân (BYOK)</b> bên dưới — key chỉ nằm trong trình duyệt của bạn.
+          <br><i>Về Kiro:</i> Kiro là AI IDE, không cung cấp REST API key công khai để nhúng vào web chấm bài; cặp <b>Gemini + Groq</b> miễn phí và nhanh nhất cho việc chấm rubric JSON.
+        </div>
+
+        <div class="hop-google-cfg">
+          <label for="ai-endpoint-input" style="font-weight:700;font-size:.93rem">
+            Cloudflare Worker URL ${hasBuiltInAiEndpoint() ? '<span class="nhan dung">Đã gắn trong js/config.js</span>' : '<span class="mo" style="font-weight:500">(tuỳ chọn — dùng chung cho mọi học viên)</span>'}
+          </label>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <input id="ai-endpoint-input" type="url" placeholder="https://it-cam-gpu-grader.<subdomain>.workers.dev" value="${escapeHtml(getAiGraderEndpoint())}" ${hasBuiltInAiEndpoint() ? 'disabled' : ''}>
+            ${hasBuiltInAiEndpoint() ? '' : `
+              <button type="button" class="nut nho" id="btn-save-ai-endpoint">Lưu URL</button>
+              ${getAiGraderEndpoint() ? `<button type="button" class="nut phu nho" id="btn-clear-ai-endpoint">Xoá</button>` : ''}
+            `}
+          </div>
+        </div>
+
+        <div class="hop-google-cfg">
+          <strong style="font-size:.93rem">Hoặc dùng API Key cá nhân (BYOK — lưu cục bộ trên máy này)</strong>
+          <div class="ai-cfg-grid">
+            <div class="truong" style="margin:0">
+              <label for="ai-provider-select">Ưu tiên</label>
+              <select id="ai-provider-select">
+                <option value="gemini" ${getAiByokSettings().provider === 'gemini' ? 'selected' : ''}>Gemini (gemini-2.5-flash)</option>
+                <option value="groq" ${getAiByokSettings().provider === 'groq' ? 'selected' : ''}>Groq (llama-3.3-70b-versatile)</option>
+              </select>
+            </div>
+            <div class="truong" style="margin:0">
+              <label for="ai-gemini-key">Gemini API Key (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">lấy miễn phí</a>)</label>
+              <input id="ai-gemini-key" type="password" placeholder="AIza..." value="${escapeHtml(getAiByokSettings().geminiKey)}" autocomplete="off">
+            </div>
+            <div class="truong" style="margin:0">
+              <label for="ai-groq-key">Groq API Key (<a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">lấy miễn phí</a>)</label>
+              <input id="ai-groq-key" type="password" placeholder="gsk_..." value="${escapeHtml(getAiByokSettings().groqKey)}" autocomplete="off">
+            </div>
+          </div>
+          <div class="hang-nut" style="margin-top:4px">
+            <button type="button" class="nut nho" id="btn-save-ai-byok">Lưu API Key trên trình duyệt</button>
+            ${(getAiByokSettings().geminiKey || getAiByokSettings().groqKey) ? `<button type="button" class="nut phu nho" id="btn-clear-ai-byok">Xoá key</button>` : ''}
+          </div>
+        </div>
       </div>
 
       <div class="the" style="display:grid;gap:18px">

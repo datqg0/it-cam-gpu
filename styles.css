@@ -1453,3 +1453,40 @@ table.bang tbody tr:last-child td { border-bottom: 0; }
 }
 .hop-google-cfg input:focus { outline: none; border-color: var(--xanh); }
 .hop-google-cfg input[disabled] { opacity: .7; background: var(--xanh-nhat); }
+
+/* Chấm bài bằng AI (Gemini / Groq / Worker Proxy) */
+.nut-ai {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px;
+  background: var(--muc); color: #fcd34d; font-weight: 700; font-size: .88rem;
+  cursor: pointer; box-shadow: 0 3px 0 #020617;
+  transition: transform var(--nhanh), filter var(--nhanh);
+  white-space: nowrap;
+}
+.nut-ai:hover:not([disabled]) { filter: brightness(1.15); }
+.nut-ai:active:not([disabled]) { transform: translateY(2px); }
+.nut-ai[disabled] { opacity: .65; cursor: wait; }
+
+.ai-feedback {
+  background: var(--the); border: 2px solid var(--xanh);
+  border-left: 5px solid var(--xanh); border-radius: 12px;
+  padding: 12px 14px; margin-bottom: 12px;
+  font-size: .92rem; line-height: 1.58; color: var(--muc);
+}
+.ai-cfg-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px; margin-top: 4px;
+}
+.ai-cfg-grid select, .ai-cfg-grid input {
+  width: 100%; min-height: 42px; padding: 8px 12px;
+  border-radius: 10px; border: 2px solid var(--vien);
+  background: #fff; font-size: .9rem; color: var(--muc);
+}
+
+/* Dải nhắc tự động lưu Drive đang dừng */
+.thanh-drive {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px;
+  padding: 8px 16px; background: #fef3c7; border-bottom: 2px solid var(--vang);
+  font-weight: 600; font-size: .92rem; color: var(--muc);
+}
+@media print { .thanh-drive { display: none; } }

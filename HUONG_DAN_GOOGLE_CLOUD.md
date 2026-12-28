@@ -35,11 +35,13 @@ Web **IT cầm GPU** dùng **Google Identity Services + Google Drive `appDataFol
 1. Vào **Credentials** (https://console.cloud.google.com/apis/credentials) → **+ Create Credentials → OAuth client ID**.
 2. Application type: **`Web application`**.
 3. Name: `IT cam GPU Web`.
-4. **Authorized JavaScript origins** — thêm đủ 3 dòng sau (KHÔNG có dấu `/` ở cuối!):
+4. **Authorized JavaScript origins** — thêm đủ các dòng sau (chạy cổng nào thì phải có cổng đó) (KHÔNG có dấu `/` ở cuối!):
    ```text
    https://datqg0.github.io
    http://127.0.0.1:4173
    http://localhost:4173
+   http://127.0.0.1:8080
+   http://localhost:8080
    ```
 5. **Authorized redirect URIs**: để trống (mô hình Token Client popup không cần redirect URI).
 6. Bấm **Create** → copy **Client ID** (dạng `1234567890-xxxxxxx.apps.googleusercontent.com`).
