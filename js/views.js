@@ -4,6 +4,7 @@ import { getLabs, labUrl } from './data/labs.js';
 import { getLessonContent } from './data/lessons.js';
 import { getPracticeDetail } from './data/practices.js';
 import { ROADMAP_STAGES } from './data/roadmap.js';
+import { DGNL_EXAMS, CD_EXAMS } from './data/ai20k.js';
 import { generateQuiz, isNumericAnswerCorrect } from './data/quiz.js';
 import {
   loadState,
@@ -819,7 +820,8 @@ export function renderAuthView(tab = 'dang-nhap', nextRoute = '#/') {
           <p class="mo-ta">Bạn đang dùng tài khoản cục bộ trên trình duyệt này. Muốn đồng bộ sang máy khác? Đăng xuất rồi chọn <b>Đăng nhập bằng Google</b>.</p>
         `}
         <div class="hang-nut" style="justify-content:center">
-          <a class="nut" href="${escapeHtml(nextRoute)}">Tiếp tục học →</a>
+          <a class="nut" href="#/tai-khoan">Xem hồ sơ học tập →</a>
+          <a class="nut phu" href="${escapeHtml(nextRoute)}">Tiếp tục học</a>
           <button type="button" class="nut phu" id="btn-logout">Đăng xuất</button>
         </div>
       </div>
@@ -870,6 +872,261 @@ export function renderAuthView(tab = 'dang-nhap', nextRoute = '#/') {
           }
         </p>
       </div>
+    </div>
+  `;
+}
+
+// 9b. HỒ SƠ HỌC TẬP (#/tai-khoan)
+export function renderProfileView() {
+  const s = loadState();
+  const user = s.user;
+  if (!user) return renderAuthView('dang-nhap', '#/tai-khoan');
+
+  const isGoogle = user.authType === 'google';
+  const st = getSyncStatus();
+
+  const totalLessons = MODULES.reduce((acc, m) => acc + m.lessons.length, 0);
+  const totalLabs = MODULES.reduce((acc, m) => acc + m.practices.length, 0);
+  const readCount = Object.keys(s.readLessons || {}).filter((k) => s.readLessons[k]).length;
+  const passedCount = Object.values(s.passedLessons || {}).filter((v) => v?.passed).length;
+  const labsDone = Object.keys(s.doneLabs || {}).filter((k) => s.doneLabs[k]).length;
+  const roadDone = ROADMAP_STAGES.filter((r) => !!s.doneRoadmap?.[String(r.step)]).length;
+
+  const examEntries = Object.entries(s.examResults || {});
+  const totalScore = examEntries.reduce((acc, [, v]) => acc + (Number(v?.bestScore) || 0), 0);
+  const roundsDone = examEntries.length;
+  const passedPct = totalLessons ? Math.round((passedCount / totalLessons) * 100) : 0;
+  const labsPct = totalLabs ? Math.round((labsDone / totalLabs) * 100) : 0;
+
+  const modRows = MODULES.map((m) => {
+    const lTotal = m.lessons.length;
+    const lPassed = m.lessons.filter((l) => !!s.passedLessons?.[`${m.id}/${l.n}`]?.passed).length;
+    const lRead = m.lessons.filter((l) => !!s.readLessons?.[`${m.id}/${l.n}`]).length;
+    const pTotal = m.practices.length;
+    const pDone = m.practices.filter((p) => !!s.doneLabs?.[`${m.id}/${p.num}`]).length;
+    const rTotal = m.rounds.length;
+    const rDone = m.rounds.filter((r) => !!s.examResults?.[`${m.id}/${r.round}`]).length;
+    const maxItems = lTotal + pTotal + rTotal;
+    const doneItems = lPassed + pDone + rDone;
+    const pct = maxItems ? Math.round((doneItems / maxItems) * 100) : 0;
+    const status = doneItems > 0 && doneItems >= maxItems ? 'done'
+      : (lRead > 0 || doneItems > 0) ? 'active' : 'new';
+    return { mod: m, lTotal, lPassed, lRead, pTotal, pDone, rTotal, rDone, pct, status };
+  });
+
+  const activeModsCount = modRows.filter((r) => r.status === 'active').length;
+  const doneModsCount = modRows.filter((r) => r.status === 'done').length;
+
+  const modsHtml = modRows.map((r) => `
+    <a class="hs-mod" href="#/hp/${r.mod.id}" data-mod-status="${r.status}">
+      <div class="hs-mod-top">
+        <span class="ma-hp">${r.mod.code}</span>
+        <strong>${escapeHtml(r.mod.title)}</strong>
+        <span class="hs-mod-pct">${r.pct}%</span>
+      </div>
+      <div class="hs-bar" aria-hidden="true"><span style="width:${r.pct}%"></span></div>
+      <div class="hs-mod-meta">
+        <span>Luyện đạt <b>${r.lPassed}/${r.lTotal}</b></span>
+        <span>Thực hành <b>${r.pDone}/${r.pTotal}</b></span>
+        ${r.rTotal ? `<span>Vòng thi <b>${r.rDone}/${r.rTotal}</b></span>` : '<span>Không có vòng thi</span>'}
+      </div>
+    </a>
+  `).join('');
+
+  // Đề luyện AI20K
+  const allAi20k = [...DGNL_EXAMS, ...CD_EXAMS];
+  const dgnlDone = DGNL_EXAMS.filter((e) => s.ai20k?.[e.id]?.exam?.submitted || s.ai20k?.[e.id]?.knowledge?.doneCount > 0).length;
+  const cdDone = CD_EXAMS.filter((e) => s.ai20k?.[e.id]?.exam?.submitted || s.ai20k?.[e.id]?.knowledge?.doneCount > 0).length;
+  const ai20kActivity = [];
+  allAi20k.forEach((e) => {
+    const rec = s.ai20k?.[e.id] || {};
+    if (rec.exam?.submitted) {
+      ai20kActivity.push({
+        id: e.id,
+        label: e.label,
+        title: e.title,
+        mode: 'exam',
+        badge: `<span class="nhan dung">${String(Math.round((rec.exam.totalScore || 0) * 100) / 100).replace('.', ',')}/100</span>`,
+        meta: 'Đã nộp đề',
+        savedAt: rec.exam.savedAt || 0,
+      });
+    } else if (rec.exam?.doneCount > 0) {
+      ai20kActivity.push({
+        id: e.id,
+        label: e.label,
+        title: e.title,
+        mode: 'exam',
+        badge: `<span class="nhan vang">Đang làm ${rec.exam.doneCount}/${rec.exam.totalCount || '?'}</span>`,
+        meta: 'Luyện đề',
+        savedAt: rec.exam.savedAt || 0,
+      });
+    }
+    if (rec.knowledge?.doneCount > 0) {
+      ai20kActivity.push({
+        id: e.id,
+        label: e.label,
+        title: e.title,
+        mode: 'knowledge',
+        badge: `<span class="nhan">${rec.knowledge.doneCount}/${rec.knowledge.totalCount || '?'} câu</span>`,
+        meta: 'Luyện kiến thức',
+        savedAt: rec.knowledge.savedAt || 0,
+      });
+    }
+  });
+  ai20kActivity.sort((a, b) => b.savedAt - a.savedAt);
+
+  // Lộ trình RAG + Agent
+  const roadmapHtml = ROADMAP_STAGES.map((r) => {
+    const ok = !!s.doneRoadmap?.[String(r.step)];
+    return `<a class="hs-chip ${ok ? 'xong' : ''}" href="#/lo-trinh" title="${escapeHtml(r.title)}">${ok ? '✓ ' : ''}Chặng ${r.step}</a>`;
+  }).join('');
+
+  // Kết quả vòng thi
+  const examRows = examEntries
+    .map(([key, res]) => {
+      const [modId, roundStr] = key.split('/');
+      const mod = getModule(modId);
+      const roundObj = mod.rounds.find((x) => String(x.round) === roundStr);
+      return { mod, roundNum: Number(roundStr) || 1, roundTitle: roundObj?.title || `Vòng ${roundStr}`, res };
+    })
+    .sort((a, b) => (b.res.bestScore || 0) - (a.res.bestScore || 0) || (a.res.bestTimeSec || 99999) - (b.res.bestTimeSec || 99999));
+
+  return `
+    <div class="hs-wrap">
+      <section class="the hs-dau">
+        <div class="hs-user">
+          <div class="hs-avatar">${renderAvatar(user.name, user.avatarColor, user.picture)}</div>
+          <div class="hs-user-info">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h1>${escapeHtml(user.name)}</h1>
+              <span class="nhan ${isGoogle ? '' : 'vang'}">${isGoogle ? 'Google' : 'Cục bộ'}</span>
+            </div>
+            <p class="mo">${isGoogle ? escapeHtml(user.email || '') : 'Tài khoản lưu trên trình duyệt này'}</p>
+            ${isGoogle ? `<div id="profile-sync-badge" style="margin-top:8px">${renderSyncBadgeHtml()}</div>` : ''}
+          </div>
+        </div>
+        <div class="hang-nut">
+          ${isGoogle
+            ? (st.state === 'expired'
+              ? `<button type="button" class="nut vang nho" id="btn-google-reconnect">${renderGoogleIcon()} Đăng nhập lại (1 lần)</button>`
+              : `<button type="button" class="nut phu nho" id="btn-google-sync">Đồng bộ Neon DB</button>`)
+            : `<a class="nut vang nho" href="#/du-lieu">Nâng cấp lưu Cloud</a>`
+          }
+          <a class="nut phu nho" href="#/du-lieu">Dữ liệu &amp; AI Key</a>
+          <button type="button" class="nut phu nho" id="btn-logout">Đăng xuất</button>
+        </div>
+      </section>
+
+      <section class="hs-stats" aria-label="Tổng quan tiến độ">
+        <div class="the hs-stat">
+          <span class="mo">Bài đã mở đọc</span>
+          <strong>${readCount}<small>/${totalLessons}</small></strong>
+          <div class="hs-bar" aria-hidden="true"><span style="width:${totalLessons ? Math.round((readCount / totalLessons) * 100) : 0}%"></span></div>
+        </div>
+        <div class="the hs-stat">
+          <span class="mo">Bài luyện đạt (≥80%)</span>
+          <strong>${passedCount}<small>/${totalLessons}</small></strong>
+          <div class="hs-bar vang" aria-hidden="true"><span style="width:${passedPct}%"></span></div>
+        </div>
+        <div class="the hs-stat">
+          <span class="mo">Thực hành hoàn thành</span>
+          <strong>${labsDone}<small>/${totalLabs}</small></strong>
+          <div class="hs-bar dung" aria-hidden="true"><span style="width:${labsPct}%"></span></div>
+        </div>
+        <div class="the hs-stat">
+          <span class="mo">Tổng điểm vòng thi</span>
+          <strong>${totalScore}</strong>
+          <span class="hs-sub">${roundsDone} vòng đã thi · ${roadDone}/${ROADMAP_STAGES.length} chặng lộ trình</span>
+        </div>
+      </section>
+
+      <section class="the hs-sec">
+        <div class="hs-sec-dau">
+          <div>
+            <h2>Tiến độ từng học phần</h2>
+            <p class="mo" style="font-size:.9rem">${activeModsCount} đang học · ${doneModsCount} hoàn thành / ${MODULES.length} học phần</p>
+          </div>
+          <div class="hs-filters" role="tablist" aria-label="Lọc học phần">
+            <button type="button" class="tab-nut chon" data-hs-filter="all">Tất cả</button>
+            <button type="button" class="tab-nut" data-hs-filter="active">Đang học</button>
+            <button type="button" class="tab-nut" data-hs-filter="done">Xong</button>
+          </div>
+        </div>
+        <div class="hs-mods" id="hs-mods-list">${modsHtml}</div>
+        <p class="mo" id="hs-mods-empty" style="text-align:center;padding:18px 0" hidden>Chưa có học phần nào ở mục này. Bắt đầu từ <a href="#/">Khoá học</a> nhé!</p>
+      </section>
+
+      <div class="hs-grid-2">
+        <section class="the hs-sec">
+          <div class="hs-sec-dau">
+            <div>
+              <h2>Đề luyện AI20K</h2>
+              <p class="mo" style="font-size:.9rem">ĐGNL: <b>${dgnlDone}/${DGNL_EXAMS.length}</b> · Chuyên đề: <b>${cdDone}/${CD_EXAMS.length}</b></p>
+            </div>
+            <a class="nut phu nho" href="#/ai20k">Mở kho đề →</a>
+          </div>
+          ${ai20kActivity.length ? `
+            <div class="hs-list">
+              ${ai20kActivity.slice(0, 6).map((item) => `
+                <a class="hs-list-row" href="#/ai20k/${item.id}?mode=${item.mode}">
+                  <div>
+                    <span class="ma-hp">${escapeHtml(item.label)}</span>
+                    <strong>${escapeHtml(item.title)}</strong>
+                    <span class="mo" style="font-size:.82rem">· ${item.meta}</span>
+                  </div>
+                  ${item.badge}
+                </a>
+              `).join('')}
+            </div>
+          ` : `<p class="mo" style="font-size:.94rem">Bạn chưa làm đề AI20K nào. Vào <a href="#/ai20k">AI20K</a> để luyện kiến thức hoặc thi thử có AI chấm bài tự luận.</p>`}
+        </section>
+
+        <section class="the hs-sec">
+          <div class="hs-sec-dau">
+            <div>
+              <h2>Lộ trình RAG + Agent</h2>
+              <p class="mo" style="font-size:.9rem">Hoàn thành <b>${roadDone}/${ROADMAP_STAGES.length}</b> chặng thực chiến</p>
+            </div>
+            <a class="nut phu nho" href="#/lo-trinh">Xem lộ trình →</a>
+          </div>
+          <div class="hs-road">${roadmapHtml}</div>
+          <div class="hs-shortcuts" style="margin-top:16px">
+            <a href="#/xep-hang"><span>${iconSvg('trophy', 'ic')}</span> Bảng xếp hạng</a>
+            <a href="#/du-lieu"><span>${iconSvg('shield', 'ic')}</span> Dữ liệu &amp; AI Key</a>
+            <a href="#/lien-he"><span>${iconSvg('doc', 'ic')}</span> Báo lỗi / góp ý</a>
+          </div>
+        </section>
+      </div>
+
+      <section class="the hs-sec">
+        <div class="hs-sec-dau">
+          <div>
+            <h2>Kết quả vòng thi</h2>
+            <p class="mo" style="font-size:.9rem">${roundsDone ? `Đã ghi nhận ${roundsDone} vòng thi.` : 'Chưa có vòng thi nào được nộp.'}</p>
+          </div>
+          <a class="nut vang nho" href="#/vong-thi">Vào vòng thi →</a>
+        </div>
+        ${examRows.length ? `
+          <div class="bang-xh" style="border:0;box-shadow:none;background:transparent">
+            <table>
+              <thead>
+                <tr><th>Học phần / Vòng</th><th>Điểm cao nhất</th><th>Thời gian</th><th>Lượt</th><th>Trạng thái</th></tr>
+              </thead>
+              <tbody>
+                ${examRows.map((x) => `
+                  <tr>
+                    <td><a href="#/vong-thi/${x.mod.id}" style="text-decoration:none;color:var(--muc)"><b>${x.mod.code}</b> · ${escapeHtml(x.roundTitle)}</a></td>
+                    <td class="diem-xh">${x.res.bestScore}/100</td>
+                    <td class="so mo">${formatDuration(x.res.bestTimeSec || 0)}</td>
+                    <td class="so mo">${x.res.attempts || 0}/10</td>
+                    <td><span class="nhan ${x.res.passed ? 'dung' : 'sai'}">${x.res.passed ? 'Đạt' : 'Chưa đạt'}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : `<p class="mo" style="font-size:.94rem">Chọn một học phần ở <a href="#/vong-thi">Vòng thi</a> để làm bài bấm giờ và ghi điểm lên bảng xếp hạng thật trên Neon Postgres.</p>`}
+      </section>
     </div>
   `;
 }

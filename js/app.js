@@ -32,6 +32,7 @@ import {
   renderLeaderboardRowsHtml,
   renderRoadmapView,
   renderAuthView,
+  renderProfileView,
   renderQuizRunnerShell,
   renderPrivacyView,
   renderContactView,
@@ -142,7 +143,7 @@ function updateHeaderAuth() {
       : st?.state === 'expired' ? 'Phiên Google hết hạn — bấm để kết nối lại'
       : st?.state === 'error' ? (st.error || 'Lỗi đồng bộ Neon DB') : '';
     host.innerHTML = `
-      <a class="toi" href="#/vao" title="${escapeHtml(dotTitle || `Quản lý tài khoản ${user.name}`)}">
+      <a class="toi" href="#/tai-khoan" title="${escapeHtml(dotTitle || `Xem hồ sơ ${user.name}`)}">
         ${renderAvatar(user.name, user.avatarColor, user.picture)}
         <b>${escapeHtml(user.name)}</b>
         ${isGoogle && dotCls ? `<span class="cham-sync ${dotCls}" aria-hidden="true"></span>` : ''}
@@ -159,7 +160,8 @@ onSyncStatusChange(() => {
   updateHeaderAuth();
   const authBadge = document.getElementById('auth-sync-badge');
   const privBadge = document.getElementById('privacy-sync-badge');
-  if (authBadge || privBadge) {
+  const profileBadge = document.getElementById('profile-sync-badge');
+  if (authBadge || privBadge || profileBadge) {
     const st = getSyncStatus();
     const html = st.state === 'synced'
       ? `<span class="nhan dung"><span class="cham-sync ok"></span>Đã lưu Neon DB${st.lastSyncAt ? ` · ${escapeHtml(st.lastSyncAt)}` : ''}</span>`
@@ -174,6 +176,7 @@ onSyncStatusChange(() => {
       : `<span class="nhan">Sẵn sàng đồng bộ</span>`;
     if (authBadge) authBadge.innerHTML = html;
     if (privBadge) privBadge.innerHTML = html;
+    if (profileBadge) profileBadge.innerHTML = html;
   }
 });
 
@@ -676,6 +679,45 @@ function renderRoute() {
     return;
   }
 
+  // Hồ sơ học tập: #/tai-khoan (yêu cầu đăng nhập giống itcamtuavit.io.vn/tai-khoan)
+  if (parts[0] === 'tai-khoan') {
+    updateActiveNav('');
+    if (!getCurrentUser()) {
+      location.replace(`#/vao?tab=dang-nhap&ve=${encodeURIComponent('#/tai-khoan')}`);
+      return;
+    }
+    document.title = 'Hồ sơ · IT cầm GPU';
+    main.innerHTML = renderProfileView();
+    bindGoogleButtons('#/tai-khoan');
+    document.getElementById('btn-logout')?.addEventListener('click', () => {
+      clearGoogleToken();
+      logoutAccount();
+      updateHeaderAuth();
+      showToast('Đã đăng xuất.');
+      location.hash = '#/';
+    });
+    const filterBtns = Array.from(document.querySelectorAll('[data-hs-filter]'));
+    const modCards = Array.from(document.querySelectorAll('#hs-mods-list [data-mod-status]'));
+    const emptyEl = document.getElementById('hs-mods-empty');
+    filterBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.hsFilter;
+        filterBtns.forEach((b) => b.classList.toggle('chon', b === btn));
+        let shown = 0;
+        modCards.forEach((card) => {
+          const st = card.dataset.modStatus;
+          const visible = mode === 'all' || (mode === 'active' ? (st === 'active' || st === 'done') : st === 'done');
+          card.hidden = !visible;
+          if (visible) shown += 1;
+        });
+        if (emptyEl) emptyEl.hidden = shown > 0;
+      });
+    });
+    animatePageIn(main);
+    window.scrollTo({ top: 0 });
+    return;
+  }
+
   // Đăng nhập / đăng ký
   if (parts[0] === 'vao') {
     updateActiveNav('');
@@ -683,6 +725,10 @@ function renderRoute() {
     // Chỉ cho quay về route nội bộ (chặn javascript: và link ngoài)
     const rawVe = params.get('ve') || '';
     const ve = rawVe.startsWith('#/') ? rawVe : '#/';
+    if (getCurrentUser() && !rawVe) {
+      location.replace('#/tai-khoan');
+      return;
+    }
     document.title = `${tab === 'dang-ky' ? 'Tạo tài khoản' : 'Đăng nhập'} · IT cầm GPU`;
     main.innerHTML = renderAuthView(tab, ve);
     bindAuthHandlers();
