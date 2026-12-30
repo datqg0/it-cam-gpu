@@ -898,7 +898,7 @@ export function renderProfileView() {
   const roundsDone = examEntries.length;
   const passedPct = totalLessons ? Math.round((passedCount / totalLessons) * 100) : 0;
   const labsPct = totalLabs ? Math.round((labsDone / totalLabs) * 100) : 0;
-  const act = getActivitySummary(s, 26);
+  const act = getActivitySummary(s, 52);
 
   const heatmapColsHtml = act.weeks.map((col, wIdx) => `
     <div class="hm-col">
@@ -1101,12 +1101,12 @@ export function renderProfileView() {
           <div class="hm-days" aria-hidden="true">
             <span></span><span>T2</span><span></span><span>T4</span><span></span><span>T6</span><span></span>
           </div>
-          <div class="hm-scroll" tabindex="0" aria-label="Biểu đồ heatmap 26 tuần gần nhất">
+          <div class="hm-scroll" tabindex="0" aria-label="Biểu đồ heatmap 52 tuần gần nhất">
             <div class="hm-grid">${heatmapColsHtml}</div>
           </div>
         </div>
         <div class="hm-foot">
-          <span class="mo" id="hm-detail">Rê chuột hoặc bấm vào một ô để xem số hoạt động của ngày đó.</span>
+          <span class="mo" id="hm-detail">${act.activeDays === 0 ? 'Hoạt động mới từ hôm nay (đọc bài, luyện tập, thực hành, thi thử, AI20K) sẽ tự tô màu bản đồ.' : 'Rê chuột hoặc bấm vào một ô để xem số hoạt động của ngày đó.'}</span>
           <div class="hm-legend" aria-hidden="true">
             <span>Ít</span>
             <span class="hm-cell lv0"></span>

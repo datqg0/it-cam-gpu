@@ -723,6 +723,8 @@ function renderRoute() {
       hmGrid?.addEventListener('pointerover', showHm);
       hmGrid?.addEventListener('focusin', showHm);
       hmGrid?.addEventListener('click', showHm);
+      const hmScroll = document.querySelector('.hm-scroll');
+      if (hmScroll) hmScroll.scrollLeft = hmScroll.scrollWidth;
     }
     animatePageIn(main);
     window.scrollTo({ top: 0 });

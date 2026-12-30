@@ -1492,7 +1492,7 @@ table.bang tbody tr:last-child td { border-bottom: 0; }
 @media print { .thanh-sync { display: none; } }
 
 /* Hồ sơ học tập (#/tai-khoan) */
-.hs-wrap { display: grid; gap: 22px; }
+.hs-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .hs-dau {
   display: flex; align-items: center; justify-content: space-between;
   gap: 20px; flex-wrap: wrap;
@@ -1528,7 +1528,7 @@ table.bang tbody tr:last-child td { border-bottom: 0; }
 .hs-bar.dung { background: #dcfce7; border-color: #86efac; }
 .hs-bar.dung > span { background: #16a34a; }
 
-.hs-sec { display: grid; gap: 16px; }
+.hs-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .hs-sec-dau {
   display: flex; justify-content: space-between; align-items: center;
   gap: 12px; flex-wrap: wrap;
@@ -1550,7 +1550,7 @@ table.bang tbody tr:last-child td { border-bottom: 0; }
 .hs-mod-pct { font-family: var(--so); font-weight: 800; font-size: .95rem; color: var(--xanh-dam); flex: none; }
 .hs-mod-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .8rem; color: var(--mo); }
 
-.hs-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.hs-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
 .hs-list { display: grid; gap: 10px; }
 .hs-list-row {
   display: flex; justify-content: space-between; align-items: center; gap: 10px;
@@ -1593,14 +1593,14 @@ table.bang tbody tr:last-child td { border-bottom: 0; }
 
 /* Bản đồ nhiệt (Heatmap), biểu đồ 7 ngày & huy hiệu thành tựu */
 .hm-streaks { display: flex; flex-wrap: wrap; gap: 8px; }
-.hm-wrap { display: flex; gap: 8px; align-items: flex-end; }
+.hm-wrap { display: flex; gap: 8px; align-items: flex-end; min-width: 0; max-width: 100%; overflow: hidden; }
 .hm-days {
   display: grid; grid-template-rows: 18px repeat(7, 15px); gap: 4px;
   font-size: .72rem; font-weight: 700; color: var(--mo);
-  align-items: center; padding-bottom: 4px; flex: none;
+  align-items: center; padding-bottom: 6px; flex: none;
 }
 .hm-days span:first-child { grid-row: 1; }
-.hm-scroll { overflow-x: auto; padding-bottom: 4px; flex: 1; min-width: 0; }
+.hm-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; flex: 1; min-width: 0; max-width: 100%; }
 .hm-grid { display: flex; gap: 4px; width: max-content; }
 .hm-col { display: grid; grid-template-rows: 18px repeat(7, 15px); gap: 4px; }
 .hm-month { font-size: .72rem; font-weight: 700; color: var(--mo); line-height: 18px; white-space: nowrap; }
@@ -1621,10 +1621,10 @@ button.hm-cell:hover, button.hm-cell:focus-visible { transform: scale(1.22); out
 .hm-legend { display: flex; align-items: center; gap: 4px; font-size: .76rem; color: var(--mo); font-weight: 600; }
 .hm-legend .hm-cell { cursor: default; width: 13px; height: 13px; }
 
-.wk-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; align-items: end; padding-top: 8px; }
+.wk-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; align-items: end; padding-top: 8px; margin-top: auto; }
 .wk-col { display: grid; justify-items: center; gap: 6px; }
 .wk-val { font-family: var(--so); font-size: .85rem; font-weight: 700; color: var(--xanh-dam); min-height: 18px; line-height: 18px; }
-.wk-track { width: 100%; max-width: 42px; height: 96px; background: var(--nhat); border: 1.5px solid var(--vien); border-radius: 10px; display: flex; align-items: flex-end; overflow: hidden; padding: 2px; }
+.wk-track { width: 100%; max-width: 42px; height: 132px; background: var(--nhat); border: 1.5px solid var(--vien); border-radius: 10px; display: flex; align-items: flex-end; overflow: hidden; padding: 2px; }
 .wk-bar { width: 100%; border-radius: 7px; background: var(--vien); transition: height .3s ease; }
 .wk-bar.co { background: linear-gradient(180deg, #3b82f6, #1d4ed8); }
 .wk-day { font-size: .78rem; font-weight: 700; color: var(--mo); }
