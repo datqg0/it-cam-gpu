@@ -2,7 +2,12 @@
 @goal Hiểu BPE học từ vựng bằng cách gộp cặp thường gặp
 @goal Ước lượng chi phí token của tiếng Việt
 ## Ví dụ mở đầu
-Cùng gửi 100 ký tự, câu có dấu tiếng Việt có thể dùng số token khác câu tiếng Anh và làm chi phí đổi.
+Tập đồ chơi gồm “b a n” hai lần và “b a” một lần, bỏ qua token kết thúc từ. Tìm lần gộp BPE đầu.
+
+- **Bước 1.** Đếm cặp liền nhau. Cặp (b, a) xuất hiện 3 lần, còn (a, n) xuất hiện 2 lần.
+- **Bước 2.** Gộp (b, a) thành ba trong mọi mẫu. Tập mới gồm hai chuỗi (ba, n) và một chuỗi (ba).
+
+**Kết quả.** Ở vòng kế, ứng viên còn lại là (ba, n). Bộ gộp học từ thống kê của tập huấn luyện, nên chi phí token tiếng Việt tùy tokenizer thực tế.
 
 ## Thuật ngữ và cách áp dụng
 - Token là đơn vị mà mô hình nhận.
@@ -76,7 +81,12 @@ Trong `bpe.py`, theo dõi một lần gộp trước khi đọc danh sách cuố
 @goal Hiểu embedding là phép tra bảng
 @goal Tính tham số tiết kiệm khi weight tying
 ## Ví dụ mở đầu
-Token có mã 7 cần đi vào mạng dưới dạng vector. Ta lấy hàng thứ 7 trong một bảng đã học.
+Vốn từ có 5 token, mỗi embedding dài 3. Token ID 2 cần được đưa vào mạng và chấm điểm mọi token kế.
+
+- **Bước 1.** Tra hàng chỉ số 2 trong bảng E có shape (5, 3), được vector 3 chiều. Vector ẩn cuối cũng giả sử có 3 chiều.
+- **Bước 2.** Để dự đoán, nhân vector ẩn với E chuyển vị có shape (3, 5). Kết quả gồm 5 logits.
+
+**Kết quả.** Nếu dùng chung E, hai phép cần cùng bảng 15 tham số. Nếu dùng hai bảng riêng, phần này cần 30 tham số, chưa tính bias.
 
 ## Thuật ngữ và cách áp dụng
 - Embedding dùng ID làm chỉ số hàng.
@@ -119,7 +129,12 @@ Trong `tying.py`, xem bảng được dùng khi tra đầu vào và khi chiếu 
 @goal Viết được công thức attention và shape từng bước
 @goal Giải thích vì sao chia √dₖ
 ## Ví dụ mở đầu
-Từ “nó” trong một câu có thể cần chú ý mạnh đến danh từ đứng trước. Ta muốn biến mức phù hợp thành trọng số cộng bằng 1.
+Một query có tích vô hướng với hai key là 4 và 0. Chiều của key là 4, hai value là các số 10 và 0.
+
+- **Bước 1.** Chia điểm cho √4 = 2, được (2, 0). Softmax lấy e² và 1 rồi chia tổng, cho trọng số gần (0,881, 0,119).
+- **Bước 2.** Nhân các value với trọng số tương ứng, rồi cộng 0,881×10 + 0,119×0.
+
+**Kết quả.** Đầu ra gần 8,81, nằm giữa 0 và 10. Số này là trung bình có trọng số, không phải riêng điểm của key khớp nhất.
 
 ## Thuật ngữ và cách áp dụng
 - Query là vector hỏi, key là vector đem so, value là thông tin đem gộp.
@@ -176,7 +191,12 @@ Trong `attention.py`, tìm ba phép liên tiếp trên. Đọc từng hàng tr�
 @goal Dựng được causal mask
 @goal Phân biệt teacher forcing khi train và sinh tuần tự khi dùng
 ## Ví dụ mở đầu
-Khi học dự đoán từ thứ tư, mạng phải chỉ nhìn ba từ trước. Trong batch ta vẫn muốn tính mọi vị trí cùng lúc.
+Ở chuỗi ba token, điểm của token thứ hai với ba key là (0, 0, 5). Key thứ ba thuộc tương lai.
+
+- **Bước 1.** Thay điểm thứ ba bằng −∞ trước softmax. Phần lấy mũ trở thành (1, 1, 0).
+- **Bước 2.** Chia cho tổng 2, được (0,5, 0,5, 0). Nhân với ba value thì value ở tương lai đóng góp 0.
+
+**Kết quả.** Mặt nạ có hiệu lực dù điểm gốc của tương lai cao nhất. Nhờ vậy huấn luyện được tính theo ma trận mà vẫn giữ quan hệ nhân quả.
 
 ## Thuật ngữ và cách áp dụng
 - Causal mask khóa các ô ở phía tương lai của ma trận điểm.
@@ -230,7 +250,12 @@ Trong `mask.py`, đọc hình tam giác trước và sau che. Kiểm tra những
 @goal Chia head đúng shape
 @goal So sánh MHA, MQA, GQA về kích thước KV cache
 ## Ví dụ mở đầu
-Mô hình có 32 đầu hỏi. Nếu dùng 8 đầu key/value, bốn đầu hỏi có thể chia sẻ một cặp key/value.
+Có 32 đầu query, chiều mỗi đầu 128. So MHA 32 đầu KV với GQA 8 đầu KV cho một lớp và một token, ở BF16.
+
+- **Bước 1.** Mỗi đầu lưu cả key và value, mỗi giá trị 2 byte. Với MHA tính 2×32×128×2 = 16.384 byte.
+- **Bước 2.** GQA chia đều 32 đầu query thành 8 nhóm, bốn đầu query dùng chung một đầu KV. Khi lưu tính 2×8×128×2 = 4.096 byte.
+
+**Kết quả.** Cache mỗi lớp mỗi token giảm bốn lần trong cấu hình này. Số đầu query dùng để tính attention vẫn bằng 32.
 
 ## Thuật ngữ và cách áp dụng
 - Head là một nhánh attention.
@@ -281,7 +306,12 @@ Trong `kv_heads.py`, giữ nguyên số token và số chiều mỗi đầu rồ
 @goal Hiểu vì sao cần thông tin vị trí
 @goal Giải thích RoPE là phép quay
 ## Ví dụ mở đầu
-Hai câu đổi chỗ chủ ngữ và tân ngữ có cùng tập từ nhưng khác nghĩa. Attention cần thông tin thứ tự.
+Dùng một cặp tọa độ có vector (1, 0). Query và key giống nhau trước khi áp RoPE, nhưng lệch góc quay π/2.
+
+- **Bước 1.** Tại góc 0, vector vẫn là (1, 0). Quay π/2 dùng cos bằng 0 và sin bằng 1, cho vector (0, 1).
+- **Bước 2.** Tích vô hướng sau quay là 1×0 + 0×1 = 0, còn chuẩn L2 của mỗi vector vẫn là 1.
+
+**Kết quả.** Vị trí làm đổi mức khớp mà không làm đổi độ dài. Nếu hai vector quay cùng góc, tích vô hướng của chúng giữ nguyên.
 
 ## Thuật ngữ và cách áp dụng
 - Mã vị trí đưa vị trí vào phép tính.
@@ -333,7 +363,12 @@ Trong `rope.py`, tìm bước tách cặp, tính sin/cos rồi ghép. So độ d
 @goal Hiểu vì sao kéo dài ngữ cảnh RoPE bị hỏng
 @goal Phân biệt Position Interpolation, NTK-aware và YaRN
 ## Ví dụ mở đầu
-Một mô hình học với chuỗi 4.096 token giờ phải đọc 16.384 token. Các góc vị trí có thể ra ngoài vùng từng gặp.
+Một mô hình học đến vị trí 4095 nhưng cần chạy ở chuỗi dài gấp bốn. Xét quy tắc nội suy đơn giản chia vị trí cho 4.
+
+- **Bước 1.** Vị trí mới 8192 được đưa về 2048 khi tính góc RoPE. Khoảng cách 4 token trong chuỗi mới trở thành 1 đơn vị vị trí.
+- **Bước 2.** Các vị trí chỉ cách 1 token giờ lệch 0,25 đơn vị. Điều này làm góc ở cự ly ngắn sát nhau hơn, dù giữ góc xa trong khoảng quen thuộc.
+
+**Kết quả.** Nội suy mở rộng phạm vi nhưng đổi độ phân giải cự ly ngắn. YaRN điều chỉnh theo tần số để cân bằng hai mục tiêu.
 
 ## Thuật ngữ và cách áp dụng
 - Nội suy vị trí nén chỉ số mới về khoảng cũ.
@@ -383,7 +418,12 @@ Trong `yarn.py`, đọc vị trí và tần số nào được dùng ở từng 
 @goal Mô tả MLP position-wise
 @goal Đếm tham số của một block Transformer
 ## Ví dụ mở đầu
-Attention vừa gom thông tin giữa các từ. Khối sau đó cần biến đổi riêng vector tại từng vị trí.
+Một token có 8 chiều. So MLP thường có chiều ẩn 12 với SwiGLU có chiều ẩn 8, bỏ qua bias.
+
+- **Bước 1.** MLP thường có phép chiếu 8→12 và 12→8, tổng 8×12 + 12×8 = 192 trọng số.
+- **Bước 2.** SwiGLU có hai phép chiếu 8→8 cho cổng và giá trị, sau đó một phép chiếu 8→8 cho kết quả, tổng 3×64 = 192.
+
+**Kết quả.** Hai cấu hình bằng số trọng số dù chiều ẩn khác. So cùng chiều ẩn sẽ ra kết quả khác do số ma trận khác.
 
 ## Thuật ngữ và cách áp dụng
 - MLP là mạng nhỏ áp dụng chung trọng số cho từng token.
@@ -427,7 +467,12 @@ Trong `block_params.py`, so tổng tham số khi có hai hay ba ma trận. Kiể
 @goal Giải thích KV cache bỏ được phép tính nào
 @goal Tính dung lượng cache theo batch và độ dài
 ## Ví dụ mở đầu
-Sau khi có 1.000 token tiền tố, token thứ 1.001 vẫn cần đọc key và value của 1.000 token cũ.
+Một mô hình có 4 lớp, 2 đầu KV mỗi lớp và 8 chiều mỗi đầu. Đã xử lý 100 token ở BF16.
+
+- **Bước 1.** Tính lưu trữ mỗi token bằng 2 loại K/V × 4 lớp × 2 đầu × 8 chiều × 2 byte = 256 byte.
+- **Bước 2.** Nhân 100 token được 25.600 byte. Khi decode thêm một token, tính K/V mới và dùng lại phần cache cũ, tổng lên 25.856 byte.
+
+**Kết quả.** Cache tiết kiệm chiếu lại 100 token trước. Attention của token mới vẫn cần đọc phần K/V phù hợp.
 
 ## Thuật ngữ và cách áp dụng
 - Prefill xử lý prompt ban đầu.
@@ -476,7 +521,12 @@ Trong `kv_mem.py`, tìm các thừa số về đầu KV và dtype. Đối chiế
 @goal Hiểu nút thắt HBM của attention ngây thơ
 @goal Nắm ý tưởng chia ô và softmax trực tuyến
 ## Ví dụ mở đầu
-Một ma trận attention dài có thể tốn bộ nhớ chỉ để lưu điểm trung gian. Ta muốn kết quả softmax mà không lưu toàn bảng.
+Online softmax nhận hai điểm 1 và 3 ở hai khối khác nhau. Ta muốn tính tổng chuẩn hóa mà không giữ cả hai điểm.
+
+- **Bước 1.** Sau khối đầu, cực đại m = 1 và tổng đã dịch s = e⁰ = 1. Khối thứ hai đưa cực đại lên 3.
+- **Bước 2.** Quy tổng cũ về gốc mới bằng cách nhân e^(1−3). Sau đó cộng e^(3−3) = 1, được s = 1 + e⁻².
+
+**Kết quả.** Hai trọng số xấp xỉ (0,119, 0,881), khớp softmax thường của (1, 3). Đổi gốc cho phần cũ là bước cần khi cực đại tăng.
 
 ## Thuật ngữ và cách áp dụng
 - FlashAttention chia dữ liệu thành khối.
@@ -526,7 +576,12 @@ Trong `online_softmax.py`, tìm hai biến tích lũy và bước hiệu chỉnh
 @goal So sánh cửa sổ trượt, attention thưa và state space
 @goal Biết đánh đổi của từng cách
 ## Ví dụ mở đầu
-Mỗi token chỉ cần 128 token đứng trước thay vì toàn bộ 8.192 token. Khối lượng chấm điểm có thể giảm đáng kể.
+Chuỗi causal dài 5 token, cửa sổ độ rộng 2 tính cả token hiện tại. Đếm số cặp query–key được xét.
+
+- **Bước 1.** Full causal attention có 1 + 2 + 3 + 4 + 5 = 15 cặp. Mỗi token chỉ nhìn các vị trí không ở tương lai.
+- **Bước 2.** Với cửa sổ 2, token đầu nhìn 1 vị trí, các token còn lại mỗi token nhìn 2, tổng 9 cặp.
+
+**Kết quả.** Giảm từ 15 xuống 9 cặp, đổi lại token cuối không nhìn trực tiếp token đầu. Mô hình vẫn có thể truyền thông tin qua nhiều lớp tùy kiến trúc.
 
 ## Thuật ngữ và cách áp dụng
 - Full attention có khoảng T² cặp.
@@ -572,7 +627,12 @@ Trong `window.py`, đối chiếu số cặp ở cùng chiều dài. Khi đọc 
 @goal Ghép các mảnh thành một mô hình decoder-only
 @goal Hiểu temperature, top-k, top-p
 ## Ví dụ mở đầu
-Sau câu “Hôm nay trời”, mô hình cần chọn một token và đưa nó trở lại làm đầu vào.
+Sau “Hôm nay trời”, mô hình cho ba logits là (3, 2, 0) tương ứng “nắng”, “mưa”, “xanh”. Dùng top-k = 2 và temperature = 1.
+
+- **Bước 1.** Giữ hai logits lớn nhất, tức 3 và 2. Dịch theo cực đại rồi lấy mũ được (1, e⁻¹) cho hai ứng viên.
+- **Bước 2.** Chuẩn hóa thành khoảng (0,731, 0,269) rồi lấy mẫu. Nếu chọn “mưa”, ghép token đó vào tiền tố để dự đoán token tiếp theo.
+
+**Kết quả.** “Xanh” có xác suất 0 ở lượt đã lọc. “Mưa” vẫn có thể được chọn, dù “nắng” có điểm cao hơn.
 
 ## Thuật ngữ và cách áp dụng
 - Decoder ghép embedding, attention có mặt nạ, MLP và phép chiếu từ vựng.

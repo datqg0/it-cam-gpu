@@ -2,7 +2,12 @@
 @goal Phân biệt các tầng rủi ro của EU AI Act
 @goal Dùng bốn chức năng của NIST AI RMF
 ## Ví dụ mở đầu
-Cùng một mô hình có thể viết email nội bộ hoặc hỗ trợ sàng lọc hồ sơ ứng viên. Hai mục đích có thể dẫn đến nghĩa vụ khác nhau.
+Một mô hình được dùng để gợi ý tiêu đề email hoặc chấm hồ sơ tuyển dụng. Hai cách dùng có người chịu tác động khác nhau.
+
+- **Bước 1.** Mô tả đầu ra đi đâu và có tham gia quyết định tuyển hay chỉ phục vụ soạn thảo. Tra phạm vi theo từng văn bản đang hiệu lực.
+- **Bước 2.** Ghi người chịu tác động, cách đo lỗi và người kiểm soát. Với NIST RMF, dùng Map để ghi bối cảnh rồi Measure để đo rủi ro.
+
+**Kết quả.** Phân loại riêng từng trường hợp sử dụng. Phiên bản mô hình giống nhau chưa đủ để ghi cùng nghĩa vụ.
 
 ## Thuật ngữ và cách áp dụng
 - Phân loại theo mục đích, người bị ảnh hưởng, mức tự chủ và vai trò tổ chức.
@@ -46,7 +51,12 @@ Bài này đọc sơ đồ và bảng thay cho code. Chọn một ứng dụng, 
 @goal Tối thiểu hoá dữ liệu cá nhân
 @goal Xử lý yêu cầu xoá trên mọi bản sao
 ## Ví dụ mở đầu
-Khách xin xóa dữ liệu, nhưng bản sao vẫn nằm trong chỉ mục tìm kiếm và cache. Xóa ở một bảng chưa hoàn thành yêu cầu.
+Người dùng u1 yêu cầu xóa. Kiểm kê có dữ liệu u1 trong cơ sở chính, tìm kiếm và cache.
+
+- **Bước 1.** Gắn mã yêu cầu, xác minh phạm vi rồi xóa danh tính liên kết ở cả ba kho theo quy trình cho phép.
+- **Bước 2.** Truy lại từng kho để xác nhận. Nếu backup có chính sách hết hạn riêng, ghi mốc, ngăn tái đưa bản ghi vào hệ thống khi khôi phục.
+
+**Kết quả.** Chỉ đóng yêu cầu khi có bằng chứng xử lý từng nơi hoặc ngoại lệ đã ghi nhận.
 
 ## Thuật ngữ và cách áp dụng
 - Tối thiểu hóa hạn chế mục đích, lượng dữ liệu, thời gian giữ và số bản sao.
@@ -94,7 +104,12 @@ Trong `erase.py`, lần một ID qua từng kho. Đọc kết quả sau xóa và
 @goal Tính k-anonymity
 @goal Biết vì sao che tên chưa đủ
 ## Ví dụ mở đầu
-Bỏ tên khỏi dữ liệu nhưng vẫn giữ tuổi, phường và nghề hiếm. Tổ hợp ba thuộc tính có thể làm một người nổi bật.
+Tập đã bỏ tên còn ba người thuộc hai nhóm (tuổi 31, quận A), (31, A), (32, A).
+
+- **Bước 1.** Nhóm thứ hai chỉ có một người, nên k nhỏ nhất là 1.
+- **Bước 2.** Đổi tuổi thành dải 30–34 cho cả ba, giữ quận A. Nhóm sau khái quát hóa có ba bản ghi.
+
+**Kết quả.** Đạt k = 3 với các cột đã xét. Vẫn cần kiểm tổ hợp cột khác và khả năng suy ra thuộc tính nhạy cảm.
 
 ## Thuật ngữ và cách áp dụng
 - Quasi-identifier là thuộc tính nhận dạng gián tiếp khi kết hợp. k-anonymity yêu cầu mỗi tổ hợp được xét có ít nhất k bản ghi.
@@ -141,7 +156,12 @@ Trong `kanon.py`, xác định các cột dùng để nhóm và đọc cỡ cụ
 @goal Viết Model Card và Datasheet ngắn
 @goal Kiểm tài liệu đủ mục trong CI
 ## Ví dụ mở đầu
-Chuẩn bị bàn giao mô hình cho nhóm khác. Họ cần biết bản này được thử ở đâu và không nên dùng trong điều kiện nào.
+Model đọc hóa đơn đạt 95% ở bản scan chuẩn nhưng 70% ở ảnh chụp tối.
+
+- **Bước 1.** Trong model card, ghi cả hai chỉ số, số mẫu và môi trường. Ghi trường hợp ảnh tối cần người kiểm.
+- **Bước 2.** Trong datasheet, ghi nguồn ảnh và tỷ lệ hai nhóm, cùng giới hạn sử dụng.
+
+**Kết quả.** Đội nhận bàn giao biết phạm vi chạy phù hợp và vì sao một điểm tổng là chưa đủ.
 
 ## Thuật ngữ và cách áp dụng
 - Model card mô tả mô hình, mục đích, đánh giá và giới hạn.
@@ -191,7 +211,12 @@ $$ \text{độ đầy đủ} = \frac{\text{mục bắt buộc đã có}}{\text{t
 @goal Làm một bản đánh giá tác động
 @goal Chấm rủi ro còn lại sau biện pháp
 ## Ví dụ mở đầu
-Một ứng dụng xếp ưu tiên người nhận hỗ trợ có thể bỏ sót người cần nhất. AIA yêu cầu đánh giá tác động trước khi dùng.
+Hệ thống ưu tiên hồ sơ hỗ trợ có thể chấm thấp người thiếu tài liệu. Điểm rủi ro minh họa là khả năng 3 nhân mức hại 4.
+
+- **Bước 1.** Ghi ai bị ảnh hưởng và lý do được điểm 12. Thêm đường cho người rà hồ sơ chưa đủ thay vì từ chối tự động.
+- **Bước 2.** Nếu đánh giá sau xử lý cho khả năng 1 và hại 4, dư rủi ro là 4. Chỉ định người xem xét có chấp nhận không.
+
+**Kết quả.** So trước và sau giúp thấy biện pháp xử lý tác động chỗ nào. Không lấy điểm thay cho nghĩa vụ theo quy định.
 
 ## Thuật ngữ và cách áp dụng
 - Đánh giá tác động liệt kê người bị ảnh hưởng, mức hại, khả năng xảy ra và biện pháp.
@@ -231,7 +256,12 @@ Trong `aia.py`, đọc từng điểm trước và sau xử lý. Dùng kết qu�
 @goal Đặt câu hỏi cho nhà cung cấp LLM
 @goal Chọn tuyến theo độ nhạy của dữ liệu
 ## Ví dụ mở đầu
-Một nhóm muốn gửi bảng lương sang API bên ngoài. Cần biết hợp đồng cho phép giữ hoặc dùng lại dữ liệu ra sao.
+Trợ lý mua ngoài được đề xuất cho chính sách công khai và bảng lương cá nhân.
+
+- **Bước 1.** Phân loại chính sách công khai, bảng lương thuộc dữ liệu hạn chế. Kiểm điều khoản lưu giữ, xử lý lại, vị trí và thông báo sự cố.
+- **Bước 2.** Nếu hợp đồng chỉ cho dữ liệu công khai, cho tuyến đó xử lý chính sách và giữ bảng lương ở hệ thống đã được duyệt.
+
+**Kết quả.** Quyết định theo loại dữ liệu và hợp đồng, không theo độ tiện của nhà cung cấp.
 
 ## Thuật ngữ và cách áp dụng
 - Phân loại dữ liệu trước khi chọn nhà cung cấp.
@@ -280,7 +310,12 @@ Trong `route_by_class.py`, theo một loại dữ liệu qua các nhánh. Kiểm
 @goal Ghi đủ để dựng lại một quyết định
 @goal Cân bằng kiểm toán và riêng tư
 ## Ví dụ mở đầu
-Hệ thống cần lưu lịch sử quyết định nhưng không cần giữ nguyên toàn bộ câu hỏi có dữ liệu cá nhân.
+Cần tái hiện quyết định mã D42 nhưng đầu vào có email cá nhân. Log có thời gian, model v3 và quyết định cần duyệt.
+
+- **Bước 1.** Tạo mã liên kết D42 và giữ dữ liệu nghiệp vụ tối thiểu. Che email trong log đọc rộng.
+- **Bước 2.** Ghi phiên bản bộ luật và lý do cần duyệt. Kiểm vai trò nào đọc đối chiếu dữ liệu gốc nếu cần.
+
+**Kết quả.** Đủ thông tin theo dõi quyết định mà không nhân bản email vào log thông thường.
 
 ## Thuật ngữ và cách áp dụng
 - Audit trail ghi mã, thời điểm, phiên bản, quyết định và lý do cần thiết.
@@ -323,7 +358,12 @@ $$ \text{dung lượng} = \text{yêu cầu/ngày}\times\text{byte/bản ghi}\tim
 @goal Hiểu cấu trúc hệ thống quản trị AI
 @goal Vận hành theo vòng PDCA
 ## Ví dụ mở đầu
-Ba nhóm tự mua công cụ AI. Tổ chức cần kiểm kê để biết ai đang vận hành hệ thống nào và chịu trách nhiệm ra sao.
+Kiểm kê có hệ thống A dùng nội bộ, B phục vụ khách và C chưa có chủ sở hữu.
+
+- **Bước 1.** Ghi vai trò, mục đích, nhóm rủi ro và trạng thái đánh giá cho A và B.
+- **Bước 2.** Đánh dấu C thiếu trách nhiệm. Gán người kiểm kê để xác minh trước khi cho dùng rộng.
+
+**Kết quả.** Mục chưa đủ thông tin trở thành việc cần xử lý, thay vì biến mất khỏi danh sách.
 
 ## Thuật ngữ và cách áp dụng
 - Hệ thống quản lý AI gắn chính sách với vai trò, kiểm kê, kiểm soát thay đổi và rà soát.
@@ -367,7 +407,12 @@ Trong `inventory.py`, tìm các mục không có chủ sở hữu hoặc thiếu
 @goal Thiết kế kênh khiếu nại có hạn xử lý
 @goal Cho phép người có thẩm quyền ghi đè
 ## Ví dụ mở đầu
-Một ứng viên muốn sửa dữ liệu sai và khiếu nại quyết định. Phải có con đường thật sự để người xem xét lại.
+Người dùng khiếu nại hồ sơ dùng địa chỉ cũ và gửi bằng chứng địa chỉ mới.
+
+- **Bước 1.** Ghi mã yêu cầu, thời hạn và người xử lý. Xác minh bằng chứng rồi sửa dữ liệu được dùng.
+- **Bước 2.** Chạy lại đánh giá hoặc cho người có thẩm quyền ghi đè. Báo kết quả và lý do, lưu lịch sử thay đổi.
+
+**Kết quả.** Khiếu nại có đầu vào, quyết định và thông báo kiểm tra được.
 
 ## Thuật ngữ và cách áp dụng
 - Appeal là luồng khiếu nại có thời hạn, người chịu trách nhiệm và thông báo kết quả.
@@ -407,7 +452,12 @@ Trong `appeals.py`, lần trạng thái từ tiếp nhận đến giải quyết
 @goal Phát hiện và hợp thức hoá shadow AI
 @goal Viết chính sách ngắn, dễ theo
 ## Ví dụ mở đầu
-Nhân viên dùng trợ lý ngoài công ty vì công cụ nội bộ khó truy cập. Chính sách cần xác định tình huống và lựa chọn hợp lệ.
+Nhân viên muốn tóm tắt tài liệu công khai và hợp đồng chưa ký bằng cùng công cụ ngoài.
+
+- **Bước 1.** Áp chính sách theo hai mức dữ liệu. Tài liệu công khai được gửi qua tuyến đã duyệt, hợp đồng cần tuyến bảo mật.
+- **Bước 2.** Nếu không có tuyến hợp lệ, chuyển yêu cầu ngoại lệ cho người có quyền. Ghi lý do và thời hạn xét.
+
+**Kết quả.** Chính sách đưa ra cách tiếp tục thực tế và ngăn gửi nhầm dữ liệu hạn chế.
 
 ## Thuật ngữ và cách áp dụng
 - Shadow AI là sử dụng AI ngoài phạm vi quản lý.
@@ -456,7 +506,12 @@ Trong `policy.py`, đọc luật với từng loại dữ liệu. Xem trường 
 @goal Phản ứng sự cố AI theo trình tự
 @goal Phân mức và giữ bằng chứng
 ## Ví dụ mở đầu
-Một sự cố được phát hiện thứ Hai nhưng nhóm xử lý xác minh vào thứ Ba. Mốc bắt đầu thời hạn cần được nêu rõ.
+Một quy định áp dụng cho sự cố giả định yêu cầu báo chậm nhất 72 giờ từ lúc phát hiện. Mốc phát hiện là thứ Hai 09:00.
+
+- **Bước 1.** Ghi mốc và múi giờ. Cộng 72 giờ, hạn là thứ Năm 09:00 cùng múi giờ.
+- **Bước 2.** Phân công người xác minh phạm vi và chuẩn bị thông báo song song. Ghi thời điểm gửi trong hồ sơ.
+
+**Kết quả.** Thời hạn lấy từ điều kiện đã nêu. Không tự dời sang 72 giờ từ lúc hoàn thành điều tra.
 
 ## Thuật ngữ và cách áp dụng
 - Quy trình sự cố gồm phát hiện, khoanh vùng, đánh giá nghĩa vụ, thông báo và theo dõi.
@@ -497,7 +552,12 @@ Trong `deadline.py`, đối chiếu thời điểm phát hiện với mốc tr�
 @goal Tổ chức hội đồng review gọn
 @goal Đo mức tuân thủ bằng số
 ## Ví dụ mở đầu
-Yêu cầu mua công cụ đọc văn bản công khai khác với công cụ phân loại hồ sơ cá nhân. Cần tách đường duyệt.
+Có 20 yêu cầu công cụ rủi ro thấp và 5 yêu cầu cao. Nhóm thấp chưa xử lý 2, nhóm cao chưa xử lý 3.
+
+- **Bước 1.** Tính tỷ lệ tồn thấp 2/20 = 10% và cao 3/5 = 60%. Đọc thêm số ngày chờ của từng hồ sơ.
+- **Bước 2.** Ưu tiên ca cao sắp quá hạn, kiểm chứng cứ cần thiết trước khi duyệt.
+
+**Kết quả.** Số tồn tuyệt đối 2 và 3 nhìn gần nhau nhưng tỷ lệ và yêu cầu kiểm khác xa.
 
 ## Thuật ngữ và cách áp dụng
 - Phân luồng theo rủi ro để yêu cầu kiểm tương xứng.

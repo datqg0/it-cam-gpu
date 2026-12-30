@@ -2,7 +2,12 @@
 @goal Phỏng vấn để tìm vấn đề, không phải xin lời khen
 @goal Viết được job-to-be-done
 ## Ví dụ mở đầu
-Nhân viên chép thông tin hóa đơn mất 40 phút mỗi ngày. Trước hết hãy hiểu việc đó diễn ra lúc nào và lỗi nào tốn công nhất.
+Một nhân viên chép hóa đơn 40 phút/ngày, 22 ngày/tháng. Có 5 người cùng làm.
+
+- **Bước 1.** Tính 40×22 = 880 phút/người, khoảng 14 giờ 40 phút. Nhân 5 ra 4400 phút, khoảng 73 giờ 20 phút/tháng.
+- **Bước 2.** Phỏng vấn lần nhập gần nhất và ghi lỗi tốn công. Nếu 1/4 thời gian là sửa mã hàng, tối ưu đúng bước này trước.
+
+**Kết quả.** Mức đau có đơn vị và tần suất. Dữ liệu quy trình hướng dẫn chọn phần cần thử.
 
 ## Thuật ngữ và cách áp dụng
 - Jobs-to-be-done mô tả công việc theo tình huống, động lực và kết quả.
@@ -51,7 +56,12 @@ viết báo cáo tuần        36 giờ/tháng
 @goal Viết problem statement không nhắc tới AI
 @goal Quyết định dùng luật, ML hay LLM
 ## Ví dụ mở đầu
-Người dùng nói muốn có chatbot, nhưng thực ra muốn tra tình trạng đơn từ mã đơn. Một ô tra cứu có thể đủ.
+Khách chủ yếu muốn biết ngày giao khi có mã đơn. Nhóm đề xuất làm chatbot.
+
+- **Bước 1.** Vẽ tác vụ nhập mã → tra hệ thống → hiện trạng thái. Đo tỷ lệ tự tra thành công trên 20 mã hợp lệ.
+- **Bước 2.** Nếu 19/20 hoàn tất với ô tra cứu, kiểm ca còn lại có cần hỏi tự do hay chỉ thiếu cập nhật từ kho.
+
+**Kết quả.** Một giao diện đơn giản có thể đủ cho tác vụ chính. Độ phức tạp chỉ tăng khi có nhu cầu quan sát được.
 
 ## Thuật ngữ và cách áp dụng
 - Problem framing xác định người dùng, việc cần làm, bối cảnh và tiêu chí thành công.
@@ -100,7 +110,12 @@ Baseline này tốn một buổi và cho bạn con số để mọi model phải
 @goal Chấm điểm và xếp ưu tiên use case
 @goal Nhận ra giả định rủi ro nhất
 ## Ví dụ mở đầu
-Có ba ý tưởng, mỗi ý giúp số người khác nhau và tốn tháng công khác nhau. Cần một cách ưu tiên nhất quán.
+Ý A có reach 500, impact 2, confidence 0,8 và effort 4. Ý B có 300, 3, 0,9 và 3.
+
+- **Bước 1.** Tính RICE của A là 500×2×0,8/4 = 200. B là 300×3×0,9/3 = 270.
+- **Bước 2.** Nếu confidence B giảm còn 0,5 sau khảo sát, điểm B còn 150. So lại với 200 của A.
+
+**Kết quả.** Điểm ưu tiên nhạy với mức tin cậy. Kiểm giả định yếu trước khi chốt thứ tự đầu tư.
 
 ## Thuật ngữ và cách áp dụng
 - RICE nhân Reach, Impact và Confidence rồi chia Effort.
@@ -149,7 +164,12 @@ Trong `rice.py`, đối chiếu từng biến trước khi nhìn điểm. Thử 
 @goal Quy lỗi về tiền hoặc thời gian
 @goal Chọn ngưỡng theo chi phí
 ## Ví dụ mở đầu
-Bỏ sót giao dịch gian lận tốn lớn hơn việc kiểm một giao dịch thật. Ngưỡng phải phản ánh chi phí hai loại lỗi.
+Một giao dịch có xác suất gian lận p = 0,1. Bỏ sót tốn 1 triệu, chặn nhầm tốn 100.000 đồng.
+
+- **Bước 1.** Nếu cho qua, kỳ vọng tổn thất 0,1×1.000.000 = 100.000. Nếu chặn, kỳ vọng 0,9×100.000 = 90.000.
+- **Bước 2.** Tính mốc cân bằng p = 100.000/(1.000.000+100.000) ≈ 9,1%. Có thể đặt vùng duyệt gần mốc.
+
+**Kết quả.** Theo giả định chi phí, chặn ít tổn thất hơn ở p = 10%. Khi xác suất chưa hiệu chuẩn, cần đo lại trước dùng.
 
 ## Thuật ngữ và cách áp dụng
 - Tính kỳ vọng tổn thất cho từng hành động bằng xác suất nhân chi phí.
@@ -194,7 +214,12 @@ Trong `threshold.py`, lần chênh chi phí đến ngưỡng. So ca dưới, tr�
 @goal Chọn mức tự chủ cho một tính năng
 @goal Biết khi nào được nâng mức
 ## Ví dụ mở đầu
-AI soạn email nháp có thể sửa được, còn AI tự gửi email hàng loạt có hậu quả rộng hơn. Mức tự chủ cần phù hợp.
+Một trợ lý soạn email được thử 300 lần không thấy gửi nhầm trong môi trường đối chứng.
+
+- **Bước 1.** Dùng quy tắc 3/n, cận trên gần 3/300 = 1% với mẫu phù hợp và không quan sát lỗi.
+- **Bước 2.** Nếu tần suất lỗi yêu cầu thấp hơn 0,1%, phép thử này chưa đủ. Giữ chế độ nháp và chuẩn bị tập thử lớn hơn.
+
+**Kết quả.** Tăng quyền tự gửi cần căn cứ về hậu quả và khả năng thu hồi, ngoài số lượt thử.
 
 ## Thuật ngữ và cách áp dụng
 - Tự chủ đi từ gợi ý đến thi hành.
@@ -243,7 +268,12 @@ Trong `rule_of_three.py`, so cận với các cỡ mẫu. Đọc kết quả đ�
 @goal Thiết kế luồng sửa, hoàn tác và fallback
 @goal Đo mức người dùng tin đúng chỗ
 ## Ví dụ mở đầu
-Hệ thống không chắc về mã khách hàng. Giao diện có thể yêu cầu xác nhận hoặc chuyển sang nhập tay.
+Hệ thống đọc mã hóa đơn với điểm 0,95, 0,72 và 0,3. Quy định từ 0,9 có thể điền sẵn, dưới 0,6 nhập tay.
+
+- **Bước 1.** Đưa 0,95 tới điền sẵn có nút sửa, 0,72 tới xác nhận, 0,3 tới nhập tay.
+- **Bước 2.** Đo tỷ lệ người dùng sửa khi AI sai và giữ khi AI đúng. Nếu 0,95 hay sai ở nhóm riêng, hiệu chuẩn lại ngưỡng nhóm đó.
+
+**Kết quả.** Mỗi mức có cách tiếp tục rõ. Chỉ số cần đo hành vi tương tác chứ không chỉ số tự động hóa.
 
 ## Thuật ngữ và cách áp dụng
 - Fallback là đường tiếp tục khi AI không đủ tin cậy.
@@ -300,7 +330,12 @@ Trong `fallback.py`, theo ca mơ hồ đến tuyến xử lý. Trong `reliance.p
 @goal Chọn loại prototype theo câu hỏi cần trả lời
 @goal Chạy một buổi thử người dùng
 ## Ví dụ mở đầu
-Một prototype tra sản phẩm chỉ cần đủ để kiểm người dùng có tìm đúng hàng hay không.
+Giả sử 20% người gặp vấn đề khi tra sản phẩm. Muốn có ít nhất 95% cơ hội thấy ít nhất một lần.
+
+- **Bước 1.** Xác suất không gặp qua n lượt độc lập là 0,8ⁿ. Thử n = 13 cho khoảng 0,055.
+- **Bước 2.** Thử n = 14 còn khoảng 0,044. Xác suất gặp ít nhất một lượt là 1−0,044 ≈ 95,6%.
+
+**Kết quả.** 14 người đáp ứng giả định minh họa. Nếu lấy sai nhóm người dùng, phép tính không bảo đảm độ phủ.
 
 ## Thuật ngữ và cách áp dụng
 - Định nghĩa giả định và tác vụ quan sát được.
@@ -342,7 +377,12 @@ Trong `users_needed.py`, đọc số người theo tỷ lệ vấn đề và m�
 @goal Viết PRD ngắn cho tính năng AI
 @goal Đặt tiêu chí chấp nhận đo được
 ## Ví dụ mở đầu
-Nhóm sản phẩm muốn “trả lời hay”. Kỹ sư cần số đo cụ thể như tỷ lệ câu có nguồn và độ trễ p95.
+PRD cho trợ lý tra nội quy đặt ba mốc: đúng nguồn ≥ 95%, p95 ≤ 2 giây, hoàn thành tác vụ ≥ 85%.
+
+- **Bước 1.** Bản thử có đúng nguồn 96%, p95 2,3 giây và hoàn thành 87%. So từng số với mốc.
+- **Bước 2.** Rà trace phần chậm, sửa rồi chạy lại cả ba phép đo trên cùng cách thử.
+
+**Kết quả.** Bản hiện tại chưa đạt vì độ trễ. Hai tiêu chí còn lại giữ vai trò điều kiện nghiệm thu.
 
 ## Thuật ngữ và cách áp dụng
 - PRD ghi mục tiêu, phạm vi, dữ liệu và giới hạn.
@@ -391,7 +431,12 @@ Trong `prd.yaml`, lần mục tiêu đến ngưỡng. Trong `acceptance.py`, xem
 @goal Chọn North Star, chỉ số đầu vào và guardrail
 @goal Đọc funnel và retention
 ## Ví dụ mở đầu
-Nhiều người mở trợ lý nhưng ít người hoàn thành tác vụ. Tăng lượt mở có thể không cải thiện giá trị.
+Trong 100 người mở trợ lý, 60 người gửi câu, 45 nhận đáp, 30 hoàn thành việc.
+
+- **Bước 1.** Các bước có tỷ lệ 60/100 = 60%, 45/60 = 75% và 30/45 ≈ 66,7%.
+- **Bước 2.** Tỷ lệ từ mở đến hoàn thành là 30%. Xem ca rơi ở bước đầu và đo riêng người quay lại tuần sau.
+
+**Kết quả.** Tăng lượt mở chưa chắc tăng hoàn thành. Điểm rơi giúp chọn vấn đề để kiểm.
 
 ## Thuật ngữ và cách áp dụng
 - Cây chỉ số nối mục tiêu với bước trong funnel.
@@ -445,7 +490,12 @@ Trong `funnel.py`, tìm bước rơi nhiều. Trong `cohort.py`, đọc tỷ l�
 @goal Tính cỡ mẫu trước khi chạy A/B
 @goal Tránh dừng sớm
 ## Ví dụ mở đầu
-Biến thể B dẫn trước ngày đầu. Dừng thử nghiệm ngay có thể chọn nhầm chỉ vì dao động.
+Ngày đầu có 10/20 người dùng A hoàn thành và 13/20 người dùng B hoàn thành.
+
+- **Bước 1.** Chênh là 15 điểm phần trăm, nhưng mỗi người làm đổi tỷ lệ tới 5 điểm. So với cỡ mẫu đã lên trước.
+- **Bước 2.** Tiếp tục đến mốc đã định hoặc dùng quy tắc tuần tự đã chọn. Theo dõi lỗi nghiêm trọng riêng để dừng nếu cần.
+
+**Kết quả.** Không chọn B chỉ vì dẫn trước sớm. Báo chênh cùng khoảng bất định khi đủ dữ liệu.
 
 ## Thuật ngữ và cách áp dụng
 - A/B ngẫu nhiên hóa nhóm, đặt chỉ số và cỡ mẫu.
@@ -508,7 +558,12 @@ Trong `sample_size.py`, xem hiệu ứng muốn phát hiện ảnh hưởng cỡ
 @goal Phân biệt PoC, pilot và production
 @goal Viết cổng go/no-go trước khi chạy
 ## Ví dụ mở đầu
-Một bản đạt test offline nhưng chưa có bằng chứng ở lưu lượng thật. Có thể mở lần lượt theo nhóm sử dụng.
+Bản mới đạt test offline. Canary 5% phục vụ 200 lượt và có 6 lỗi. Ngưỡng dừng là 2%.
+
+- **Bước 1.** Tính 6/200 = 3%, vượt điểm dừng.
+- **Bước 2.** Trả lưu lượng về bản trước, đọc nhóm ca lỗi và lên phiên kiểm lại trước khi mở 5% lần nữa.
+
+**Kết quả.** Gate đưa ra hành động rõ khi lỗi tăng. Đạt offline chưa đủ để tự động mở rộng.
 
 ## Thuật ngữ và cách áp dụng
 - Đi từ offline đến shadow hoặc canary, rồi mở rộng khi đạt ngưỡng.
@@ -557,7 +612,12 @@ Mỗi nấc có điều kiện lùi lại.
 @goal Tính chi phí và lãi trên mỗi việc
 @goal Lập roadmap theo giả thuyết
 ## Ví dụ mở đầu
-Một tính năng giá 1.000 đồng mỗi lượt nhưng tạo giá trị chỉ ở một phần số lượt. Chi phí trên lượt hữu ích có thể cao hơn nhiều.
+1000 lượt tốn 500.000 đồng và có 400 kết quả hữu ích. Giá bán 800 đồng mỗi lượt.
+
+- **Bước 1.** Chi phí mỗi lượt là 500 đồng. Chi phí mỗi kết quả hữu ích là 500.000/400 = 1250 đồng.
+- **Bước 2.** Doanh thu 800.000, phần còn sau chi phí biến đổi là 300.000. So thêm tỷ lệ hữu ích theo nhóm.
+
+**Kết quả.** Có thể có lãi theo lượt và vẫn tốn nhiều trên giá trị thực. Cả hai thước đo ảnh hưởng roadmap.
 
 ## Thuật ngữ và cách áp dụng
 - Unit economics chia chi phí phục vụ cho đơn vị giá trị.

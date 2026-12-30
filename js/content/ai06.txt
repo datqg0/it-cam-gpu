@@ -2,7 +2,12 @@
 @goal Chọn đúng giữa prompt, RAG và fine-tune
 @goal Nêu được chi phí và rủi ro của từng cách
 ## Ví dụ mở đầu
-Một chatbot trả lời sai vì bảng giá mới đổi mỗi tuần. Trước khi huấn luyện lại, thử đưa bảng giá lúc hỏi.
+Chatbot dùng API tốn 0,006 đô/lượt. Tinh chỉnh tốn 1.200 đô ban đầu, sau đó còn 0,004 đô/lượt.
+
+- **Bước 1.** Tính phần tiết kiệm 0,002 đô. Thử trên tập câu hỏi đã biết để kiểm chất lượng hai phương án ngang mức cần thiết.
+- **Bước 2.** Điểm hòa vốn là 1.200/0,002 = 600.000 lượt. Với lỗi do bảng giá mới, thử cấp dữ liệu lúc hỏi trước.
+
+**Kết quả.** Fine-tune có cơ sở kinh tế sau 600.000 lượt trong giả định. RAG xử lý cập nhật nội dung mà không bắt mô hình học lại bảng giá.
 
 ## Thuật ngữ và cách áp dụng
 - Prompt đổi hướng dẫn, RAG lấy dữ liệu lúc trả lời, fine-tune đổi hành vi đã học.
@@ -42,7 +47,12 @@ Trong `breakeven.py`, đọc chênh chi phí mỗi lượt rồi kiểm số lư
 @goal Chỉ tính loss trên câu trả lời
 @goal Hiểu nhãn -100
 ## Ví dụ mở đầu
-Trong hội thoại, ta muốn mô hình học viết câu trả lời của trợ lý, không chấm điểm việc lặp lại câu hỏi người dùng.
+Mẫu có 5 token prompt và 3 token đáp án, với loss từng token đáp án là 0,2, 0,4 và 0,6.
+
+- **Bước 1.** Gắn mã bỏ qua cho 5 vị trí prompt sau khi căn nhãn dự đoán token kế. Giữ lại 3 vị trí đáp án.
+- **Bước 2.** Cộng 0,2 + 0,4 + 0,6 = 1,2 rồi chia 3. Không chia cho tổng 8 token.
+
+**Kết quả.** Loss mẫu bằng 0,4. Prompt vẫn được đọc để tạo ngữ cảnh, dù không nằm trong phần được chấm.
 
 ## Thuật ngữ và cách áp dụng
 - SFT học theo cặp mẫu đã có đáp án.
@@ -87,7 +97,12 @@ Trong `completion_loss.py`, tìm tín hiệu bỏ qua và so các vị trí prom
 @goal Đọc được chat template
 @goal Gỡ lỗi model không dừng hoặc dừng sớm
 ## Ví dụ mở đầu
-Hai mô hình nhận cùng nội dung hội thoại nhưng dùng dấu phân cách vai trò khác nhau. Gửi sai mẫu có thể làm chất lượng giảm.
+Dữ liệu có tin nhắn user “2+2?” và assistant “4”. Dùng ký hiệu vai trò minh họa U và A.
+
+- **Bước 1.** Khi huấn luyện, tuần tự hóa thành U, “2+2?”, A, “4”, kết thúc. A đánh dấu phần mô hình cần sinh.
+- **Bước 2.** Khi suy luận, gửi prefix đến A và để mô hình sinh tiếp. Với mô hình thật, lấy token phân cách từ template của tokenizer.
+
+**Kết quả.** Khác biệt giữa hai đường nằm ở phần đáp án và dấu kết thúc sau A. Kiểm đúng template trước khi so chất lượng.
 
 ## Thuật ngữ và cách áp dụng
 - Chat template biến danh sách system, user, assistant thành chuỗi đúng chuẩn mô hình.
@@ -134,7 +149,12 @@ print(repr(render([{"role": "user", "content": "Xin chào"}])))
 @goal Tính tỉ lệ padding
 @goal Đóng gói chuỗi mà không rò ngữ cảnh
 ## Ví dụ mở đầu
-Ba mẫu dài 2, 3 và 7 token. Đệm tất cả đến 7 tốn nhiều vị trí trống, còn ghép lại cần giữ ranh giới.
+Có ba chuỗi dài 2, 3 và 7 token. Đệm cả ba về chiều dài 7 hoặc ghép chúng vào một chuỗi 12.
+
+- **Bước 1.** Padding dùng 3×7 = 21 vị trí cho 12 token thật, lãng phí 9 vị trí.
+- **Bước 2.** Packing dùng 12 vị trí, nhưng thêm mask theo từng đoạn để token mẫu 2 không đọc mẫu 1. Mask loss ở điểm chuyển mẫu.
+
+**Kết quả.** Tiết kiệm 9 vị trí trong ví dụ. Nếu thiếu mask, mô hình học liên kết giữa các mẫu vốn độc lập.
 
 ## Thuật ngữ và cách áp dụng
 - Padding thêm token trống cho cùng chiều dài.
@@ -187,7 +207,12 @@ Trong `packing.py`, so số vị trí được dùng trước và sau ghép. Xem
 @goal Viết công thức LoRA có alpha
 @goal Tính số tham số theo rank
 ## Ví dụ mở đầu
-Một lớp có ma trận lớn nhưng ta chỉ cần thay đổi hành vi cho một nhiệm vụ hẹp. Có thể học phần cập nhật nhỏ.
+Một ma trận W có 1024 đầu vào và 512 đầu ra. Chọn hạng LoRA r = 8 và α = 16.
+
+- **Bước 1.** A chiếu 1024→8 và B chiếu 8→512, tổng 8×(1024+512) = 12.288 tham số học.
+- **Bước 2.** Scale phần cập nhật BA bằng α/r = 2. Giữ W gốc cố định với 524.288 tham số.
+
+**Kết quả.** Adapter học khoảng 2,34% số tham số của W. Đầu ra vẫn gồm 512 chiều vì BA cho đúng kích thước W.
 
 ## Thuật ngữ và cách áp dụng
 - LoRA đóng băng W và học hai ma trận A, B.
@@ -235,7 +260,12 @@ Trong `lora.py`, theo kích thước A, B và tích BA. So số tham số huấn
 @goal Hiểu DoRA và rsLoRA khác gì
 @goal Chọn module mục tiêu
 ## Ví dụ mở đầu
-Bạn phải chọn gắn adapter chỉ vào query/value hay thêm các lớp chiếu khác. Mỗi lớp thêm vào làm ngân sách đổi.
+LoRA gắn vào hai lớp vuông 512×512 ở hạng 4. Ta cân nhắc thêm hai lớp cùng cỡ.
+
+- **Bước 1.** Một adapter có 4×(512+512) = 4096 tham số. Gắn hai lớp cần 8192.
+- **Bước 2.** Thêm hai lớp nâng tổng lên 16.384. Với cùng α và r = 4, rsLoRA chia cho √4 thay vì 4.
+
+**Kết quả.** Thêm đích nhân đôi tham số adapter. Đổi cách scale có tác động khác với việc tăng số lớp được học.
 
 ## Thuật ngữ và cách áp dụng
 - rsLoRA đổi hệ số theo căn của hạng.
@@ -285,7 +315,12 @@ Trong `targets.py`, so số tham số của từng tập lớp ở cùng hạng.
 @goal Hiểu lượng tử hoá 4-bit theo khối
 @goal Tính VRAM của QLoRA
 ## Ví dụ mở đầu
-Một mô hình nền không vừa VRAM ở BF16. Ta lưu trọng số nền nén và chỉ cập nhật adapter.
+Một trọng số 0,38 nằm giữa hai mức đại diện 0,30 và 0,45 trong một bảng mức minh họa.
+
+- **Bước 1.** Khoảng cách đến 0,30 là 0,08. Khoảng cách đến 0,45 là 0,07, nên lưu mã của 0,45.
+- **Bước 2.** Khi giải lượng tử, khôi phục mức 0,45. Trong QLoRA, trọng số nền vẫn cố định và optimizer chỉ cập nhật adapter.
+
+**Kết quả.** Sai số tuyệt đối của trọng số này là 0,07. Ví dụ một phần tử giúp hiểu vì sao lưu 4 bit có đánh đổi chất lượng.
 
 ## Thuật ngữ và cách áp dụng
 - QLoRA giữ nền lượng tử hóa và tính với kiểu phù hợp sau khi giải lượng tử theo khối.
@@ -334,7 +369,12 @@ Trong `quantize4.py`, xem giá trị gốc, mã và giá trị giải nén. Đ�
 @goal Phân biệt continual pretraining và SFT
 @goal Chọn learning rate và dữ liệu
 ## Ví dụ mở đầu
-Mô hình đọc tài liệu y khoa ít trôi chảy, dù biết hội thoại chung. Có thể cho nó học tiếp văn bản chuyên ngành.
+Hai model đạt loss trung bình 2 và 1,5 trên cùng các token văn bản kỹ thuật.
+
+- **Bước 1.** Tính perplexity bằng e mũ loss. Hai giá trị lần lượt khoảng 7,39 và 4,48.
+- **Bước 2.** Lặp trên văn bản thường với cùng tokenizer. Nếu perplexity chung tăng đáng kể, kiểm quên kỹ năng sau học tiếp.
+
+**Kết quả.** Model thứ hai dự đoán token kỹ thuật tốt hơn theo phép đo này. Kết quả chưa nói hết chất lượng hỏi đáp.
 
 ## Thuật ngữ và cách áp dụng
 - Continued pretraining vẫn dự đoán token tiếp theo.
@@ -375,7 +415,12 @@ Trong `perplexity.py`, lần từ log-prob qua trung bình đến phép mũ. So 
 @goal Nhận biết catastrophic forgetting
 @goal Dùng replay để giữ năng lực cũ
 ## Ví dụ mở đầu
-Sau fine-tune trên dữ liệu hỗ trợ khách hàng, mô hình khá lên ở kịch bản đó nhưng kém hỏi đáp tổng quát.
+Trước tinh chỉnh, độ đúng miền mới là 60%, miền cũ 85%. Sau tinh chỉnh, các số là 78% và 72%.
+
+- **Bước 1.** Lấy chênh theo từng tập. Miền mới tăng 18 điểm phần trăm, miền cũ giảm 13.
+- **Bước 2.** Nếu ứng dụng yêu cầu miền cũ ít nhất 80%, bản mới chưa đạt. Thử pha mẫu cũ rồi đo lại hai tập.
+
+**Kết quả.** Chỉ nhìn cải thiện của miền mới sẽ bỏ qua mức suy giảm có ảnh hưởng triển khai.
 
 ## Thuật ngữ và cách áp dụng
 - Catastrophic forgetting là mất kỹ năng cũ khi học nhiệm vụ mới.
@@ -426,7 +471,12 @@ Trong `forgetting.py`, đọc thay đổi của tập chuyên môn và tập chu
 @goal Merge adapter đúng công thức
 @goal Phục vụ nhiều adapter trên một model nền
 ## Ví dụ mở đầu
-Khi triển khai, ta muốn khỏi nạp adapter riêng cho mỗi lượt. Có thể cộng phần cập nhật vào trọng số nền.
+Một chiều có W = 2, phần cập nhật đã scale ΔW = 0,5, đầu vào x = 4.
+
+- **Bước 1.** Tính riêng nhánh nền và adapter: 2×4 + 0,5×4 = 10.
+- **Bước 2.** Gộp trọng số được W mới = 2,5. Tính 2,5×4 cũng bằng 10.
+
+**Kết quả.** Hai đường cho cùng kết quả với số chính xác. Khi làm tròn hoặc lượng tử, cần kiểm sai lệch thực nghiệm.
 
 ## Thuật ngữ và cách áp dụng
 - Merge tính W mới bằng W cộng phần hiệu chỉnh có scale.
@@ -474,7 +524,12 @@ Trong `merge.py`, so đầu ra của hai đường tính trước khi đo sai s�
 @goal Nhận diện overfit trong SFT
 @goal Chỉnh epoch, LR và độ dài
 ## Ví dụ mở đầu
-Sau SFT, các câu trả lời dài hơn nhưng người dùng vẫn không giải quyết được nhiều việc hơn. Chiều dài dễ đánh lừa đánh giá.
+Sau SFT, câu trả lời trung vị dài từ 80 lên 150 token. Tỷ lệ giải quyết thành công trên cùng 100 câu vẫn 70%.
+
+- **Bước 1.** Tách câu ngắn và câu dài theo loại việc rồi kiểm chất lượng trong mỗi nhóm. Tìm phần chữ thừa ở cùng câu hỏi.
+- **Bước 2.** Nếu có chấm cặp, che thứ tự model và yêu cầu rubric dựa trên tác vụ. Theo dõi chi phí token cùng tỷ lệ thành công.
+
+**Kết quả.** Tăng độ dài 70 token chưa cho thấy chất lượng tăng. Có thể điều chỉnh tập SFT hoặc cách chấm.
 
 ## Thuật ngữ và cách áp dụng
 - Lấy phân bố chiều dài và chất lượng theo từng nhóm.
@@ -519,7 +574,12 @@ Trong `length_check.py`, xem nhóm nào thay đổi và mức thay đổi. Đọ
 @goal Lập checklist trước khi phát hành
 @goal Dùng so sánh cặp và khoảng tin cậy
 ## Ví dụ mở đầu
-Hai adapter được so trên cùng 50 câu. Có câu A thắng, B thắng và hòa. Ta cần biết chênh có thể do may rủi.
+So hai adapter trên 10 câu, A thắng 7, B thắng 1, hòa 2. Tính sign test hai phía.
+
+- **Bước 1.** Bỏ 2 ca hòa, còn 8 ca. Dưới giả thuyết cân bằng, số lần A thắng theo nhị thức với p = 0,5.
+- **Bước 2.** Xác suất ít nhất 7 thắng bằng (8+1)/256 = 9/256. Nhân hai cho hai phía, được 18/256 ≈ 0,0703.
+
+**Kết quả.** Kết quả nghiêng về A nhưng chưa đạt ngưỡng 0,05 nếu đã chọn trước. Báo số ca thay vì chỉ ghi kết luận thắng.
 
 ## Thuật ngữ và cách áp dụng
 - So cặp giữ nguyên đề bài cho hai phương án.

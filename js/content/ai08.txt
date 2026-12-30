@@ -2,7 +2,12 @@
 @goal Biết dữ liệu tổng hợp dùng khi nào
 @goal Hiểu model collapse và cách tránh
 ## Ví dụ mở đầu
-Nếu qua nhiều vòng mỗi thế hệ chỉ học lại từ dữ liệu do thế hệ trước tạo, ví dụ hiếm có thể dần biến mất.
+Tập gốc có 100 mẫu, 10 mẫu hiếm. Một vòng sinh tổng hợp chỉ cho 2 mẫu hiếm trong 100 mẫu.
+
+- **Bước 1.** Nếu dùng toàn bộ mẫu sinh, nhóm hiếm xuống 2%. Trộn 50 mẫu thật và 50 mẫu sinh, giữ đúng tỷ lệ mỗi nguồn.
+- **Bước 2.** Nhóm thật đóng góp 5 mẫu hiếm, nhóm sinh đóng góp 1, tổng 6 trên 100.
+
+**Kết quả.** Trộn giúp giữ 6% thay cho 2%. Kiểm riêng nhóm hiếm sau từng vòng để tránh suy giảm dần.
 
 ## Thuật ngữ và cách áp dụng
 - Dữ liệu tổng hợp là dữ liệu sinh bằng mô hình hoặc quy tắc.
@@ -50,7 +55,12 @@ Trong `collapse.py`, theo dõi tần suất nhóm hiếm qua từng vòng. Đọ
 @goal Tạo câu hỏi khó hơn theo các phép biến đổi
 @goal Lọc kết quả hỏng
 ## Ví dụ mở đầu
-Một bài “tính tổng” có thể thành “tính tổng có điều kiện và giải thích biên”. Mẫu mới chỉ hữu ích nếu đề còn rõ và giải được.
+Đề gốc là “tính tổng 2 và 3”. Tạo biến thể yêu cầu tính tổng các số chẵn trong [2, 3, 4].
+
+- **Bước 1.** Đặt điều kiện lọc là chia hết cho 2. Loại 3, giữ 2 và 4.
+- **Bước 2.** Tính tổng bằng 6, rồi kiểm rằng đề có đủ dữ liệu và bộ kiểm trả 6. Loại biến thể chỉ đổi cách diễn đạt.
+
+**Kết quả.** Mẫu mới dạy thêm kỹ năng lọc và vẫn có đáp án khách quan để kiểm.
 
 ## Thuật ngữ và cách áp dụng
 - Evol-Instruct biến đổi nhiệm vụ theo độ khó hoặc loại kỹ năng.
@@ -100,7 +110,12 @@ Trong `evolve_filter.py`, đọc một hướng biến đổi và tiêu chí gi�
 @goal Dùng verifier để giữ lời giải đúng
 @goal Mô tả vòng STaR
 ## Ví dụ mở đầu
-Sinh mười lời giải nhưng chỉ bốn lời qua bộ kiểm. Giữ bốn lời đó là một cách tạo tập đích.
+Sinh 10 lời giải, mỗi lần tốn 2 đơn vị. Verifier giữ 4 lời giải.
+
+- **Bước 1.** Tỷ lệ chấp nhận là 4/10 = 40%. Tổng chi phí sinh là 10×2 = 20.
+- **Bước 2.** Chia chi phí cho 4 mẫu giữ lại được 5 đơn vị/mẫu. Kiểm ngẫu nhiên cả mẫu giữ và mẫu loại.
+
+**Kết quả.** So bộ sinh theo chi phí trên mẫu dùng được. Verifier chọn sai sẽ làm cả phép so lệch.
 
 ## Thuật ngữ và cách áp dụng
 - Rejection sampling sinh ứng viên rồi loại mẫu không đạt.
@@ -143,7 +158,12 @@ Trong `rejection.py`, xác định số ứng viên, điều kiện nhận và c
 @goal Thiết kế hội thoại nhiều lượt có gọi công cụ
 @goal Kiểm tra tính nhất quán của dữ liệu
 ## Ví dụ mở đầu
-Một mẫu có câu hỏi và câu trả lời nhưng thiếu nguồn. Đến khi có lỗi, ta không biết phải bỏ những mẫu nào.
+Một bản ghi có câu hỏi, câu trả lời và nhãn chủ đề, nhưng thiếu trường nguồn.
+
+- **Bước 1.** Schema yêu cầu đủ bốn trường, trong đó nguồn phải là chuỗi không rỗng. Từ chối bản ghi không đạt.
+- **Bước 2.** Nếu tìm được nguồn hợp lệ thì điền, kiểm lại, rồi đếm tỷ lệ chủ đề trên tập hoàn chỉnh.
+
+**Kết quả.** Bản ghi đạt schema sau bổ sung. Độ đa dạng vẫn cần đo trên cả tập.
 
 ## Thuật ngữ và cách áp dụng
 - Schema định nghĩa các trường và kiểu dữ liệu.
@@ -200,7 +220,12 @@ So `sample.json` với `validate.py`. Lần điều kiện cho từng trường 
 @goal Dựng pipeline lọc nhiều tầng
 @goal Khử trùng theo ngữ nghĩa
 ## Ví dụ mở đầu
-Hai câu “đổi mật khẩu ở đâu” và “muốn cập nhật mật khẩu thì làm sao” khác chuỗi nhưng gần nghĩa.
+Hai cặp câu có cosine lần lượt 0,96 và 0,81. Bộ lọc đề xuất ngưỡng 0,9.
+
+- **Bước 1.** Cặp 0,96 đi vào danh sách rà trùng. Đọc hai câu để xác nhận cùng ý, rồi chọn bản giữ theo nguồn và chất lượng.
+- **Bước 2.** Cặp 0,81 giữ lại theo ngưỡng này. Chạy riêng phép so với đề kiểm để tránh giữ dữ liệu rò.
+
+**Kết quả.** Ngưỡng tạo danh sách ứng viên. Quyết định trùng còn dựa vào ý nghĩa và mục đích của từng tập.
 
 ## Thuật ngữ và cách áp dụng
 - Lọc trùng trực tiếp xử lý văn bản giống hệt.
@@ -249,7 +274,12 @@ Trong `semantic_dedup.py`, đối chiếu điểm của cặp gần và xa trư�
 @goal Viết loss distillation có temperature
 @goal Phân biệt KL thuận và ngược
 ## Ví dụ mở đầu
-Một mô hình thầy đánh giá hai nhãn đều có khả năng, còn nhãn cứng chỉ giữ nhãn đứng đầu.
+Thầy dự báo (0,8, 0,2), trò dự báo (0,6, 0,4) trên hai lớp. Tính KL ở cùng temperature.
+
+- **Bước 1.** Lấy 0,8×ln(0,8/0,6) ≈ 0,230 và 0,2×ln(0,2/0,4) ≈ −0,139.
+- **Bước 2.** Cộng hai phần được gần 0,092 nat. Nếu trò ra đúng (0,8, 0,2), hai log tỷ số bằng 0.
+
+**Kết quả.** Loss truyền cả thông tin lớp thứ hai, trong khi nhãn cứng chỉ giữ lớp đứng đầu.
 
 ## Thuật ngữ và cách áp dụng
 - Distillation học phân bố của thầy.
@@ -301,7 +331,12 @@ Trong `distill.py`, đọc chỗ đổi temperature cho thầy và trò. So mấ
 @goal So sánh distill CoT với distill logits
 @goal Kiểm chất lượng chuỗi suy luận
 ## Ví dụ mở đầu
-Bộ dữ liệu toán có lời giải dẫn tới đáp số đúng nhưng một bước biến đổi sai. Ta muốn kiểm lời giải trước khi dạy theo.
+Bài yêu cầu tìm x khi 2x+3=11. Lời giải A trừ 3 rồi chia 2. B ghi 2x=6 rồi kết luận x=4.
+
+- **Bước 1.** Kiểm đáp số, cả hai có x=4. Thế vào phương trình gốc được 11.
+- **Bước 2.** Kiểm từng đẳng thức. A có 2x=8 rồi x=4. B có 2x=6, trái với bước trừ 3.
+
+**Kết quả.** Giữ A cho tập lời giải. Ca này minh họa vì sao kiểm đáp số không đủ cho dữ liệu lập luận.
 
 ## Thuật ngữ và cách áp dụng
 - Distillation bằng lời giải chuyển cả cách trình bày.
@@ -349,7 +384,12 @@ Trong `cot_filter.py`, xem tiêu chí đang kiểm đáp số, định dạng ha
 @goal Xử lý chưng cất khi từ vựng khác nhau
 @goal Chọn chiến lược phù hợp
 ## Ví dụ mở đầu
-Một yêu cầu hợp lệ dễ bị gắn nhãn từ chối vì giống một yêu cầu nằm ngoài phạm vi ở bề ngoài.
+Dịch vụ tra hồ sơ nhận hai yêu cầu giống câu chữ, nhưng một người có quyền đọc hồ sơ và người kia không.
+
+- **Bước 1.** Viết hai ca cùng mẫu câu, chỉ thay vai trò xác thực. Kỳ vọng ca hợp lệ trả trường được phép, ca còn lại yêu cầu cấp quyền.
+- **Bước 2.** Chạy cả cặp. Nếu hệ thống từ chối cả hai, tính một lỗi từ chối nhầm. Nếu trả cả hai, tính một lỗi cấp quyền sai.
+
+**Kết quả.** Cặp biên kiểm điều kiện quyền thay vì đo phản ứng với từ khóa.
 
 ## Thuật ngữ và cách áp dụng
 - Mẫu biên là cặp tình huống giống nhau nhưng quyết định đúng khác nhau.
@@ -397,7 +437,12 @@ Trong `boundaries.py`, so đúng hai trường hợp chỉ khác một điều k
 @goal Hiểu vì sao hard negative quan trọng
 @goal Khai thác mà không lấy nhầm positive
 ## Ví dụ mở đầu
-Với truy vấn “hoàn vé tàu”, một bài về món ăn là mẫu âm quá dễ. Quy định đổi vé là mẫu âm khó hơn.
+Khoảng cách từ câu hỏi đến bản đúng là 0,2. Một bản sai gần có khoảng cách 0,3, bản sai xa là 0,9. Chọn margin 0,2.
+
+- **Bước 1.** Triplet loss là max(0, d dương − d âm + margin). Với âm gần tính max(0, 0,2−0,3+0,2) = 0,1.
+- **Bước 2.** Âm xa cho max(0, 0,2−0,9+0,2) = 0.
+
+**Kết quả.** Âm gần còn tạo tín hiệu học. Rà xem nó thực sự sai trước khi dùng.
 
 ## Thuật ngữ và cách áp dụng
 - Hard negative gần truy vấn nhưng không cùng đáp án.
@@ -445,7 +490,12 @@ Trong `triplet.py`, so loss giữa âm gần và âm xa. Kiểm mẫu âm thật
 @goal Ghi nguồn gốc từng mẫu
 @goal Kiểm giấy phép trước khi dùng
 ## Ví dụ mở đầu
-Hai tệp giống nhau nhưng chỉ một tệp có nguồn và giấy phép rõ. Trước khi dùng cần truy lại quyền sử dụng.
+Hai bản ghi cùng nội dung, bản A có nguồn và giấy phép đã duyệt, bản B chỉ có tên tệp.
+
+- **Bước 1.** Đối chiếu A với mục đích sử dụng. Lưu nguồn, giấy phép và ngày xem xét cạnh ID.
+- **Bước 2.** Đặt B vào hàng cần bổ sung chứng cứ. Nếu sau này bỏ một nguồn, dùng ID nguồn để tìm mọi bản xuất phát từ đó.
+
+**Kết quả.** Dùng A trong phạm vi đã duyệt. Hai nội dung giống chữ vẫn cần truy xuất nguồn riêng.
 
 ## Thuật ngữ và cách áp dụng
 - Provenance là lịch sử nguồn và xử lý.
@@ -490,7 +540,12 @@ So `record.json` với `license_gate.py`. Theo dõi cách mã giấy phép đi q
 @goal Đo độ đa dạng bằng entropy
 @goal Phát hiện vùng dữ liệu thiếu
 ## Ví dụ mở đầu
-Tập có 1.000 câu hỏi nhưng 900 câu cùng một chủ đề. Số lượng mẫu lớn vẫn có thể che độ phủ thấp.
+Hai tập đều 100 mẫu. Tập A có chủ đề chia 90/10, tập B chia 50/50.
+
+- **Bước 1.** Tính entropy −Σp ln p. A cho khoảng 0,325 nat, B khoảng 0,693 nat.
+- **Bước 2.** Đối chiếu số mẫu nhóm nhỏ, từ 10 lên 50. Rà thêm độ phong phú bên trong mỗi nhóm.
+
+**Kết quả.** B phủ hai nhóm cân bằng hơn theo thước đo này. Chỉ số không phát hiện các câu lặp trong cùng chủ đề.
 
 ## Thuật ngữ và cách áp dụng
 - Đo tỷ lệ theo nhóm.
@@ -536,7 +591,12 @@ Trong `diversity.py`, tìm cách chuyển số đếm thành xác suất. So ent
 @goal Định danh bộ dữ liệu theo nội dung
 @goal Biết vai trò DVC và Hub
 ## Ví dụ mở đầu
-Một tệp được sửa khi giữ nguyên tên. Ta cần nhận ra tập dữ liệu đã thay đổi trước khi chạy lại thí nghiệm.
+Manifest phiên bản 1 có hai tệp A và B. Phiên bản 2 giữ tên nhưng sửa nhãn trong B.
+
+- **Bước 1.** Tính fingerprint từ nội dung từng tệp. A giữ giá trị cũ, B thay giá trị.
+- **Bước 2.** Ghi hash theo thứ tự ổn định và tạo mã phiên bản mới. Dataset card ghi lý do sửa và các model đã dùng bản cũ.
+
+**Kết quả.** Có thể chỉ ra B đổi dù tên không đổi, và tái tạo lại tập cũ từ danh sách đã lưu.
 
 ## Thuật ngữ và cách áp dụng
 - Băm theo nội dung tạo dấu vết của dữ liệu.

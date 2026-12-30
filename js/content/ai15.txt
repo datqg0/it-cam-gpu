@@ -2,7 +2,12 @@
 @goal Giải bài thiết kế theo 6 bước
 @goal Bắt đầu từ yêu cầu và con số
 ## Ví dụ mở đầu
-Đề “thiết kế chatbot nội bộ” thiếu thông tin về số người dùng, độ trễ và quyền tài liệu. Hãy làm rõ trước khi vẽ kiến trúc.
+Phỏng vấn yêu cầu thiết kế trợ lý nội bộ cho 1000 người. Chưa rõ số lượt và quyền tài liệu.
+
+- **Bước 1.** Hỏi ai dùng, cao điểm bao nhiêu câu, tài liệu có ACL không và cần nguồn đến mức nào. Chốt 20 QPS và p95 2 giây để minh họa.
+- **Bước 2.** Vẽ đường lập chỉ mục, truy xuất có ACL và trả lời. Chỉ ra khâu phân quyền khi tài liệu đổi.
+
+**Kết quả.** Sơ đồ gắn với yêu cầu đo được. Câu hỏi phản biện có thể chuyển sang sức chứa hoặc độ mới.
 
 ## Thuật ngữ và cách áp dụng
 - Khung thiết kế đi từ yêu cầu, tải, kiến trúc, điểm nghẽn, đánh đổi đến vận hành.
@@ -49,7 +54,12 @@ Trong `timebox.py`, đọc phần thời gian dành cho từng bước. Đối c
 @goal Tính QPS đỉnh, token/s, VRAM và số GPU
 @goal Nêu rõ giả định
 ## Ví dụ mở đầu
-Dịch vụ nhận 20 yêu cầu mỗi giây và mỗi yêu cầu ở trong hệ thống trung bình 0,5 giây. Trung bình có 10 yêu cầu đồng thời.
+Hệ thống nhận 20 QPS, trung bình mỗi lượt ở trong hệ thống 0,5 giây. Mỗi lượt sinh 100 token.
+
+- **Bước 1.** Little cho 20×0,5 = 10 yêu cầu đồng thời trung bình ở trạng thái ổn định.
+- **Bước 2.** Tải sinh là 20×100 = 2000 token/giây. Nếu một GPU đạt 800 token/giây hữu dụng, làm tròn lên 2000/800 thành 3 GPU.
+
+**Kết quả.** Ba GPU là cận theo tải nêu, cần có dư cho cao điểm, lỗi thiết bị và prefill.
 
 ## Thuật ngữ và cách áp dụng
 - Định luật Little lấy tốc độ đến nhân thời gian lưu khi hệ thống ổn định.
@@ -100,7 +110,12 @@ Trong `capacity.py`, lần các phép đổi đơn vị. Phân biệt ước lư
 @goal Chọn batch hay streaming
 @goal Tránh lệch train/serving
 ## Ví dụ mở đầu
-Mô hình phát hiện gian lận học từ một đơn hàng thứ Hai. Không được ghép điểm tín dụng chỉ có từ thứ Tư vào hàng huấn luyện đó.
+Sự kiện đặt hàng lúc 10:00 cần đặc trưng giá. Giá ghi nhận lúc 09:00 là 100, lúc 11:00 là 120.
+
+- **Bước 1.** Lọc bản ghi có thời điểm không sau 10:00. Chỉ hàng 09:00 hợp lệ.
+- **Bước 2.** Chọn bản mới nhất trong tập hợp lệ là 100. Ghi timeline để test batch và đường trực tuyến thống nhất.
+
+**Kết quả.** Ghép giá 120 sẽ dùng thông tin tương lai và làm đánh giá huấn luyện lạc quan.
 
 ## Thuật ngữ và cách áp dụng
 - Point-in-time join lấy đặc trưng mới nhất vào hoặc trước thời điểm ví dụ.
@@ -145,7 +160,12 @@ Trong `point_in_time.py`, theo một mốc sự kiện và xem bản ghi đượ
 @goal Đồng bộ thay đổi bằng CDC
 @goal Xử lý thứ tự và trùng sự kiện
 ## Ví dụ mở đầu
-Giá một sản phẩm cập nhật từ 100 thành 120. Chỉ mục tìm kiếm nên sửa đúng một mục thay vì dựng lại toàn bộ.
+Chỉ mục đang giữ sản phẩm P tại phiên bản 5, giá 100. CDC nhận bản v7 giá 120, sau đó nhận v6 giá 110.
+
+- **Bước 1.** Áp v7 vì mới hơn v5 và cập nhật chỉ mục P.
+- **Bước 2.** Khi v6 tới, so phiên bản lưu là 7, loại sự kiện cũ. Nếu v7 đến lại, coi là lần lặp.
+
+**Kết quả.** Giá cuối là 120. Chạy lại sự kiện không làm trạng thái quay lùi.
 
 ## Thuật ngữ và cách áp dụng
 - CDC đọc thay đổi thêm, sửa, xóa từ nguồn dữ liệu.
@@ -190,7 +210,12 @@ Trong `cdc.py`, theo khóa bản ghi và tác động mỗi sự kiện. Kiểm 
 @goal Định tuyến nhiều model
 @goal Giữ giao diện thống nhất
 ## Ví dụ mở đầu
-Ba nhóm dùng ba model với định dạng lỗi khác nhau. Một gateway có thể thống nhất điều kiện gọi và cách báo lỗi.
+Gateway nhận câu tra cứu thường và một yêu cầu chứa dữ liệu nội bộ. Nhà cung cấp chính timeout.
+
+- **Bước 1.** Đọc phân loại dữ liệu và deadline. Câu thường có thể sang model dự phòng đã duyệt nếu còn thời gian.
+- **Bước 2.** Câu nội bộ chỉ dùng tuyến có quyền xử lý loại dữ liệu đó. Nếu hết tuyến, trả thông báo giới hạn.
+
+**Kết quả.** Fallback bảo vệ độ sẵn sàng trong phạm vi chính sách, không tự mở quyền dữ liệu.
 
 ## Thuật ngữ và cách áp dụng
 - Gateway xử lý xác thực, giới hạn lưu lượng, định tuyến và quan sát.
@@ -229,7 +254,12 @@ Trong `router.py`, lần một yêu cầu qua từng điều kiện. Kiểm mode
 @goal Xếp các tầng cache
 @goal Tính tỉ lệ phải gọi model
 ## Ví dụ mở đầu
-Câu hỏi xuất hiện lại nhiều lần. Tái dùng KV tiết kiệm việc prefill, còn tái dùng cả câu trả lời có thể tiết kiệm nhiều hơn nhưng cần điều kiện chặt.
+Hai yêu cầu cùng prompt hệ thống 500 token nhưng có câu hỏi khác nhau. Câu thứ ba trùng hẳn câu thứ hai trong cùng phạm vi.
+
+- **Bước 1.** Yêu cầu thứ hai có thể hit cache tiền tố và vẫn cần sinh đáp án mới.
+- **Bước 2.** Yêu cầu thứ ba có thể hit cache kết quả nếu nguồn, khóa người dùng và phiên bản vẫn đúng.
+
+**Kết quả.** Cache tiền tố và cache kết quả bỏ qua các công đoạn khác nhau, cần đo hit riêng.
 
 ## Thuật ngữ và cách áp dụng
 - Các tầng cache lưu các đối tượng khác nhau: dữ liệu tìm, tiền tố, kết quả chính xác hoặc gần nghĩa.
@@ -268,7 +298,12 @@ Trong `layers.py`, đọc thứ tự tra, hit và miss. Xem một hit bỏ qua c
 @goal Chọn đồng bộ hay hàng đợi
 @goal Chống quá tải bằng backpressure
 ## Ví dụ mở đầu
-Tạo báo cáo tốn 30 giây trong khi hàng đợi đang đầy. Ta cần cho người dùng theo dõi mà không giữ vô hạn yêu cầu mới.
+Hàng đợi có sức chứa 3 job đang chờ. Bốn người nộp báo cáo cùng lúc khi worker bận.
+
+- **Bước 1.** Nhận 3 job và trả 3 mã để theo dõi. Job thứ tư nhận trạng thái quá tải và thời điểm thử lại.
+- **Bước 2.** Worker tiến dần từ queued đến running rồi done. SSE gửi cập nhật theo từng mã.
+
+**Kết quả.** Dung lượng chờ giữ ở 3. Người dùng không cần giữ một yêu cầu HTTP dài chỉ để đợi sinh báo cáo.
 
 ## Thuật ngữ và cách áp dụng
 - Job bất đồng bộ nhận mã tác vụ, hàng đợi giới hạn tiếp nhận và SSE gửi cập nhật một chiều.
@@ -322,7 +357,12 @@ Trong `sse.txt` đọc khung sự kiện. Trong `bounded_queue.py`, so trường
 @goal Cân bằng tải có tính tới cache
 @goal Tránh nút nóng
 ## Ví dụ mở đầu
-Các yêu cầu dùng cùng prompt hệ thống có thể hưởng cache nếu vào cùng máy. Round-robin làm chúng tản đều đi.
+Máy A có cache đúng prefix nhưng chờ 100 ms. Máy B rảnh nhưng prefill prefix tốn thêm 200 ms. Phần còn lại như nhau.
+
+- **Bước 1.** A chịu 100 ms chờ. B chịu 200 ms prefill thêm, nên A lợi khoảng 100 ms.
+- **Bước 2.** Nếu hàng chờ A tăng lên 250 ms, B lại tốt hơn 50 ms trong phép ước lượng.
+
+**Kết quả.** Router nên xét cả độ nóng cache và thời gian chờ. Giữ độ trễ đo được làm phản hồi.
 
 ## Thuật ngữ và cách áp dụng
 - Prefix-aware balancing ưu tiên máy đã có cache, song vẫn kiểm tải.
@@ -371,7 +411,12 @@ Trong `prefix_lb.py`, theo một yêu cầu đến máy đã cache và máy rả
 @goal Thu tín hiệu gắn đúng ngữ cảnh
 @goal Khử thiên lệch vị trí
 ## Ví dụ mở đầu
-Kết quả đầu trang được nhiều click chỉ vì dễ nhìn. Dùng click thô sẽ dạy mô hình lặp lại thiên lệch đó.
+Mục A ở trên có xác suất được thấy 0,8, mục B ở dưới có 0,2. Cả hai đều được click một lần trong mẫu minh họa.
+
+- **Bước 1.** Trọng số nghịch đảo cho click A là 1/0,8 = 1,25, cho B là 1/0,2 = 5.
+- **Bước 2.** Gộp click có trọng số rồi so với click thô 1–1. Kiểm cách ước lượng xác suất được thấy.
+
+**Kết quả.** IPS bù cơ hội quan sát thấp. Trọng số lớn của vị trí hiếm cũng làm phép đo nhiễu hơn.
 
 ## Thuật ngữ và cách áp dụng
 - Position bias là xu hướng thấy mục ở thứ hạng cao hơn.
@@ -411,7 +456,12 @@ Trong `ips.py`, so click thô với click có trọng số. Đọc các giả đ
 @goal Tính chi phí mỗi triệu token
 @goal So tự host với API
 ## Ví dụ mở đầu
-Tự host có phí máy cố định, còn gọi API tính theo lượt. Từ một mức lưu lượng trở đi, đường chi phí có thể đổi chỗ.
+API giá 0,01 đô/lượt. Tự host phí cố định 900 đô/tháng và phí biên 0,004 đô/lượt.
+
+- **Bước 1.** Mỗi lượt tự host tiết kiệm 0,006 đô so API. Chia 900 cho 0,006 được 150.000 lượt/tháng.
+- **Bước 2.** Tại 200.000 lượt, tự host tốn 1700 đô, API 2000 đô. Đối chiếu chi phí người vận hành và chất lượng.
+
+**Kết quả.** Mốc 150.000 chỉ đúng với phí và công suất đã giả định.
 
 ## Thuật ngữ và cách áp dụng
 - Lấy phí cố định chia chênh chi phí biên giữa API và tự host để tìm mốc khi chênh dương.
@@ -455,7 +505,12 @@ Trong `breakeven.py`, đối chiếu hai đường tại cùng lưu lượng. Ki
 @goal Phân biệt SLI, SLO, SLA
 @goal Tính error budget và hạ cấp mềm
 ## Ví dụ mở đầu
-Hệ thống đặt mục tiêu 99,9% yêu cầu thành công. Trong một triệu yêu cầu, ngân sách lỗi là một nghìn.
+SLO 99,9% thành công trên 1 triệu yêu cầu hợp lệ. Tuần giữa kỳ đã có 700 lỗi.
+
+- **Bước 1.** Phần lỗi cho phép là 0,1%×1.000.000 = 1000. Đã dùng 70%, còn 300 lỗi trong định mức giả sử này.
+- **Bước 2.** Nếu tốc độ lỗi đang cao, giảm phát hành hoặc chuyển tính năng ít quan trọng sang chế độ đơn giản hơn.
+
+**Kết quả.** Ngân sách lỗi giúp quyết định có tiếp tục thay đổi hay ưu tiên phục hồi.
 
 ## Thuật ngữ và cách áp dụng
 - SLI là chỉ số đo, SLO là mục tiêu, SLA là cam kết.
@@ -498,7 +553,12 @@ Trong `budget.py`, kiểm kỳ đo và mẫu số. Đọc mức đã dùng của
 @goal Viết design doc ngắn, có đánh đổi
 @goal Trả lời phản biện bằng số
 ## Ví dụ mở đầu
-Người phản biện hỏi vì sao chọn RAG thay cho fine-tune. Cần nhắc lại yêu cầu và dấu hiệu có thể kiểm được.
+Chọn giữa RAG và fine-tune cho bảng giá đổi mỗi ngày. Chấm độ mới và chi phí theo thang 1–5, trọng số 0,7 và 0,3.
+
+- **Bước 1.** Giả sử RAG được (5,3), fine-tune (2,4). Tính RAG 0,7×5+0,3×3 = 4,4.
+- **Bước 2.** Fine-tune được 0,7×2+0,3×4 = 2,6. Kiểm lại giả định độ mới bằng một thử nghiệm cập nhật bảng giá.
+
+**Kết quả.** RAG thắng trong giả định đã chọn. Ma trận làm rõ vì sao, để có thể đổi thứ tự khi yêu cầu đổi.
 
 ## Thuật ngữ và cách áp dụng
 - Ma trận quyết định so các lựa chọn theo chất lượng, chi phí, độ mới và vận hành.

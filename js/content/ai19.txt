@@ -2,7 +2,12 @@
 @goal Hiểu ảnh là tensor và tích chập làm gì
 @goal Tính được kích thước đầu ra, số tham số và receptive field
 ## Ví dụ mở đầu
-Một ảnh màu cao 32 và rộng 32 có ba kênh. Khi đưa nhiều ảnh vào CNN, cần biết thứ tự cả bốn chiều.
+Ảnh grayscale 7×7 đi qua convolution kernel 3×3, stride 2, padding 1, dilation 1.
+
+- **Bước 1.** Tính kích thước mỗi trục bằng ⌊(7+2−3)/2⌋+1 = 4.
+- **Bước 2.** Nếu dùng 8 bộ lọc và batch gồm 2 ảnh thì shape NCHW là (2,8,4,4).
+
+**Kết quả.** Đối chiếu thứ tự kích thước và số bộ lọc, không lấy nhầm kênh ảnh vào làm kênh đầu ra.
 
 ## Thuật ngữ và cách áp dụng
 - Tensor ảnh có nhóm, kênh, cao, rộng.
@@ -80,7 +85,12 @@ Trong `conv.py`, đọc kernel trượt qua ảnh. Trong `shapes.py`, đối chi
 @goal Chọn augmentation đúng với bài toán
 @goal Fine-tune từ model pretrained khi ít dữ liệu
 ## Ví dụ mở đầu
-Nếu ảnh chó bị lật ngang, nhãn thường vẫn là chó. Nhưng lật một biển báo có thể làm đổi nghĩa.
+Một ảnh rộng 100 có hộp từ x = 20 đến x = 40 theo tọa độ biên liên tục. Lật ngang ảnh train.
+
+- **Bước 1.** Biến đổi x thành 100−x, rồi đổi chỗ hai biên. Hộp mới chạy từ 60 đến 80.
+- **Bước 2.** Giữ nhãn nếu việc lật không đổi ý nghĩa lớp. Chỉ làm sau chia train/validation theo nguồn ảnh.
+
+**Kết quả.** Hộp và pixel biến đổi chung, còn validation giữ phân bố cần đánh giá.
 
 ## Thuật ngữ và cách áp dụng
 - Augmentation tạo biến đổi còn giữ nhãn.
@@ -149,7 +159,12 @@ Trong `augment.py`, liệt kê phép biến đổi nào áp cho train. Đối ch
 @goal Hiểu vì sao kết nối tắt cho phép mạng rất sâu
 @goal Chọn backbone theo độ chính xác, tốc độ, bộ nhớ
 ## Ví dụ mở đầu
-Một CNN rất sâu khó học, dù thêm lớp có thể tăng năng lực. Nhánh tắt cho phép giữ tín hiệu cũ khi khối mới chưa giúp.
+Một khối nhận tensor 8 kênh và muốn tạo 16 kênh ở cùng kích thước ảnh.
+
+- **Bước 1.** Nhánh chính cho 16 kênh, nên không cộng trực tiếp với 8 kênh đầu vào.
+- **Bước 2.** Dùng phép chiếu 1×1 từ 8 lên 16 trên nhánh tắt trước khi cộng. Nếu giữ 8 kênh, có thể dùng identity.
+
+**Kết quả.** Hai nhánh cần cùng shape để cộng đúng. Nhánh tắt vẫn cung cấp đường đi ngắn cho tín hiệu.
 
 ## Thuật ngữ và cách áp dụng
 - Residual cộng x với F(x).
@@ -223,7 +238,12 @@ So `residual.py`, `bottleneck.py` và `depthwise.py` theo shape và số tham s�
 @goal Tính IoU và áp dụng NMS
 @goal Đọc đúng precision, recall và mAP
 ## Ví dụ mở đầu
-Ba hộp đều vẽ quanh cùng một chiếc xe. Bộ nhận diện cần giữ một hộp tốt thay vì tính ba xe.
+Hai hộp cùng lớp có diện tích 100 và 100, phần giao 80, điểm 0,9 và 0,7. Dùng NMS ngưỡng 0,5.
+
+- **Bước 1.** Hợp là 100+100−80 = 120, IoU = 80/120 ≈ 0,667.
+- **Bước 2.** Giữ hộp 0,9 trước. Vì chồng vượt 0,5, loại hộp 0,7.
+
+**Kết quả.** Một hộp còn lại. Đo AP trên nhiều ảnh để kiểm việc loại này không bỏ hai vật thật đứng sát.
 
 ## Thuật ngữ và cách áp dụng
 - IoU bằng diện tích giao chia diện tích hợp.
@@ -300,7 +320,12 @@ Trong `nms.py`, đọc thứ tự hộp bị loại. Trong `ap.py`, theo thứ h
 @goal Hiểu cách detector một giai đoạn dự đoán
 @goal Gán nhãn, train và chọn ngưỡng tin cậy
 ## Ví dụ mở đầu
-Ảnh lớn có vài vật thể và rất nhiều nền. Nếu đối xử ngang nhau với mọi vị trí, mạng dễ học toàn nền.
+Detector thấy nhiều nền dễ với pₜ = 0,99, còn một vật khó có pₜ = 0,4. Đặt γ = 2.
+
+- **Bước 1.** Focal loss nhân cross-entropy với (1−pₜ)². Nền dễ có hệ số 0,0001.
+- **Bước 2.** Vật khó có hệ số 0,36. So riêng hệ số đã thấy ca khó giữ tín hiệu lớn hơn.
+
+**Kết quả.** Giảm ảnh hưởng nền dễ giúp việc học vật hiếm, nhưng vẫn phải kiểm số vật bị bỏ sót theo lớp.
 
 ## Thuật ngữ và cách áp dụng
 - YOLO dự đoán từ lưới hoặc các điểm đặc trưng trong một lượt.
@@ -372,7 +397,12 @@ Trong `cells.py`, xem vật thể gắn vị trí nào; `focal.py` cho thấy tr
 @goal Hiểu detection như dự đoán một tập hợp
 @goal Giải thích ghép cặp Hungarian và vì sao bỏ được NMS
 ## Ví dụ mở đầu
-Detector sinh mười dự đoán cho ba vật thể. Cần ghép mỗi vật thật với tối đa một dự đoán phù hợp.
+Hai dự đoán P1, P2 so hai vật T1, T2 cho chi phí hàng lần lượt (1,2) và (2,9).
+
+- **Bước 1.** Nếu lấy ô nhỏ nhất P1→T1 trước, chỉ còn P2→T2 và tổng 1+9 = 10.
+- **Bước 2.** Ghép P1→T2, P2→T1 cho tổng 2+2 = 4, thấp hơn.
+
+**Kết quả.** Ghép một–một tối ưu tổng chi phí. Chọn từng ô tốt nhất riêng lẻ có thể sai.
 
 ## Thuật ngữ và cách áp dụng
 - DETR dùng query đối tượng và bài toán ghép một–một.
@@ -428,7 +458,12 @@ Trong `matching.py`, xem các hàng cột của bảng chi phí. So tổng chi p
 @goal Phân biệt semantic, instance và panoptic
 @goal Dùng U-Net và tính Dice, IoU
 ## Ví dụ mở đầu
-Một ảnh y khoa có vùng tổn thương rất nhỏ. Dự đoán toàn nền có thể đạt accuracy theo pixel rất cao nhưng vô ích.
+Vùng thật có 10 pixel, vùng dự đoán có 8, giao nhau 6.
+
+- **Bước 1.** Dice bằng 2×6/(10+8) = 12/18 ≈ 0,667.
+- **Bước 2.** IoU của cùng hai vùng là 6/(10+8−6) = 0,5. Cả hai phản ánh phần chồng nhưng thang khác nhau.
+
+**Kết quả.** Không so trực tiếp 0,667 Dice với 0,5 IoU như hai thước đo cùng đơn vị.
 
 ## Thuật ngữ và cách áp dụng
 - Semantic segmentation gán lớp cho từng pixel, instance tách từng vật, panoptic kết hợp.
@@ -489,7 +524,12 @@ Trong `dice.py`, tính phần giao, kích thước và điểm cuối. Đọc k�
 @goal Hiểu kiến trúc và cách dùng prompt của SAM
 @goal Ghép detector với SAM để gán nhãn nhanh
 ## Ví dụ mở đầu
-Người dùng bấm vào một quả táo, nhưng điểm chạm cũng nằm trong vùng của cả giỏ. Mô hình có thể đưa vài mask ứng viên.
+Một ảnh cần nhắc để lấy mask 4 lần. Mã hóa ảnh tốn 200 ms, giải mã một lần tốn 20 ms.
+
+- **Bước 1.** Nếu mã hóa lại mỗi lần, tổng 4×(200+20) = 880 ms.
+- **Bước 2.** Nếu giữ embedding ảnh, tổng 200 + 4×20 = 280 ms. Chọn mask theo điểm và xem lại ca nhập nhằng.
+
+**Kết quả.** Tái dùng embedding tiết kiệm 600 ms trong ví dụ, với chi phí lưu embedding.
 
 ## Thuật ngữ và cách áp dụng
 - Prompt phân vùng cung cấp điểm, hộp hoặc khái niệm tùy kiến trúc.
@@ -552,7 +592,12 @@ Trong `amortize.py`, tách phí mã hóa một lần với phí mỗi lượt nh
 @goal Hiểu MAE và tự chưng cất kiểu DINO
 @goal Dùng đặc trưng pretrained khi có ít nhãn
 ## Ví dụ mở đầu
-Có hàng nghìn ảnh chưa gán nhãn. Ta vẫn có thể dạy mô hình nhận cấu trúc trước khi dùng nhãn cho nhiệm vụ cụ thể.
+Ảnh có 196 patch. MAE che 75% để học tái tạo, còn bộ mã hóa chỉ nhận phần nhìn thấy.
+
+- **Bước 1.** Tính 196×0,75 = 147 patch bị che, còn 49 patch được đưa vào encoder.
+- **Bước 2.** Decoder dự đoán vùng che và tính loss trên 147 patch. Sau huấn luyện, thử probe cùng dữ liệu nhãn cố định.
+
+**Kết quả.** Số patch encoder giảm bốn lần trong ví dụ. Hiệu quả thực còn phụ thuộc decoder và kiến trúc.
 
 ## Thuật ngữ và cách áp dụng
 - MAE che patch rồi học tái tạo.
@@ -632,7 +677,12 @@ print(f"1-NN với 30 ảnh có nhãn: đúng {(pred == yte).mean():.0%}")
 @goal Hiểu optical flow
 @goal Ghép detector thành tracker giữ ID
 ## Ví dụ mở đầu
-Xe đi qua ba khung rồi bị che trong một khung. Ta muốn không đổi ID ngay khi thấy lại.
+Track xe ở x = 10 rồi x = 14, sau đó mất phát hiện một khung. Giả sử xe tiếp tục đều.
+
+- **Bước 1.** Ước lượng vận tốc 4 pixel/khung, dự báo x = 18 ở khung mất. Giữ ID trong thời gian chờ giới hạn.
+- **Bước 2.** Khung kế dự báo 22. Nếu phát hiện ở 23 và trong khoảng ghép chấp nhận, cập nhật cùng ID.
+
+**Kết quả.** Track không bị đứt chỉ vì một khung mất. Cổng ghép giúp tránh nhận nhầm vật xa.
 
 ## Thuật ngữ và cách áp dụng
 - Optical flow đo dịch chuyển biểu kiến giữa khung.
@@ -705,7 +755,12 @@ Trong `lucas_kanade.py`, xem tín hiệu chuyển động đến từ đâu. Tro
 @goal Chiếu điểm 3D lên ảnh bằng ma trận nội tại
 @goal Tính độ sâu từ stereo
 ## Ví dụ mở đầu
-Một vật ở xa trông nhỏ hơn và dịch ít hơn giữa hai camera. Có thể dùng chênh vị trí ảnh để suy độ sâu.
+Hai camera có tiêu cự 800 px, khoảng cách 0,12 m. Vật có disparity 24 px.
+
+- **Bước 1.** Tính Z = fB/d = 800×0,12/24 = 4 m.
+- **Bước 2.** Nếu disparity giảm 12 px với cùng cấu hình, Z = 8 m. Kiểm rằng hai ảnh đã được hiệu chỉnh và căn phù hợp.
+
+**Kết quả.** Vật xa hơn dịch ít hơn giữa cặp ảnh. Đơn vị của độ sâu theo đơn vị baseline.
 
 ## Thuật ngữ và cách áp dụng
 - Camera lỗ kim chia tọa độ ngang, dọc cho độ sâu rồi nhân tiêu cự.
@@ -767,7 +822,12 @@ Trong `project.py`, kiểm đơn vị tọa độ và pixel. Trong `stereo.py`, 
 @goal Xuất model và chạy trên thiết bị đích
 @goal Lượng tử hoá INT8 và đo lại độ chính xác
 ## Ví dụ mở đầu
-Mô hình chạy được trong PyTorch nhưng chậm trên thiết bị đích. Sau chuyển đổi cần kiểm cả tốc độ và độ chính xác.
+Sau khi xuất model, 100 ảnh mất 5 giây trên một thiết bị và 4 giây trên thiết bị khác, đo sau warmup.
+
+- **Bước 1.** Tính throughput lần lượt 20 và 25 ảnh/giây. Nếu xử lý từng ảnh nối tiếp, trung bình là 50 và 40 ms/ảnh.
+- **Bước 2.** So nhãn và điểm của hai bản trên cùng ảnh, đo thêm p95. Nếu dùng batch, đừng suy latency từng ảnh trực tiếp từ throughput.
+
+**Kết quả.** Bản thứ hai nhanh hơn theo phép đo. Chất lượng và độ trễ đuôi vẫn phải đạt yêu cầu.
 
 ## Thuật ngữ và cách áp dụng
 - Xuất đồ thị cho runtime đích rồi chọn độ chính xác số.
@@ -840,7 +900,12 @@ Trong `quantize.py`, so sai số trước/sau. Trong `fps.py`, xác định số
 @goal Hiểu dữ liệu point cloud và hộp 3D
 @goal Lọc mặt đất và hạ mẫu bằng voxel
 ## Ví dụ mở đầu
-Một cảm biến cho các điểm 3D rời rạc thay vì pixel có hàng cột. Đổi thứ tự điểm không nên đổi dự đoán vật thể.
+Các điểm (0,1; 0,1; 0,1) và (0,4; 0,2; 0,3) nằm trong không gian có voxel cạnh 0,5.
+
+- **Bước 1.** Chia từng tọa độ cho 0,5 rồi làm tròn xuống. Cả hai rơi vào voxel chỉ số (0,0,0).
+- **Bước 2.** Thêm điểm có x = 0,6. Chỉ số trục x của nó thành 1, nên được xếp sang ô bên cạnh.
+
+**Kết quả.** Voxel giảm dữ liệu theo ô và mất chi tiết trong ô. Kích thước ô cần cân nhắc theo vật thể.
 
 ## Thuật ngữ và cách áp dụng
 - Point cloud là tập điểm.
@@ -899,7 +964,12 @@ Trong `pointnet_idea.py`, tìm phép gộp. Trong `voxel.py`, kiểm tọa độ
 @goal Hiểu bước dự đoán và cập nhật của Kalman filter
 @goal Dùng nó để làm mượt và nối vết
 ## Ví dụ mở đầu
-Một hộp xe dịch đều nhưng phép đo dao động vài pixel. Ta muốn quỹ đạo mượt và cập nhật khi có quan sát mới.
+Bộ lọc dự báo vị trí x = 10. Phép đo mới cho z = 14. Chọn Kalman gain minh họa 0,25.
+
+- **Bước 1.** Innovation là z−x = 4. Nhân gain 0,25 được điều chỉnh 1.
+- **Bước 2.** Cộng vào dự báo để được 11. Với gain 0,75, giá trị thay vào ra 13.
+
+**Kết quả.** Gain nhỏ giữ dự báo nhiều hơn. Bộ lọc thật tính gain từ độ bất định của dự báo và đo.
 
 ## Thuật ngữ và cách áp dụng
 - Kalman dự báo trạng thái và độ bất định, rồi hiệu chỉnh theo sai khác với quan sát.
@@ -952,7 +1022,12 @@ Trong `kalman.py`, lần bước dự báo trước bước hiệu chỉnh. So t
 @goal Chiếu điểm LiDAR lên ảnh camera
 @goal Chọn mức ghép cảm biến
 ## Ví dụ mở đầu
-Camera thấy màu và LiDAR thấy khoảng cách. Để biết điểm LiDAR nào thuộc xe trên ảnh, phải đổi trục tọa độ.
+Điểm LiDAR (1,0,4) được tịnh tiến thêm 1 m theo x khi đổi sang hệ camera, bỏ quay.
+
+- **Bước 1.** Điểm trong hệ camera là (2,0,4). Với tiêu cự 100 px và tâm (0,0), chiếu u = 100×2/4 = 50.
+- **Bước 2.** Chiếu v = 0. Nếu dùng tọa độ LiDAR trực tiếp, u chỉ là 25 px.
+
+**Kết quả.** Sai hệ tọa độ làm kết quả lệch 25 px. Cần hiệu chuẩn trước khi ghép với mask hoặc hộp ảnh.
 
 ## Thuật ngữ và cách áp dụng
 - Hiệu chuẩn ngoại tại gồm quay và tịnh tiến giữa cảm biến.

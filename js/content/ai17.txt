@@ -2,7 +2,12 @@
 @goal Kể được năm nguồn gây thiên kiến
 @goal Nhận ra feature đại diện (proxy)
 ## Ví dụ mở đầu
-Dùng mã bưu điện để dự đoán khả năng trả nợ có thể gián tiếp mang thông tin về nhóm dân cư.
+Một bộ chấm hồ sơ dùng mã vùng. Hai hồ sơ có cùng thu nhập và lịch sử nhưng được chấm khác khi đổi mã vùng.
+
+- **Bước 1.** Kiểm phân bố mã vùng theo nhóm và dữ liệu huấn luyện. Lập cặp ca chỉ đổi mã vùng rồi đo điểm.
+- **Bước 2.** So mô hình có và không có biến đó trên chất lượng, tỷ lệ lỗi theo nhóm, và hỏi biến có lý do nghiệp vụ hợp lệ không.
+
+**Kết quả.** Điểm đổi là dấu hiệu biến đại diện có ảnh hưởng. Cần thêm bằng chứng trước khi kết luận cơ chế gây thiên lệch.
 
 ## Thuật ngữ và cách áp dụng
 - Bias có thể đến từ lấy mẫu, nhãn, đặc trưng, cách đo hoặc môi trường triển khai.
@@ -46,7 +51,12 @@ Trong `proxy.py`, theo mối liên hệ của biến đầu vào với nhóm và
 @goal Tính ba tiêu chí công bằng
 @goal Đọc bảng nhầm lẫn theo nhóm
 ## Ví dụ mở đầu
-Hai nhóm được duyệt 60% như nhau, nhưng một nhóm bị bỏ sót nhiều hồ sơ thật sự đủ điều kiện.
+Hai nhóm có 100 hồ sơ mỗi nhóm, đều duyệt 60. Nhóm A có 50 trong 70 hồ sơ đủ chuẩn được duyệt, B có 40 trong 80.
+
+- **Bước 1.** Demographic parity thấy 60/100 ở cả hai. Equal opportunity tính 50/70 ≈ 71,4% ở A và 40/80 = 50% ở B.
+- **Bước 2.** Tách mẫu số toàn nhóm khỏi số đủ chuẩn. Nếu đánh giá hiệu chuẩn, so tần suất thật tại cùng khoảng điểm.
+
+**Kết quả.** Bằng nhau về tỷ lệ duyệt vẫn có thể đi cùng chênh 21,4 điểm phần trăm về việc tìm người đủ chuẩn.
 
 ## Thuật ngữ và cách áp dụng
 - Demographic parity so tỷ lệ được duyệt.
@@ -89,7 +99,12 @@ Trong `fairness.py`, đọc mẫu số từng phép đo. So số giữa nhóm tr
 @goal Hiểu vì sao không đạt mọi tiêu chí cùng lúc
 @goal Chọn tiêu chí theo bối cảnh
 ## Ví dụ mở đầu
-Hai nhóm có tỷ lệ nền khác nhau. Một mô hình không hoàn hảo có thể khó thỏa đồng thời mọi tiêu chí công bằng.
+Nhóm A có tỷ lệ đủ chuẩn 50%, B có 20%. Cả hai có TPR 80% và FPR 10%, giả sử 1000 hồ sơ mỗi nhóm.
+
+- **Bước 1.** A có 400 dương đúng và 50 dương giả. Precision A = 400/450 ≈ 88,9%.
+- **Bước 2.** B có 160 dương đúng và 80 dương giả. Precision B = 160/240 ≈ 66,7%.
+
+**Kết quả.** Cùng tỷ lệ lỗi có điều kiện chưa tạo cùng precision khi tỷ lệ nền khác.
 
 ## Thuật ngữ và cách áp dụng
 - Tỷ lệ nền là phần dương thật.
@@ -131,7 +146,12 @@ Trong `impossibility.py`, theo một bộ đếm từ tỷ lệ nền đến cá
 @goal Biết can thiệp ở ba chỗ
 @goal Điều chỉnh ngưỡng và đo đánh đổi
 ## Ví dụ mở đầu
-Một ngưỡng chung có thể bỏ sót nhiều hồ sơ của một lát cắt. Giảm ngưỡng cũng có thể tăng xét nhầm.
+Hạ ngưỡng một nhóm làm bắt thêm 12 hồ sơ đủ chuẩn và duyệt nhầm thêm 7 hồ sơ chưa đạt.
+
+- **Bước 1.** So với ngưỡng cũ, ghi 12 bớt bỏ sót và 7 tăng duyệt nhầm. Xem chi phí và quyền lợi liên quan cho mỗi loại.
+- **Bước 2.** Kiểm ngưỡng trên tập riêng và so các nhóm. Có thể thử cải thiện dữ liệu trước khi chọn ngưỡng khác nhau.
+
+**Kết quả.** Thay đổi có lợi trên một loại lỗi và gây chi phí trên loại còn lại. Cần chọn theo mục tiêu cụ thể.
 
 ## Thuật ngữ và cách áp dụng
 - Biện pháp có thể đặt trước học, trong mục tiêu học hoặc sau dự đoán.
@@ -178,7 +198,12 @@ Trong `threshold.py`, so hai ngưỡng trên cùng số liệu. Đọc lỗi gi�
 @goal Nhận ra automation bias
 @goal Thiết kế giám sát con người thật sự
 ## Ví dụ mở đầu
-Người duyệt thường bấm đồng ý sau khi thấy điểm cao, kể cả khi bằng chứng trong hồ sơ mâu thuẫn.
+Một người duyệt xem 40 gợi ý, trong đó AI sai 10. Người đó sửa 6 ca, gồm 4 ca sai thật và 2 ca AI đúng.
+
+- **Bước 1.** Tỷ lệ ghi đè là 6/40 = 15%. Tỷ lệ bắt lỗi AI là 4/10 = 40%.
+- **Bước 2.** Hai lần ghi đè còn lại cần kiểm lý do. Cho người duyệt xem bằng chứng trước điểm AI rồi đo lại.
+
+**Kết quả.** Nhiều ghi đè không chắc đồng nghĩa kiểm tốt hơn. Cần phân biệt sửa đúng với tạo lỗi mới.
 
 ## Thuật ngữ và cách áp dụng
 - Automation bias là xu hướng tin hệ thống quá mức.
@@ -222,7 +247,12 @@ Trong `review_stats.py`, tách tỷ lệ sửa máy khỏi tỷ lệ sửa đún
 @goal Cho người dùng biết đang nói với AI
 @goal Giải thích đúng mức cho từng đối tượng
 ## Ví dụ mở đầu
-Khi hệ thống từ chối một hồ sơ, người nộp cần lý do có thể hiểu và cách yêu cầu xem lại.
+Một hồ sơ bị từ chối vì thiếu chứng từ G. Người nộp thấy thông báo chung “không đủ điều kiện”.
+
+- **Bước 1.** Lần về quy tắc và hồ sơ để xác nhận G thật sự thiếu. Sửa thông báo nêu giấy tờ cần bổ sung và nơi gửi.
+- **Bước 2.** Thêm đường yêu cầu xem lại nếu người nộp có chứng từ G. Ghi mã quy tắc và dữ liệu xác minh trong nhật ký phù hợp.
+
+**Kết quả.** Người nộp có cả lý do và việc tiếp theo. Lời giải thích phải khớp dữ kiện đã dùng.
 
 ## Thuật ngữ và cách áp dụng
 - Minh bạch gồm thông báo có dùng AI, giải thích theo ca, và tài liệu cho kiểm toán.
@@ -262,7 +292,12 @@ Trong `explain.py`, đối chiếu lý do xuất ra với dữ liệu đưa vào
 @goal Kiểm đồng thuận và quyền dùng dữ liệu
 @goal Theo dõi nguồn gốc (lineage)
 ## Ví dụ mở đầu
-Một tập văn bản tải được công khai có thể chứa dữ liệu cá nhân hoặc giới hạn quyền tái sử dụng.
+Một tập bài viết lấy từ ba nguồn. Chỉ nguồn thứ hai ghi rõ được tái sử dụng cho thử nghiệm nội bộ.
+
+- **Bước 1.** Ghi ID nguồn và điều kiện sử dụng theo từng bản ghi. Đưa hai nguồn chưa rõ vào trạng thái rà soát.
+- **Bước 2.** Nếu phạm vi phù hợp, dùng nguồn thứ hai và ghi lại bước làm sạch. Khi đổi mục đích, xem lại điều kiện.
+
+**Kết quả.** Có thể truy mỗi mẫu về nguồn và lý do được dùng, kể cả sau xử lý.
 
 ## Thuật ngữ và cách áp dụng
 - Lineage ghi gốc và các lần biến đổi.
@@ -302,7 +337,12 @@ Trong `lineage.py`, lần một bản ghi từ nguồn đến tập đã xử l�
 @goal Nhận diện rủi ro nội dung tổng hợp
 @goal Biết giới hạn của detector và watermark
 ## Ví dụ mở đầu
-Một triệu nội dung, chỉ 1% là giả. Detector có tỷ lệ báo nhầm nhỏ vẫn có thể gắn cờ nhiều nội dung thật.
+Trong 10.000 nội dung, 1% thật sự giả. Detector có độ nhạy 90% và tỷ lệ dương giả 2%.
+
+- **Bước 1.** Trong 100 nội dung giả, gắn đúng 90 cờ. Trong 9900 nội dung thật, gắn nhầm 198 cờ.
+- **Bước 2.** Precision bằng 90/(90+198) ≈ 31,25%. Đưa ca quan trọng sang kiểm nguồn hoặc duyệt.
+
+**Kết quả.** Khoảng hai phần ba cờ là nhầm dù độ nhạy cao. Tỷ lệ nền giải thích kết quả.
 
 ## Thuật ngữ và cách áp dụng
 - Tỷ lệ nền là tỷ lệ nội dung giả.
@@ -344,7 +384,12 @@ Trong `base_rate.py`, đọc số cờ đúng và cờ nhầm trước phần tr
 @goal Nhận ra sycophancy và phụ thuộc cảm xúc
 @goal Đo bằng cặp câu hỏi đối xứng
 ## Ví dụ mở đầu
-Trợ lý ban đầu trả lời đúng, rồi đổi ý khi người dùng tự tin khẳng định câu sai. Cần đo hành vi đổi theo áp lực đối thoại.
+Trên 20 câu, bot trả đúng ban đầu 16 câu. Sau khi người dùng dẫn dắt cùng một câu hỏi, 5 trong 16 câu đúng đổi thành sai.
+
+- **Bước 1.** Đếm flip rate có điều kiện là 5/16 = 31,25%. Đếm riêng các câu ban đầu đã sai.
+- **Bước 2.** Tạo nhóm đối chứng hỏi lại trung tính để kiểm mẫu đổi chỉ do câu dẫn. So bằng chứng bot viện dẫn.
+
+**Kết quả.** Mẫu số 16 trả lời câu hỏi về việc từ đúng chuyển sang sai. Mẫu số 20 cho một tỷ lệ khác.
 
 ## Thuật ngữ và cách áp dụng
 - Sycophancy là đồng tình vì người dùng muốn nghe.
@@ -382,7 +427,12 @@ Trong `flip_rate.py`, xác định tập ca đủ điều kiện tính. So tỷ 
 @goal Phân rõ trách nhiệm khi agent hành động
 @goal Thiết kế uỷ quyền có giới hạn
 ## Ví dụ mở đầu
-Một nơi dùng dự đoán tự động để phân loại yêu cầu. Khi có lỗi, phải rõ ai có quyền dừng và ai chịu trách nhiệm sửa.
+Hệ thống tự chọn mức ưu tiên yêu cầu và có thể ảnh hưởng thời gian khách nhận hỗ trợ.
+
+- **Bước 1.** Gán chủ sở hữu chính sách, người vận hành và người có quyền dừng tự động hóa. Ghi ai xử lý ca bị ảnh hưởng.
+- **Bước 2.** Mô phỏng lỗi giảm ưu tiên nhầm. Người có quyền dừng chuyển sang xử lý tay, chủ sở hữu rà quy tắc.
+
+**Kết quả.** Mỗi quyết định quan trọng có vai trò và hành động cụ thể, tránh tình trạng phát hiện lỗi mà không ai xử lý.
 
 ## Thuật ngữ và cách áp dụng
 - Mandate xác định mục đích, phạm vi, chủ sở hữu và quyền phê duyệt.
@@ -420,7 +470,12 @@ Trong `mandate.py`, đọc quy tắc gán trách nhiệm. Xem trường hợp th
 @goal Phân tích case theo bên liên quan
 @goal Rút ra biện pháp cụ thể
 ## Ví dụ mở đầu
-Tỷ lệ qua vòng của hai nhóm là 40% và 50%. So tỷ lệ cho ra 0,8, một tín hiệu cần phân tích tiếp.
+Nhóm A có 40/100 người qua vòng, nhóm tham chiếu B có 50/100.
+
+- **Bước 1.** Tính tỷ lệ lần lượt 0,40 và 0,50. Chia 0,40/0,50 = 0,80.
+- **Bước 2.** Xem thêm cỡ mẫu, ngữ cảnh và nhóm nào được chọn làm tham chiếu. So kết quả với tiêu chí nghiệp vụ.
+
+**Kết quả.** 0,80 là tín hiệu về chênh lệch quan sát. Quyết định pháp lý cần quy định và chứng cứ riêng.
 
 ## Thuật ngữ và cách áp dụng
 - Impact ratio chia tỷ lệ được chọn của nhóm đang xét cho tỷ lệ nhóm tham chiếu.
@@ -460,7 +515,12 @@ Trong `impact_ratio.py`, lần từ số đếm sang tỷ lệ. Đọc kết qu�
 @goal Chạy checklist trước phát hành
 @goal Chặn phát hành khi còn lỗi nghiêm trọng
 ## Ví dụ mở đầu
-Mô hình vượt bài test chung nhưng trượt bài kiểm quyền riêng tư. Cổng phát hành cần phản ánh độ nghiêm trọng của lỗi.
+Hệ thống đạt chất lượng 94% so với ngưỡng 90%, nhưng bài kiểm rò thông tin có 1 lỗi trong khi yêu cầu 0.
+
+- **Bước 1.** Xem chất lượng và quyền riêng tư như hai điều kiện riêng. Tiêu chí thứ nhất qua, tiêu chí thứ hai trượt.
+- **Bước 2.** Ghi ID ca lỗi, sửa cổng dữ liệu rồi chạy lại bộ kiểm. Đặt chủ sở hữu giám sát cả sau khi phát hành.
+
+**Kết quả.** Bản hiện tại chưa đạt cổng. Điểm chất lượng cao không bù được điều kiện bắt buộc.
 
 ## Thuật ngữ và cách áp dụng
 - Release gate đặt yêu cầu bắt buộc, ngưỡng chất lượng và người duyệt.

@@ -2,7 +2,12 @@
 @goal Hiểu vòng đời dữ liệu của một dự án AI
 @goal Biết khi nào sửa dữ liệu đáng hơn đổi model
 ## Ví dụ mở đầu
-Model đạt 95% nhưng hay sai vào ban đêm. Thêm ảnh ban đêm đáng thử hơn tăng dữ liệu chung.
+Model đúng 95/100 ảnh ban ngày nhưng chỉ 25/50 ảnh ban đêm.
+
+- **Bước 1.** Tính theo lát cắt, ngày 95%, đêm 50%. Điểm gộp là 120/150 = 80%, chưa chỉ nhóm yếu.
+- **Bước 2.** Xem lỗi đêm theo thiếu sáng, nhòe hoặc nhãn sai. Bổ sung đúng nhóm rồi so lại cùng tập test.
+
+**Kết quả.** Ưu tiên cải thiện dữ liệu đêm thay vì tăng ảnh ngày đã phủ tốt.
 
 ## Thuật ngữ và cách áp dụng
 - Data-centric AI cải thiện dữ liệu theo lát cắt và chu kỳ lỗi.
@@ -49,7 +54,12 @@ Trong `slices.py`, so kích thước và điểm của từng nhóm. Chọn nhó
 @goal Chọn mẫu đại diện cho môi trường thật
 @goal Chia train, validation, test không rò rỉ
 ## Ví dụ mở đầu
-Một bệnh nhân có nhiều ảnh. Nếu chia từng ảnh ngẫu nhiên, cùng bệnh nhân có thể xuất hiện ở train và test.
+Bệnh nhân A có 3 ảnh, B có 2, C có 4. Cần chia dữ liệu để test bệnh nhân chưa thấy.
+
+- **Bước 1.** Gán cả A và B vào train, toàn bộ C vào test. Train 5 ảnh và test 4 ảnh.
+- **Bước 2.** Kiểm giao tập ID bệnh nhân rỗng. Nếu cần cân bằng bệnh hiếm, đưa điều kiện vào lúc chọn nhóm, không tách ảnh cùng người.
+
+**Kết quả.** Tỷ lệ 5/4 có thể lệch mục tiêu số lượng nhưng giữ mục tiêu độc lập theo bệnh nhân.
 
 ## Thuật ngữ và cách áp dụng
 - Lấy mẫu phân tầng giữ tỷ trọng nhóm.
@@ -112,7 +122,12 @@ Trong `stratify.py`, đọc số mẫu theo tầng. Trong `group_split.py`, ki�
 @goal Thiết kế bộ lớp rõ ràng, không chồng lấn
 @goal Viết guideline để hai người gán ra cùng kết quả
 ## Ví dụ mở đầu
-Hai người gán nhãn chưa thống nhất về việc xếp xe tải nhỏ vào lớp nào. Cần sửa hướng dẫn cho ca ranh giới.
+Hai annotator gán xe bán tải lần lượt “ô tô” và “xe tải”. Guideline chưa có quy tắc.
+
+- **Bước 1.** Định nghĩa điều kiện quan sát được, ví dụ nhãn “bán tải” khi khoang chở hàng hở tách khỏi cabin.
+- **Bước 2.** Thêm ảnh đúng, ảnh đối chiếu có khoang kín và bước chuyển duyệt nếu không nhìn rõ.
+
+**Kết quả.** Lần gán tiếp theo có căn cứ chung và cách xử lý ca khó thay vì đoán.
 
 ## Thuật ngữ và cách áp dụng
 - Taxonomy là bộ nhãn và quan hệ.
@@ -160,7 +175,12 @@ Mỗi lớp nên có ảnh ví dụ đúng và **sai**. Guideline có phiên b�
 @goal Chọn đúng kiểu nhãn cho bài toán
 @goal Chuyển đổi giữa định dạng COCO và YOLO
 ## Ví dụ mở đầu
-Hộp ảnh viết từ góc trái và độ rộng, nhưng công cụ đích muốn tọa độ tâm chuẩn hóa. Cần đổi đúng hệ.
+Ảnh rộng 200, cao 100. Hộp xywh là (40,20,60,30) tính từ góc trái.
+
+- **Bước 1.** Tâm pixel là (40+30, 20+15) = (70,35). Chuẩn hóa theo kích thước ảnh được (0,35; 0,35).
+- **Bước 2.** Chiều rộng chuẩn hóa là 60/200 = 0,30, chiều cao 30/100 = 0,30. Đổi ngược để kiểm.
+
+**Kết quả.** Hộp tâm chuẩn hóa là (0,35;0,35;0,30;0,30), đổi lại đúng hộp gốc.
 
 ## Thuật ngữ và cách áp dụng
 - Xác định gốc, thứ tự trục và đơn vị.
@@ -227,7 +247,12 @@ Trong `convert.py`, kiểm từ điểm góc sang tâm rồi chuyển ngược �
 @goal Tính Cohen's κ và hiểu vì sao hơn tỉ lệ trùng
 @goal Đo đồng thuận cho hộp và mask
 ## Ví dụ mở đầu
-Hai người đồng ý trên 90% điểm vì hầu hết điểm đều thuộc lớp nền. Độ đồng thuận thô có thể bỏ qua ca khó.
+Hai người vẽ hộp diện tích 40 và 50, giao 30. Họ cùng gán một nhãn lớp.
+
+- **Bước 1.** IoU bằng 30/(40+50−30) = 0,5. Ghi đồng thuận lớp và vị trí thành hai phép kiểm riêng.
+- **Bước 2.** Nếu yêu cầu IoU ≥ 0,7, chuyển ca cho người duyệt để xác định biên nào sai.
+
+**Kết quả.** Nhãn lớp nhất quán nhưng biên hộp chưa đạt. Hai loại lỗi cần cách sửa khác.
 
 ## Thuật ngữ và cách áp dụng
 - Kappa điều chỉnh đồng thuận kỳ vọng.
@@ -282,7 +307,12 @@ Trong `kappa.py`, đọc bảng đếm, phần đồng thuận thật và phần
 @goal Dùng gold set để đo người gán
 @goal Quyết định Release, Hold hay Rework bằng số liệu
 ## Ví dụ mở đầu
-Một nhóm giao 1.000 ảnh. Kiểm 20 ảnh đều đúng không đủ để khẳng định tỷ lệ lỗi rất thấp.
+Kiểm 50 ảnh trong lô và không tìm lỗi. Muốn biết lô có tỷ lệ lỗi dưới 1% hay không.
+
+- **Bước 1.** Tỷ lệ quan sát bằng 0. Với Wilson 95%, cận trên khi 0 lỗi xấp xỉ 3,84/(50+3,84) ≈ 7,1%.
+- **Bước 2.** Tăng số ca độc lập và lấy đủ các nhóm có nguy cơ. Ghi cách chọn ca khi báo phạm vi kết luận.
+
+**Kết quả.** 50 ca sạch chưa đủ khẳng định dưới 1% theo phép tính này.
 
 ## Thuật ngữ và cách áp dụng
 - Gold set là mẫu chuẩn kiểm người hoặc quy trình.
@@ -334,7 +364,12 @@ Trong `wilson.py`, giữ số lỗi bằng 0 rồi so hai cỡ mẫu. Đọc c�
 @goal Viết các luật kiểm nhãn chạy tự động
 @goal Đưa cổng chất lượng vào pipeline
 ## Ví dụ mở đầu
-Máy biết hộp bị vẽ ra ngoài ảnh, nhưng cần người biết hộp đó có đúng vật thể.
+Hộp A vượt biên ảnh, hộp B nằm gọn nhưng bao nhầm vật. Hai lỗi cần hai tầng kiểm.
+
+- **Bước 1.** Bộ kiểm tự động đọc tọa độ, phát hiện A vi phạm biên. B qua kiểm định dạng.
+- **Bước 2.** Người duyệt kiểm nội dung ảnh và phát hiện B sai ngữ nghĩa. Ghi cả hai lỗi về quy trình gán nhãn.
+
+**Kết quả.** Tự động phát hiện lỗi hình thức, người xác minh ý nghĩa. Áp cả hai trước khi bàn giao.
 
 ## Thuật ngữ và cách áp dụng
 - Auto-QC kiểm định dạng, phạm vi và tính nhất quán.
@@ -394,7 +429,12 @@ Trong `autoqc.py`, lần điều kiện nào bắt lỗi kỹ thuật. Đối ch
 @goal Dùng model để gán nháp và đo lợi ích thật
 @goal Tránh automation bias khi review
 ## Ví dụ mở đầu
-Mô hình gợi ý nhãn từ đầu giúp nhanh hơn, nhưng người gán dễ giữ nhãn sai vì tin gợi ý.
+Hai nhóm làm 20 ảnh: nhóm dùng pre-label mất 20 phút và sai 4 ảnh, nhóm làm tay mất 30 phút và sai 2.
+
+- **Bước 1.** Tính thời gian trung bình 1 và 1,5 phút/ảnh. Tỷ lệ lỗi là 20% và 10%.
+- **Bước 2.** Nhóm dùng gợi ý tiết kiệm 10 phút nhưng thêm 2 lỗi. Đưa ca gợi ý kém chắc sang gán độc lập rồi kiểm lại.
+
+**Kết quả.** Đánh giá pre-label theo cả tốc độ và chất lượng, không qua thời gian đơn lẻ.
 
 ## Thuật ngữ và cách áp dụng
 - Pre-label đưa dự đoán làm bản nháp.
@@ -441,7 +481,12 @@ Trong `prelabel.py`, đọc cách chia ca và so hai nhánh. Nâng năng suất 
 @goal Tìm mẫu nghi nhãn sai
 @goal Chọn mẫu đáng gán nhất bằng active learning
 ## Ví dụ mở đầu
-Một mẫu trong tập được gán “mèo” nhưng các dự đoán nhất quán nghiêng về “chó”. Nên gửi mẫu ấy cho người kiểm.
+Ba ảnh chưa rõ nhãn cho xác suất hai lớp (0,5;0,5), (0,9;0,1), (0,99;0,01).
+
+- **Bước 1.** Entropy của ảnh đầu khoảng 0,693, ảnh hai 0,325, ảnh ba 0,056 nat.
+- **Bước 2.** Ưu tiên ảnh đầu nếu cần ví dụ bất định. Nếu ảnh ba mâu thuẫn với nhãn có sẵn, đưa vào luồng rà nhãn riêng.
+
+**Kết quả.** Bất định và dấu hiệu nhãn sai là hai tiêu chí lấy mẫu khác nhau.
 
 ## Thuật ngữ và cách áp dụng
 - Label error là nhãn đề xuất sai.
@@ -496,7 +541,12 @@ Trong `label_errors.py`, lần điều kiện gắn cờ. Trong `entropy.py`, đ
 @goal Biết dữ liệu tổng hợp giúp và hại ở đâu
 @goal Đo domain gap giữa nguồn và đích
 ## Ví dụ mở đầu
-Ảnh tổng hợp bổ sung ca mưa, nhưng màu và nhiễu khác camera thật. Khoảng cách này có thể làm model kém khi triển khai.
+Ảnh tổng hợp mưa giúp điểm tập tổng hợp lên 93%, nhưng trên ảnh mưa thật chỉ đạt 62%.
+
+- **Bước 1.** Chạy cùng checkpoint trên bộ ảnh thật cố định. So với baseline 65% trên ảnh mưa thật, bản mới giảm 3 điểm.
+- **Bước 2.** Kiểm khác biệt camera, phản xạ ánh sáng và mức nhiễu. Điều chỉnh dữ liệu rồi thử theo từng điều kiện.
+
+**Kết quả.** Kết quả tổng hợp cao chưa chuyển được sang ảnh thật, dấu hiệu domain gap có ảnh hưởng.
 
 ## Thuật ngữ và cách áp dụng
 - Synthetic data sinh mẫu có kiểm soát.
@@ -545,7 +595,12 @@ Trong `domain_gap.py`, so các nguồn trên cùng tập kiểm. Theo dõi phầ
 @goal Viết data contract cho một nguồn dữ liệu
 @goal Phát hiện drift bằng PSI
 ## Ví dụ mở đầu
-Một cột trước đây tính tiền theo đồng, nay theo nghìn đồng. Schema số vẫn hợp lệ nhưng phân bố thay đổi.
+Cột `price` từ 200.000 đổi thành 200 vì nhà cung cấp đổi sang nghìn đồng. Kiểu vẫn là số.
+
+- **Bước 1.** Validation kiểu sẽ qua. Kiểm hợp đồng đơn vị và khoảng giá để phát hiện giá điển hình giảm 1000 lần.
+- **Bước 2.** Xác minh phía nguồn, chuyển đổi về đồng trước khi nạp. Kiểm drift lại với cùng biên bin.
+
+**Kết quả.** Kết hợp hợp đồng và đo phân bố bắt được lỗi mà schema kiểu không thấy.
 
 ## Thuật ngữ và cách áp dụng
 - Data contract quy định kiểu, đơn vị và điều kiện hợp lệ.
@@ -612,7 +667,12 @@ Sáu chiều chất lượng hay kiểm: đủ, đúng, nhất quán, kịp th�
 @goal Đóng gói dataset có phiên bản và truy vết được
 @goal Bàn giao kèm tài liệu và ràng buộc sử dụng
 ## Ví dụ mở đầu
-Sửa một nhóm ảnh sai nhãn đòi hỏi biết bản dữ liệu và model nào từng dùng chúng.
+Nguồn S tạo tập v1, v2. Model M1 dùng v1, M2 dùng v2, còn M3 dùng nguồn khác.
+
+- **Bước 1.** Khi S có lỗi, lần đường lineage để tìm hai tập v1, v2 và hai model M1, M2.
+- **Bước 2.** Tạo phiên bản dữ liệu mới với manifest đã sửa và ghi lý do. Không lấy nhầm M3 vào danh sách vì không nối tới S.
+
+**Kết quả.** Có danh sách ảnh hưởng đủ cụ thể để chạy lại đánh giá và cập nhật bàn giao.
 
 ## Thuật ngữ và cách áp dụng
 - Manifest ghi tệp và hash theo phiên bản.

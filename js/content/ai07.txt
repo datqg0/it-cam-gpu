@@ -2,7 +2,12 @@
 @goal Mô hình hoá so sánh cặp bằng xác suất
 @goal Liên hệ điểm thưởng với tỉ lệ thắng
 ## Ví dụ mở đầu
-Hai câu trả lời cùng đúng, nhưng câu A chỉ rõ bước tiếp theo. Người chấm chọn A thay vì gán điểm tuyệt đối.
+Người chấm thích A hơn B. Mô hình Bradley–Terry gán điểm A = 2 và B = 1.
+
+- **Bước 1.** Lấy hiệu 2−1 = 1 rồi tính sigmoid, được khoảng 0,731.
+- **Bước 2.** Nếu đổi thứ tự cặp, hiệu trở thành −1, sigmoid bằng 0,269. Hai xác suất cộng lại bằng 1.
+
+**Kết quả.** Thang điểm ẩn chỉ có ý nghĩa qua chênh lệch. Cộng cùng một hằng số vào cả hai điểm không đổi kết quả.
 
 ## Thuật ngữ và cách áp dụng
 - Bradley–Terry đổi chênh lệch điểm ẩn của hai phương án thành xác suất chọn bằng sigmoid.
@@ -45,7 +50,12 @@ Trong `bradley_terry.py`, thử đọc xác suất tại chênh lệch âm, 0 v�
 @goal Viết loss của reward model
 @goal Nhận ra reward hacking
 ## Ví dụ mở đầu
-Bộ chấm luôn thích câu dài, thế là mô hình học thêm chữ mà chất lượng không tăng.
+Reward model cho câu tốt 2 điểm và câu kém 0. So loss khi xếp đúng và xếp ngược.
+
+- **Bước 1.** Cặp đúng có hiệu 2, nên loss −ln(sigmoid(2)) ≈ 0,127.
+- **Bước 2.** Đảo hai điểm làm hiệu −2 và loss ≈ 2,127. Đo thêm ví dụ câu dài vô ích để kiểm rubric.
+
+**Kết quả.** Loss phạt cặp xếp ngược mạnh hơn. Điểm tốt trên tập chấm chưa bảo đảm reward đo đúng mục tiêu sản phẩm.
 
 ## Thuật ngữ và cách áp dụng
 - Reward model học điểm từ cặp thắng–thua.
@@ -91,7 +101,12 @@ Trong `rm_loss.py`, so loss của cặp được xếp đúng và ngược. Đ�
 @goal Hiểu policy gradient, advantage và clipping
 @goal Vai trò phạt KL
 ## Ví dụ mở đầu
-Một phản hồi tốt có xác suất tăng gấp đôi sau bước học. Ta muốn ngăn tín hiệu thưởng khuyến khích bước quá lớn.
+Một hành động tốt có advantage 2, xác suất cũ 0,2 và mới 0,3. Đặt biên clip 0,2.
+
+- **Bước 1.** Tỷ lệ mới/cũ là 1,5. Nhân advantage được 3.
+- **Bước 2.** Chặn tỷ lệ về 1,2 rồi nhân 2 được 2,4. Mục tiêu lấy min(3, 2,4).
+
+**Kết quả.** Giá trị là 2,4. Thay advantage bằng −2 thì nhánh min cho −3, cho thấy dấu của advantage quan trọng.
 
 ## Thuật ngữ và cách áp dụng
 - Chia xác suất của cùng một hành động dưới chính sách mới cho xác suất dưới chính sách cũ để đo mức thay đổi.
@@ -135,7 +150,12 @@ Trong `ppo_clip.py`, so các giá trị khi đổi dấu advantage. Đọc khi n
 @goal Viết loss DPO
 @goal Hiểu β điều chỉnh gì
 ## Ví dụ mở đầu
-Với một câu hỏi có đáp án ưu tiên và đáp án kém hơn, ta muốn học trực tiếp từ cặp này.
+Một cặp có log-xác suất chọn và loại ở policy là −2 và −3, ở tham chiếu là −3 và −3. Dùng β = 0,5.
+
+- **Bước 1.** Hiệu của policy bằng 1, hiệu tham chiếu bằng 0. Lấy hiệu giữa hai mức ưu tiên được 1.
+- **Bước 2.** Nhân 0,5 rồi tính −ln(sigmoid(0,5)) ≈ 0,474.
+
+**Kết quả.** Khi hai mô hình có cùng mức ưu tiên, logit bằng 0 và loss ≈ 0,693. Ví dụ mới có loss thấp hơn.
 
 ## Thuật ngữ và cách áp dụng
 - Tính log-xác suất của đáp án được chọn trừ log-xác suất của đáp án bị loại để đo mức ưu tiên của mô hình đang học.
@@ -179,7 +199,12 @@ Trong `dpo.py`, đối chiếu các biến của mẫu được chọn và bị 
 @goal So sánh IPO, SimPO, ORPO
 @goal Biết mỗi biến thể sửa điều gì
 ## Ví dụ mở đầu
-Đáp án A dài gấp đôi B. Tổng log-xác suất thường phạt A chỉ vì có nhiều token hơn.
+A có 4 token và log-xác suất tổng −6. B có 2 token và tổng −4. So thứ hạng trước và sau chuẩn hóa.
+
+- **Bước 1.** Điểm tổng xếp B cao hơn vì −4 > −6. Chia theo độ dài, A được −1,5/token và B được −2/token.
+- **Bước 2.** Nếu chênh trung bình dùng trong SimPO là 0,5 và đặt biên 0,2 ở cùng thang, phần vượt biên còn 0,3.
+
+**Kết quả.** Chuẩn hóa đảo thứ hạng trong ví dụ. Biên yêu cầu A cách B một mức, thay vì chỉ nhỉnh hơn.
 
 ## Thuật ngữ và cách áp dụng
 - Một số biến thể ưu tiên chuẩn hóa điểm theo độ dài.
@@ -228,7 +253,12 @@ Trong `simpo.py`, so điểm tổng với điểm chia chiều dài, sau đó xe
 @goal Hiểu KTO dùng nhãn tốt/xấu đơn lẻ
 @goal Vai trò hàm giá trị không đối xứng
 ## Ví dụ mở đầu
-Bạn có phản hồi thích hoặc không thích cho từng câu, nhưng không có hai câu cùng đề để ghép.
+Có hai phản hồi riêng lẻ, một được thích và một bị phản đối. So log-xác suất với model tham chiếu cho lần lượt 0,6 và 0,4.
+
+- **Bước 1.** Lấy mốc minh họa 0,5. Mẫu thích cao hơn mốc 0,1, còn mẫu bị phản đối thấp hơn mốc 0,1.
+- **Bước 2.** Nhánh thích thưởng chuyển động lên trên mốc. Nhánh phản đối thưởng chuyển động xuống dưới mốc.
+
+**Kết quả.** Cả hai đang đi theo chiều mong muốn mà không cần ghép cùng đề. Trong KTO thật, mốc liên quan đến độ lệch khỏi tham chiếu.
 
 ## Thuật ngữ và cách áp dụng
 - KTO học từ mẫu đơn có nhãn ưa thích.
@@ -270,7 +300,12 @@ Trong `kto.py`, theo dõi hai nhánh nhãn. Đọc điểm nào được dùng l
 @goal Phân biệt on-policy và off-policy
 @goal Lập vòng iterative DPO
 ## Ví dụ mở đầu
-Một mô hình mới sinh lỗi khác hẳn mô hình cũ. Bộ ưu tiên do mô hình cũ tạo có thể không chứa lỗi mới.
+Bản cũ hiếm khi hỏi lại, bản đang học hỏi lại ở 40 trong 100 tình huống. Tập cũ thiếu các phản hồi đánh giá cách hỏi lại.
+
+- **Bước 1.** Lấy 100 câu trả lời từ bản hiện tại trên bộ đề đã chọn. Đánh dấu 40 ca hỏi lại và chấm xem có cần làm rõ không.
+- **Bước 2.** Giữ thêm một tập đánh giá cố định từ trước để kiểm các kỹ năng khác. Ghi checkpoint đã sinh từng mẫu.
+
+**Kết quả.** Dữ liệu on-policy phủ lỗi hiện tại tốt hơn trong ví dụ. Tập cố định vẫn cần để so tiến bộ theo thời gian.
 
 ## Thuật ngữ và cách áp dụng
 - On-policy thu mẫu từ chính policy đang học hoặc phiên bản gần nó.
@@ -316,7 +351,12 @@ Trong `on_policy.py`, so dữ liệu sinh từ hai phân bố. Đọc tỷ lệ 
 @goal Hiểu reward kiểm chứng được
 @goal Viết hàm chấm chặt chẽ
 ## Ví dụ mở đầu
-Bài tính có đáp số 42. Có thể cho thưởng tự động nếu đáp án kiểm được bằng một quy tắc rõ.
+Đáp án chuẩn của bài tính là 42. Mô hình trả “Đáp số: 42”, “Đáp số: 24” và một câu chỉ nói “khoảng bốn chục”.
+
+- **Bước 1.** Quy tắc trích số lấy 42 và 24 từ hai câu đầu. Cau cuối không có số đúng định dạng, nên báo không kiểm được.
+- **Bước 2.** So số đã trích với 42, được reward 1, 0 và 0 nếu quy ước không kiểm được là không thưởng.
+
+**Kết quả.** Thử cả đáp án đúng và sai để rà verifier. Nếu cần chấp nhận chữ “bốn mươi hai”, phải định nghĩa cách đọc đó trước.
 
 ## Thuật ngữ và cách áp dụng
 - RLVR dùng bộ kiểm để xác nhận kết quả.
@@ -369,7 +409,12 @@ Trong `verifier.py`, xem cách trích và so đáp án. Đọc từng ca đúng,
 @goal Hiểu advantage theo nhóm của GRPO
 @goal So với PPO
 ## Ví dụ mở đầu
-Cùng một đề có bốn lời giải nhận điểm 0, 0, 1 và 1. Có thể dùng chính nhóm này làm mốc.
+Một nhóm bốn lời giải nhận reward 0, 0, 1, 1. Dùng độ lệch chuẩn tổng thể và bỏ epsilon trong ví dụ.
+
+- **Bước 1.** Trung bình là 0,5. Hiệu từng mẫu là −0,5, −0,5, 0,5, 0,5.
+- **Bước 2.** Độ lệch chuẩn bằng 0,5. Chia cho số này để được advantage −1, −1, 1, 1.
+
+**Kết quả.** Hai lời giải tốt có trọng số cùng chiều. Nếu cả bốn reward giống nhau thì hiệu đều bằng 0, cần xử lý mẫu số an toàn.
 
 ## Thuật ngữ và cách áp dụng
 - GRPO tính trung bình rồi chuẩn hóa chênh lệch reward theo độ lệch chuẩn trong nhóm.
@@ -415,7 +460,12 @@ Trong `grpo_adv.py`, tìm các bước gom nhóm, trừ trung bình và chia. Ki
 @goal Phân biệt process và outcome reward
 @goal Chọn theo dữ liệu có được
 ## Ví dụ mở đầu
-Một lời giải sai ở bước 2 nhưng nhờ may mắn cho đáp số đúng. Chỉ chấm cuối sẽ bỏ qua lỗi lập luận.
+Ba bước của lời giải nhận điểm 0,9, 0,2, 0,9. So ba cách gộp điểm.
+
+- **Bước 1.** Tính trung bình (0,9+0,2+0,9)/3 ≈ 0,667. Điểm nhỏ nhất là 0,2.
+- **Bước 2.** Nhân cả ba điểm được 0,162. Tích sẽ nhỏ hơn nếu nối thêm nhiều bước có điểm dưới 1.
+
+**Kết quả.** Trung bình làm bước yếu bớt nổi, min phản ứng trực tiếp với nó. Chọn cách gộp theo ý nghĩa đánh giá.
 
 ## Thuật ngữ và cách áp dụng
 - Outcome reward chấm kết quả cuối, process reward chấm từng bước.
@@ -458,7 +508,12 @@ Trong `prm_agg.py`, giữ cùng dãy điểm và so các cách gộp. Đọc cá
 @goal Tính xác suất đúng khi lấy đa số
 @goal So best-of-N, voting và tìm kiếm cây
 ## Ví dụ mở đầu
-Giải một bài ba lần thu được A, B, A. Có thể chọn theo số lần xuất hiện thay vì chỉ lấy lần đầu.
+Năm mẫu cho đáp án “12”, “12,0”, “11”, “12” và “không rõ”. Quy ước chỉ bỏ phiếu khi đọc được số.
+
+- **Bước 1.** Chuẩn hóa “12,0” thành cùng số 12. Bỏ một lượt không đọc được, còn 4 phiếu hợp lệ.
+- **Bước 2.** Đếm 12 có 3 phiếu, 11 có 1. Ghi cả tỷ lệ 3/4 trong phiếu hợp lệ và số lượt bỏ.
+
+**Kết quả.** Kết quả bỏ phiếu là 12. Thấy 3 phiếu đúng không chứng minh các lần lấy mẫu độc lập.
 
 ## Thuật ngữ và cách áp dụng
 - Self-consistency lấy nhiều mẫu, chuẩn hóa đáp án, đếm phiếu rồi chọn đáp án phổ biến.
@@ -502,7 +557,12 @@ Trong `voting.py`, đọc đáp án sau chuẩn hóa trước khi xem kết qu�
 @goal Theo dõi entropy và độ dài CoT
 @goal Phát hiện sụp đổ đa dạng và gian lận
 ## Ví dụ mở đầu
-Đang học RL, reward trung bình tăng nhưng mô hình chỉ còn sinh một kiểu câu. Cần theo dõi sự đa dạng.
+Hai chính sách sinh hai lựa chọn với xác suất (0,5, 0,5) và (0,9, 0,1). So entropy dùng log tự nhiên.
+
+- **Bước 1.** Tính −Σp ln p cho phân bố đều, được khoảng 0,693 nat.
+- **Bước 2.** Làm tương tự cho phân bố lệch, được khoảng 0,325 nat.
+
+**Kết quả.** Phân bố thứ hai ít đa dạng hơn. Xem thêm reward và tỷ lệ lỗi để biết việc tập trung có lợi không.
 
 ## Thuật ngữ và cách áp dụng
 - Entropy tính từ các xác suất bằng tổng âm p log p.

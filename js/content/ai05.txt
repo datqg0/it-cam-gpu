@@ -2,7 +2,12 @@
 @goal Mô tả các tầng lọc dữ liệu web
 @goal Lọc PII và biết giới hạn của regex
 ## Ví dụ mở đầu
-Thu 10.000 trang web cho tập huấn luyện. Nhiều trang chỉ có menu hoặc lặp một đoạn quảng cáo, nên phải lọc trước khi đếm token.
+Thu 1.000 trang. Bộ lọc ngôn ngữ bỏ 200 trang, tiếp đó lọc chữ lặp bỏ 100 trong số còn lại.
+
+- **Bước 1.** Sau bước đầu còn 800. Tỷ lệ bị loại ở bước kế là 100/800 = 12,5%.
+- **Bước 2.** Sau cả hai bước còn 700, tức 70% tập ban đầu. Lấy mẫu trang bị loại để kiểm quy tắc có bỏ nhầm nội dung tốt.
+
+**Kết quả.** Ghi cả số tuyệt đối và mẫu số từng bước để xác định bộ lọc nào giảm dữ liệu.
 
 ## Thuật ngữ và cách áp dụng
 - Phễu dữ liệu là các bước giảm dần tập đầu vào.
@@ -57,7 +62,12 @@ Trong `filters.py`, lần các điều kiện theo thứ tự chạy. Khi một 
 @goal Tính độ tương đồng Jaccard và ước lượng bằng MinHash
 @goal Hiểu đường cong chữ S của LSH
 ## Ví dụ mở đầu
-Hai bài báo chép phần lớn nội dung nhưng khác tiêu đề. So nguyên chuỗi sẽ bỏ sót cặp này.
+Hai tài liệu có các tập cụm từ A = {a,b,c,d}, B = {b,c,d,e}. Ước lượng mức trùng.
+
+- **Bước 1.** Giao có b,c,d, được 3. Hợp có a,b,c,d,e, được 5. Jaccard = 3/5.
+- **Bước 2.** Với MinHash lý tưởng, xác suất một cặp chữ ký vị trí tương ứng trùng là 0,6. LSH chọn cặp ứng viên qua các dải.
+
+**Kết quả.** Hai văn bản giống khá nhiều. Quyết định giữ hay gộp cần ngưỡng và kiểm trên tập thật.
 
 ## Thuật ngữ và cách áp dụng
 - Jaccard lấy số phần tử chung chia số phần tử hợp.
@@ -111,7 +121,12 @@ Trong `minhash.py`, đối chiếu độ giống thật với ước lượng. T
 @goal Hiểu trọng số domain ảnh hưởng năng lực
 @goal Tính số epoch hiệu dụng của từng nguồn
 ## Ví dụ mở đầu
-Tập có 90% tiếng Anh nhưng ứng dụng phục vụ chủ yếu tiếng Việt. Lấy mẫu theo kích thước thô có thể lệch mục tiêu.
+Hai nguồn có 90 triệu token tiếng Anh và 10 triệu token tiếng Việt. So lấy mẫu gốc với số mũ 0,5.
+
+- **Bước 1.** Theo tỷ lệ gốc, tiếng Việt có 10%. Lấy căn kích thước, tỷ lệ trọng số Anh:Việt thành √90:√10 = 3:1.
+- **Bước 2.** Chuẩn hóa thành 75% và 25%. Trong ngân sách 4 triệu token, nguồn tiếng Việt nhận 1 triệu.
+
+**Kết quả.** Lũy thừa dưới 1 tăng tỷ trọng nguồn nhỏ. Đo cả dữ liệu lặp và chất lượng theo ngôn ngữ.
 
 ## Thuật ngữ và cách áp dụng
 - Mixture là tỷ lệ lấy mẫu từ từng nguồn.
@@ -157,7 +172,12 @@ Trong `mixture.py`, so bảng xác suất trước và sau đổi số mũ. Đ�
 @goal Dùng công thức FLOPs 6ND
 @goal Chọn N và D tối ưu theo Chinchilla
 ## Ví dụ mở đầu
-Bạn biết mô hình có N tham số và sẽ đọc D token. Trước khi thuê GPU, cần ước lượng lượng tính toán.
+Huấn luyện Transformer đặc có 1 tỷ tham số và 20 tỷ token. Dùng 6ND để ước lượng.
+
+- **Bước 1.** Nhân 6×10⁹×20×10⁹ được 1,2×10²⁰ FLOP.
+- **Bước 2.** Nếu cụm GPU đạt hữu dụng 10¹⁶ FLOP/giây, chia ra 12.000 giây, khoảng 3,33 giờ lý tưởng.
+
+**Kết quả.** Đây là ước lượng phần tính trực tiếp. Tính thêm truyền thông, nạp dữ liệu và downtime khi lập lịch thật.
 
 ## Thuật ngữ và cách áp dụng
 - Với Transformer đặc, quy tắc 6ND xấp xỉ FLOP huấn luyện.
@@ -206,7 +226,12 @@ Trong `six_nd.py`, lần từ số tham số và token đến FLOP, rồi đọc
 @goal Phân biệt tối ưu train và tối ưu cả vòng đời
 @goal Tính điểm hoà vốn
 ## Ví dụ mở đầu
-Một mô hình nhỏ hơn có thể đắt hơn khi huấn luyện thêm, nhưng rẻ hơn qua hàng tỷ lượt phục vụ.
+Mô hình A tốn 10.000 đô để huấn luyện và 0,004 đô/lượt. B tốn 16.000 đô và 0,002 đô/lượt.
+
+- **Bước 1.** B cần thêm 6.000 đô ban đầu nhưng tiết kiệm 0,002 đô mỗi lượt.
+- **Bước 2.** Chia 6.000/0,002 = 3 triệu lượt. Ở mốc đó, A và B đều có tổng 22.000 đô.
+
+**Kết quả.** Nếu chất lượng tương đương, B rẻ hơn sau mốc hòa vốn. Trước mốc đó A rẻ hơn.
 
 ## Thuật ngữ và cách áp dụng
 - Tách chi phí huấn luyện một lần và chi phí suy luận theo số lượt.
@@ -247,7 +272,12 @@ Trong `lifecycle.py`, giữ cùng lượng sử dụng khi so mô hình. Tìm m�
 @goal Mô tả một bước DDP
 @goal Tính lượng truyền của Ring All-Reduce
 ## Ví dụ mở đầu
-Bốn GPU đọc bốn batch khác nhau. Sau backward, chúng cần cập nhật giống nhau từ gradient tổng hợp.
+Bốn GPU dùng ring all-reduce cho buffer gradient 80 MB mỗi GPU.
+
+- **Bước 1.** Chia buffer thành 4 đoạn 20 MB. Reduce-scatter chạy 3 lượt, mỗi GPU gửi 60 MB.
+- **Bước 2.** All-gather thêm 3 lượt, mỗi GPU gửi thêm 60 MB để lắp lại kết quả tổng hợp.
+
+**Kết quả.** Mỗi GPU gửi 120 MB trong hai pha và nhận lượng tương đương. Phân biệt số này với tổng lưu lượng cụm.
 
 ## Thuật ngữ và cách áp dụng
 - Data parallel sao mô hình và chia dữ liệu.
@@ -294,7 +324,12 @@ Trong `ring.py`, đọc khối lượng dữ liệu theo số GPU và hai pha tr
 @goal Biết ZeRO-1, 2, 3 chia phần nào
 @goal Tính VRAM mỗi GPU ở từng mức
 ## Ví dụ mở đầu
-Mỗi GPU không nhất thiết phải giữ toàn bộ các bản sao của trạng thái Adam. Có thể chia một phần sang GPU khác.
+Một mô hình có 8 GB trọng số, 8 GB gradient và 32 GB trạng thái optimizer. Có 4 GPU giống nhau.
+
+- **Bước 1.** Data parallel giữ cả ba thành phần trên mỗi GPU, tổng 48 GB. ZeRO cấp 1 chia riêng trạng thái optimizer, còn 8 GB mỗi GPU cho phần đó.
+- **Bước 2.** ZeRO cấp 2 còn chia gradient, nên mỗi GPU giữ 8 + 8/4 + 32/4 = 18 GB phần mô hình.
+
+**Kết quả.** Các số chưa tính activation và buffer tạm. Chia thêm thành phần giảm bộ nhớ nhưng tăng nhu cầu phối hợp.
 
 ## Thuật ngữ và cách áp dụng
 - ZeRO tách dần trạng thái optimizer, gradient rồi tham số qua các stage.
@@ -338,7 +373,12 @@ Trong `zero_mem.py`, xác định thành phần đổi ở từng stage. So bộ
 @goal Phân biệt chia ma trận theo cột và theo hàng
 @goal Hiểu vì sao TP nên nằm trong một node
 ## Ví dụ mở đầu
-Một ma trận quá lớn cho một GPU có thể chia theo hàng hoặc cột. Cách chia quyết định lúc cần gom kết quả.
+Tính (2, 3) nhân ma trận 2×2 có hai cột (1, 4) và (5, 1). Chia mỗi cột cho một GPU.
+
+- **Bước 1.** GPU thứ nhất tính 2×1 + 3×4 = 14. GPU thứ hai tính 2×5 + 3×1 = 13.
+- **Bước 2.** Ghép hai phần đầu ra theo thứ tự cột, được (14, 13).
+
+**Kết quả.** Chia theo cột cho hai phần đầu ra có thể ghép đúng. Khi chia trục nhân chung, phải cộng các tổng riêng.
 
 ## Thuật ngữ và cách áp dụng
 - Tensor parallel chia cùng một phép nhân ma trận.
@@ -379,7 +419,12 @@ Trong `tensor_parallel.py`, theo dõi shape mỗi mảnh và phép ghép hoặc 
 @goal Hiểu bubble của pipeline
 @goal Tính tỉ lệ bubble theo số micro-batch
 ## Ví dụ mở đầu
-Nếu bốn nhóm lớp nhận một batch duy nhất, phần lớn thời gian có nhóm ngồi chờ. Chia batch thành nhiều phần có thể lấp chỗ trống.
+Một pipeline forward có 4 stage, mỗi stage mất một nhịp. Đưa vào 8 microbatch.
+
+- **Bước 1.** Batch đầu qua hết ở nhịp 4. Sau khi đầy, mỗi nhịp hoàn tất thêm một microbatch.
+- **Bước 2.** Bảy batch còn lại cần 7 nhịp, tổng 11. Mỗi stage làm 8 nhịp và rảnh 3.
+
+**Kết quả.** Tỷ lệ rảnh là 3/11 ≈ 27,3% trong lịch forward đơn giản. Lịch train còn phải tính backward.
 
 ## Thuật ngữ và cách áp dụng
 - Pipeline parallel phân lớp thành stage.
@@ -422,7 +467,12 @@ Trong `bubble.py`, so tỷ lệ rảnh khi số stage cố định và số micr
 @goal Hiểu chia chuỗi giữa các GPU
 @goal Nhận ra chỗ attention cần trao đổi
 ## Ví dụ mở đầu
-Một chuỗi dài khiến activation không vừa GPU dù ma trận trọng số đã được chia giữa các thiết bị.
+Activation của 4096 token có 1024 chiều, BF16. Chia đều token cho 4 thiết bị.
+
+- **Bước 1.** Tính kích thước chưa chia là 4096×1024×2 = 8 MiB.
+- **Bước 2.** Mỗi thiết bị giữ 1024 token cho phép tính cục bộ, tức 2 MiB. Khi cần attention toàn chuỗi, thiết bị còn phải trao đổi thông tin.
+
+**Kết quả.** Giảm phần dữ liệu cục bộ xuống một phần tư. Bộ nhớ truyền tạm và tham số cần được tính riêng.
 
 ## Thuật ngữ và cách áp dụng
 - Sequence parallel phân dữ liệu trung gian theo trục token ở những phép cho phép.
@@ -461,7 +511,12 @@ Trong `seq_parallel.py`, xác định phần bộ nhớ được chia theo độ
 @goal Mô tả router và top-k expert
 @goal Hiểu mất cân bằng tải và loss phụ
 ## Ví dụ mở đầu
-Tám chuyên gia chia việc, nhưng một chuyên gia nhận gần hết token. GPU chạy chuyên gia này sẽ làm cả nhóm chậm.
+Có 100 token, bốn expert và định tuyến top-1. Giả sử mỗi expert chỉ xử lý tối đa 30 token.
+
+- **Bước 1.** Router chọn số token theo expert là (55, 20, 15, 10). Expert đầu vượt hạn mức 25.
+- **Bước 2.** Nếu cấu hình bỏ mọi token vượt sức chứa, chỉ xử lý 30 + 20 + 15 + 10 = 75 token.
+
+**Kết quả.** Mất 25 token dù tổng sức chứa là 120. Cân bằng tải quan trọng vì sức chứa riêng không cộng gộp tự động.
 
 ## Thuật ngữ và cách áp dụng
 - Router chọn top-k chuyên gia cho từng token.
@@ -504,7 +559,12 @@ Trong `moe_balance.py`, đọc số token theo từng chuyên gia và đối chi
 @goal Tính MFU
 @goal Thiết kế checkpoint và quy trình phục hồi
 ## Ví dụ mở đầu
-Một job dùng GPU đắt tiền nhưng chỉ đạt một phần công suất công bố và đôi lúc phải chạy lại sau lỗi.
+Một cụm có công suất đỉnh 1.000 TFLOP/giây, phần FLOP cho mô hình đo được là 420 TFLOP/giây.
+
+- **Bước 1.** Tính MFU = 420/1.000 = 42%. Kiểm đơn vị hai vế giống nhau.
+- **Bước 2.** Nếu ghi checkpoint mất 30 giây và thời gian trung bình giữa sự cố là 10 giờ, công thức Young cho √(2×30×36.000) ≈ 1.470 giây.
+
+**Kết quả.** Khoảng 24,5 phút là mốc xấp xỉ để thử, cần đo thời gian lưu thật và chi phí mất tiến độ.
 
 ## Thuật ngữ và cách áp dụng
 - MFU chia FLOP mô hình thực hiện mỗi giây cho FLOP đỉnh.

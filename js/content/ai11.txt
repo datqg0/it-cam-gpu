@@ -2,7 +2,12 @@
 @goal Tính cường độ số học của một phép
 @goal Xác định nghẽn do tính hay do băng thông
 ## Ví dụ mở đầu
-GPU có thể tính rất nhanh nhưng vẫn phải chờ đọc trọng số. Token sinh chậm chưa chắc vì thiếu FLOP.
+GPU có công suất đỉnh 100 TFLOP/s và băng thông 2 TB/s. Phép tính cần 10 FLOP trên mỗi byte.
+
+- **Bước 1.** Nhân cường độ với băng thông, được trần bộ nhớ 20 TFLOP/s.
+- **Bước 2.** Lấy min(100,20) = 20. Nếu chỉ tăng công suất tính lên 200, trần theo phép tính này giữ nguyên.
+
+**Kết quả.** Phép tính đang bị giới hạn bởi băng thông. Tăng tái sử dụng dữ liệu có thể đổi điểm nghẽn.
 
 ## Thuật ngữ và cách áp dụng
 - Roofline so trần tính toán với trần băng thông.
@@ -41,7 +46,12 @@ Trong `roofline.py`, kiểm đơn vị và đọc nhánh giới hạn ở mỗi 
 @goal Định nghĩa TTFT, ITL, TPOT
 @goal Ước lượng tốc độ decode
 ## Ví dụ mở đầu
-Người dùng chờ 800 ms đến chữ đầu tiên, sau đó thấy chữ ra đều mỗi 40 ms. Hai số đo thể hiện hai pha.
+Ứng dụng có TTFT 800 ms và cần sinh 21 token. Giả sử 20 khoảng giữa token đều 40 ms.
+
+- **Bước 1.** Thời gian từ token đầu đến cuối là 20×40 = 800 ms.
+- **Bước 2.** Cộng khoảng chờ token đầu 800 ms, được tổng 1600 ms.
+
+**Kết quả.** Giảm TTFT cải thiện thời gian phản hồi đầu. Tăng tốc decode cải thiện các khoảng sau đó.
 
 ## Thuật ngữ và cách áp dụng
 - TTFT là thời gian tới token đầu, chịu ảnh hưởng hàng đợi và prefill.
@@ -81,7 +91,12 @@ Trong `latency.py`, theo dõi đơn vị và số token sau token đầu. So cá
 @goal Cộng đủ các khoản VRAM
 @goal Tìm batch tối đa
 ## Ví dụ mở đầu
-Mô hình vừa đủ chỗ lúc chưa nhận yêu cầu, nhưng hết VRAM khi nhiều cuộc chat dài chạy cùng lúc.
+Mô hình cần 14 GB trọng số, 2 GB vùng làm việc, 1 GB dự phòng. Ba phiên chat mỗi phiên cần 1,5 GB KV.
+
+- **Bước 1.** KV đồng thời là 3×1,5 = 4,5 GB. Tổng là 14+2+1+4,5 = 21,5 GB.
+- **Bước 2.** Nếu bốn phiên cùng chạy, tổng tăng lên 23 GB. Đối chiếu giới hạn VRAM dùng được và tải đỉnh.
+
+**Kết quả.** GPU 24 GB vừa theo giả định. Số phiên hoặc độ dài tăng có thể nhanh chóng dùng hết dự phòng.
 
 ## Thuật ngữ và cách áp dụng
 - Ngân sách VRAM gồm trọng số, KV cache, vùng làm việc và dự phòng.
@@ -123,7 +138,12 @@ Trong `vram.py`, đọc từng khoản riêng. Thay đổi chiều dài hoặc s
 @goal Hiểu phân mảnh khi cấp phát liền khối
 @goal Mô tả bảng trang của KV
 ## Ví dụ mở đầu
-Nếu chừa chỗ cho 4.096 token mỗi phiên, phiên dùng 300 token làm phần lớn chỗ chừa bị bỏ phí.
+Một phiên có 300 token. So cấp cố định 4096 vị trí với block cỡ 16.
+
+- **Bước 1.** Tính ⌈300/16⌉ = 19 block, tạo 304 vị trí. Block cuối còn 4 vị trí trống.
+- **Bước 2.** Cấp cố định chừa 4096−300 = 3796 vị trí trống. Lấy số vị trí nhân byte KV mỗi token để đổi sang bộ nhớ.
+
+**Kết quả.** Cấp theo block giảm phần chừa rất nhiều cho phiên ngắn. Vẫn có bộ nhớ quản lý bảng block.
 
 ## Thuật ngữ và cách áp dụng
 - PagedAttention cấp KV theo block và dùng bảng ánh xạ.
@@ -164,7 +184,12 @@ Trong `paging.py`, đọc số block và phần dư của block cuối. So dung 
 @goal So sánh static và continuous batching
 @goal Hiểu chunked prefill
 ## Ví dụ mở đầu
-Trong một batch, câu ngắn xong sau 20 token nhưng câu dài chạy 200 token. Chờ cả batch làm một số chỗ bỏ trống.
+Batch có hai slot. A cần 2 lượt decode, B cần 5, C chờ và cần 2.
+
+- **Bước 1.** Sau lượt 2, A xong; loại batch cố định giữ slot A trống trong lượt 3–5.
+- **Bước 2.** Continuous batching đưa C vào slot vừa trống, phục vụ C tại lượt 3–4 mà B vẫn chạy.
+
+**Kết quả.** C xong trước khi B hết. Đo thêm độ trễ nếu prefill C làm chậm các lượt decode đang chạy.
 
 ## Thuật ngữ và cách áp dụng
 - Continuous batching cho yêu cầu mới vào khi có chỗ.
@@ -209,7 +234,12 @@ Trong `batching.py`, theo các mốc yêu cầu vào và ra. Đọc mức dùng 
 @goal Biết điều kiện dùng lại được cache
 @goal Thiết kế prompt để tăng hit
 ## Ví dụ mở đầu
-Mỗi yêu cầu đều bắt đầu bằng hướng dẫn chung 1.000 token. Có thể tái dùng KV của phần chung giống hệt.
+Hai yêu cầu dài 1200 token, 1000 token đầu giống hệt trong cùng phiên bản model và phạm vi dữ liệu.
+
+- **Bước 1.** Chuyển KV 1000 token đầu sang vùng tái dùng. Yêu cầu thứ hai chỉ prefill mới 200 token.
+- **Bước 2.** Tính tỷ lệ token đầu vào tái dùng 1000/1200 ≈ 83,3%. Nếu token thứ 30 khác, chỉ chia được phần trước đó.
+
+**Kết quả.** Tiết kiệm phần tính prefill của prefix, không đảm bảo latency tổng giảm đúng 83,3%.
 
 ## Thuật ngữ và cách áp dụng
 - Prefix cache tái dùng token đầu chuỗi cùng cấu hình mô hình.
@@ -259,7 +289,12 @@ Trong `prefix.py`, theo mức khớp đầu chuỗi. So trường hợp trùng t
 @goal Hiểu lượng tử hoá trọng số
 @goal Phân biệt GPTQ, AWQ, SmoothQuant
 ## Ví dụ mở đầu
-Trọng số 16-bit chiếm nhiều VRAM, nhưng đổi sang 4-bit đưa thêm sai số. Cần bảo vệ các phần quan trọng.
+Lượng tử một trọng số 0,74 với scale 0,1 và điểm 0 là 8. Phạm vi mã từ 0 đến 15.
+
+- **Bước 1.** Chia 0,74 cho 0,1 được 7,4, làm tròn 7 rồi cộng 8 thành mã 15.
+- **Bước 2.** Giải lượng tử bằng (15−8)×0,1 = 0,7. Sai số tuyệt đối 0,04.
+
+**Kết quả.** Trọng số gần biên có thể bị chặn. Chọn scale và bảo vệ kênh quan trọng dựa trên dữ liệu hiệu chuẩn.
 
 ## Thuật ngữ và cách áp dụng
 - Lượng tử affine lấy giá trị chia scale, làm tròn và cộng điểm 0.
@@ -309,7 +344,12 @@ Trong `awq_idea.py`, so sai số theo thước đo của ví dụ. Kiểm độ 
 @goal Tính tiết kiệm khi nén KV
 @goal Biết rủi ro chất lượng
 ## Ví dụ mở đầu
-Khi tăng ngữ cảnh gấp bốn, KV cache cũng tăng gấp bốn nếu giữ mọi thiết lập khác.
+Cache KV có 100 triệu phần tử. So BF16 2 byte với FP8 1 byte, bỏ qua metadata.
+
+- **Bước 1.** BF16 tốn 200 MB, FP8 tốn 100 MB. Phần tiết kiệm là 100 MB.
+- **Bước 2.** Nếu phần khác dùng 10 GB, tổng chỉ giảm từ 10,2 xuống 10,1 GB. Đo lại chất lượng và tốc độ với kiểu mới.
+
+**Kết quả.** Giảm 50% ở riêng KV, khoảng 1% ở toàn bộ bộ nhớ trong cấu hình này.
 
 ## Thuật ngữ và cách áp dụng
 - Lượng tử KV giảm byte mỗi phần tử.
@@ -356,7 +396,12 @@ Trong `kv_quant.py`, giữ cùng số token và so các kiểu. Đọc phần gi
 @goal Tính tốc độ kỳ vọng của speculative decoding
 @goal Phân biệt draft model, Medusa, EAGLE
 ## Ví dụ mở đầu
-Một mô hình nhỏ đoán bốn token, mô hình lớn kiểm cả nhóm. Khi nhiều token được chấp nhận, ít lượt lớn hơn là đủ.
+Bản nháp đề xuất bốn token A, B, C, D. Model đích chấp nhận A và B rồi phát hiện C không khớp trong ví dụ greedy.
+
+- **Bước 1.** Chốt A và B vì đã xác minh. Tại chỗ C, lấy token do model đích chọn.
+- **Bước 2.** Bỏ D vì nó phụ thuộc prefix chứa C. Lặp từ prefix đúng trong lượt kế.
+
+**Kết quả.** Có thể chốt được nhiều token qua một lượt kiểm. Với lấy mẫu xác suất, dùng quy tắc chấp nhận và hiệu chỉnh phù hợp.
 
 ## Thuật ngữ và cách áp dụng
 - Speculative decoding dùng mô hình nháp để đề xuất.
@@ -403,7 +448,12 @@ Trong `speculative.py`, so số token được nhận trên một lượt với 
 @goal Hiểu vì sao tách prefill và decode
 @goal Ước lượng thời gian chuyển KV
 ## Ví dụ mở đầu
-Prefill thích GPU tính khỏe, decode thường cần băng thông bộ nhớ. Tách cụm có thể giúp nhưng KV phải đi qua mạng.
+Prefill cần chuyển 800 MB KV sang máy decode. Băng thông hữu dụng 20 GB/s, chi phí cố định 5 ms.
+
+- **Bước 1.** Đổi 800 MB thành 0,8 GB, chia 20 được 0,04 giây, bằng 40 ms.
+- **Bước 2.** Cộng 5 ms thành 45 ms. So mức này với độ trễ đã đo khi chạy chung.
+
+**Kết quả.** Tách pha chỉ có lợi nếu phần tiết kiệm vượt chi phí truyền và điều phối.
 
 ## Thuật ngữ và cách áp dụng
 - Disaggregated serving chuyển KV giữa hai pha.
@@ -450,7 +500,12 @@ Trong `transfer.py`, kiểm đơn vị bit và byte trước khi đọc thời g
 @goal Hiểu vì sao fuse phép toán
 @goal Đọc được một kernel đơn giản
 ## Ví dụ mở đầu
-Một chuỗi phép toán nhỏ ghi rồi đọc cùng tensor nhiều lần từ bộ nhớ. Gộp chúng có thể giảm lượt di chuyển.
+RMSNorm áp dụng cho vector (3, 4), scale 1 và bỏ epsilon. Ta muốn hiểu kernel gộp phải giữ phép tính nào.
+
+- **Bước 1.** Tính trung bình bình phương (9+16)/2 = 12,5, rồi căn khoảng 3,536.
+- **Bước 2.** Chia hai giá trị cho căn, được (0,849, 1,131) xấp xỉ. Kernel gộp giữ số trung gian cục bộ rồi ghi đầu ra.
+
+**Kết quả.** So hoặc kiểm sai số với bản tham chiếu trước benchmark. Nhanh hơn không thay cho kiểm kết quả số.
 
 ## Thuật ngữ và cách áp dụng
 - Kernel fusion gom nhiều phép thành một kernel.
@@ -512,7 +567,12 @@ So `fused_rmsnorm.py` với `rmsnorm_triton.py`, lần các bước bình phươ
 @goal Đọc đường cong tải – độ trễ
 @goal Tính chi phí trên một triệu token
 ## Ví dụ mở đầu
-Một dịch vụ xử lý tốt một yêu cầu đơn, nhưng p95 tăng khi có nhiều yêu cầu cùng đến. Ta cần đo ở tải thực tế.
+Máy giá 3,60 đô mỗi giờ và phục vụ 1000 token mỗi giây trong tải đạt SLO.
+
+- **Bước 1.** Đổi sang 3,6 triệu token mỗi giờ. Chia 3,60 cho 3,6 được 1 đô mỗi triệu token.
+- **Bước 2.** Lặp phép đo ở tải nhiều phiên, ghi p95 và tỷ lệ lỗi. Chỉ so điểm thực sự phục vụ được.
+
+**Kết quả.** Giá 1 đô/triệu ở cấu hình đo. Nếu chỉ đạt 500 token/giây, giá tăng thành 2 đô/triệu.
 
 ## Thuật ngữ và cách áp dụng
 - Load test tăng lưu lượng và đo phân vị độ trễ, lỗi, throughput.

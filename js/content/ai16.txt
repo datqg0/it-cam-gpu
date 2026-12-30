@@ -2,7 +2,12 @@
 @goal Thiết kế RAG doanh nghiệp có phân quyền
 @goal Ước lượng kích thước chỉ mục
 ## Ví dụ mở đầu
-Hai đội hỏi chatbot nội bộ cùng câu nhưng có quyền khác nhau. Hệ thống phải chọn bằng chứng hợp lệ với từng đội.
+Kho chứa 10.000 tài liệu, mỗi tài liệu trung bình 20 chunk. Vector 768 chiều kiểu FP32.
+
+- **Bước 1.** Tính 200.000 chunk × 768 × 4 byte = 614.400.000 byte, khoảng 614 MB thô.
+- **Bước 2.** Thêm metadata gồm ID và quyền, rồi đo kích thước chỉ mục. Với người ngoài nhóm, kiểm đoạn riêng không vào prompt.
+
+**Kết quả.** Dự toán thô giúp chọn cấu hình trước. Kiểm quyền vẫn là điều kiện chấp nhận độc lập.
 
 ## Thuật ngữ và cách áp dụng
 - Ước lượng số tài liệu nhân số chunk rồi nhân kích thước vector.
@@ -46,7 +51,12 @@ Trong `size.py`, tách dung lượng vector thô khỏi chỉ mục, cache và m
 @goal Đạt p95 dưới 150 ms cho autocomplete
 @goal Dùng prompt Fill-In-the-Middle
 ## Ví dụ mở đầu
-Lập trình viên gõ giữa một hàm. Gợi ý phải hiểu cả đoạn trước và sau con trỏ và đến đủ nhanh để dùng.
+Người dùng gõ `return` giữa hàm đã có phần đóng dấu ngoặc ở sau con trỏ. Gợi ý dự kiến tiết kiệm 12 phím.
+
+- **Bước 1.** Gửi tiền tố và hậu tố vào các vị trí đúng trong template FIM. Hủy kết quả nếu người dùng đã gõ tiếp.
+- **Bước 2.** Nếu 5 gợi ý được chấp nhận và mỗi gợi ý tiết kiệm 12 phím, ghi tổng 60 phím. So cùng p95.
+
+**Kết quả.** Số gợi ý chỉ hữu ích nếu đến đúng lúc và không phá hậu tố.
 
 ## Thuật ngữ và cách áp dụng
 - FIM là điền vào giữa theo tiền tố và hậu tố.
@@ -96,7 +106,12 @@ Tỉ lệ chấp nhận, ký tự được giữ lại sau một lúc, p95.
 @goal Thiết kế gợi ý hai tầng
 @goal Tính chi phí từng tầng
 ## Ví dụ mở đầu
-Một cửa hàng có vài triệu sản phẩm. Trước khi xếp hạng kỹ, cần chọn nhanh vài trăm sản phẩm hợp nhất.
+Kho có một triệu món. Hai tháp đưa người dùng và sản phẩm về hai chiều minh họa. Người dùng (1,0), món A (0,8;0,6), B (0,6;0,8).
+
+- **Bước 1.** Tính tích vô hướng, A = 0,8 và B = 0,6. Bộ truy xuất lấy A trước.
+- **Bước 2.** Chuyển ứng viên sang bộ xếp hạng có thông tin giá và tồn kho. Nếu A hết hàng, tầng sau có thể để B lên.
+
+**Kết quả.** Truy xuất tìm gần nhanh, xếp hạng sử dụng tín hiệu cụ thể hơn.
 
 ## Thuật ngữ và cách áp dụng
 - Two-tower mã hóa người dùng và sản phẩm riêng, rồi lấy độ giống.
@@ -140,7 +155,12 @@ Trong `two_tower.py`, đọc shape vector và cách chấm cặp. Đối chiếu
 @goal Kiểm duyệt 10K QPS bằng phân tầng
 @goal Chọn ngưỡng và hàng đợi người duyệt
 ## Ví dụ mở đầu
-Bộ lọc bình luận có thể xử lý tự động câu rõ ràng, còn trường hợp sát ngưỡng cần người duyệt.
+Một bộ lọc cho các bình luận điểm 0,1, 0,55 và 0,95. Chọn dưới 0,2 cho qua, từ 0,8 chặn.
+
+- **Bước 1.** Đối chiếu mỗi điểm với ngưỡng. 0,1 cho qua, 0,95 chặn.
+- **Bước 2.** Chuyển 0,55 cho người xem. Ghi quyết định thật để đo lỗi của ba vùng.
+
+**Kết quả.** Một trong ba ca cần người, với đánh đổi giữa tải duyệt và lỗi tự động.
 
 ## Thuật ngữ và cách áp dụng
 - Cascade dùng tầng rẻ trước, tầng mạnh hoặc người cho ca khó.
@@ -180,7 +200,12 @@ Trong `cascade.py`, lần mỗi điểm qua các vùng. So số ca phải duyệ
 @goal Tìm kiếm trên tỷ tài liệu
 @goal Chia shard và gộp kết quả
 ## Ví dụ mở đầu
-Một tỷ vector có thể vừa trong cụm dùng nén nhưng một truy vấn chậm hơn vì phải chờ mảnh chậm nhất.
+Một tỷ vector nén 32 byte/vector được sao lưu hai bản. Truy vấn hỏi 10 shard.
+
+- **Bước 1.** Dữ liệu vector dùng 10⁹×32×2 = 64 GB, chưa tính chỉ mục.
+- **Bước 2.** Nếu mỗi shard có 1% xác suất chậm độc lập, cơ hội ít nhất một shard chậm là 1−0,99¹⁰ ≈ 9,56%.
+
+**Kết quả.** Fan-out làm tăng rủi ro trễ đuôi. Cần đo thực vì các shard có thể chậm cùng nguyên nhân.
 
 ## Thuật ngữ và cách áp dụng
 - Shard chia chỉ mục, replica tăng khả năng phục vụ.
@@ -231,7 +256,12 @@ Trong `billion.py`, kiểm giả định byte mỗi vector. Trong `tail.py`, the
 @goal Ghép ASR, LLM, TTS dưới 500 ms
 @goal Xử lý ngắt lời
 ## Ví dụ mở đầu
-Người dùng ngắt lời trợ lý giọng nói. Hệ thống phải dừng tiếng trả lời ngay thay vì phát hết câu.
+Trợ lý đạt VAD 200 ms, ASR phần còn lại 100 ms, thời gian sinh chữ đầu 250 ms và TTS khởi phát 150 ms.
+
+- **Bước 1.** Nếu các phần này nối tiếp, cộng được 700 ms từ cuối lời nói đến âm thanh đầu.
+- **Bước 2.** Khi người dùng nói trong lúc phát, VAD báo barge-in và hủy âm cũ. Đo riêng thời gian hủy.
+
+**Kết quả.** 700 ms là ngân sách khởi phát ví dụ. Đáp ứng ngắt lời còn cần đo thêm độ trễ hủy.
 
 ## Thuật ngữ và cách áp dụng
 - VAD phát hiện lúc có tiếng, ASR chuyển âm sang chữ, TTS đổi chữ thành âm.
@@ -268,7 +298,12 @@ Trong `voice_budget.py`, đọc khoảng chờ ở từng tầng và tổng từ
 @goal Thiết kế pipeline triệu trang mỗi ngày
 @goal Ước lượng số GPU
 ## Ví dụ mở đầu
-Hóa đơn có nhiều bảng và trường tiền. Chỉ đọc chuỗi ký tự không giữ được dòng hàng và đơn giá tương ứng.
+Kho nhận 6000 trang trong 2 giờ cao điểm. Mỗi worker xử lý 1 trang/giây.
+
+- **Bước 1.** Tải đến trung bình là 6000/7200 ≈ 0,83 trang/giây. Một worker vừa đủ trung bình, hai worker có dư cho dồn đợt.
+- **Bước 2.** Sau OCR, kiểm tổng tiền bằng tổng dòng và thuế. Hóa đơn không khớp chuyển người duyệt.
+
+**Kết quả.** Tính sức chứa và kiểm đúng nội dung là hai tiêu chí riêng.
 
 ## Thuật ngữ và cách áp dụng
 - OCR lấy chữ và vị trí, phân tích bố cục dựng bảng, trích trường rồi kiểm bằng quy tắc.
@@ -311,7 +346,12 @@ Trong `ocr_capacity.py`, từ số trang đổi thành tốc độ xử lý cầ
 @goal Thiết kế agent CSKH an toàn
 @goal Đặt ranh giới cho hành động nhạy cảm
 ## Ví dụ mở đầu
-Một trợ lý dịch vụ có thể tra đơn tự động, còn hoàn tiền cần kiểm chính sách và quyền.
+Khách hỏi trạng thái đơn 42 rồi đề nghị hoàn 300.000 đồng. Tài khoản đã xác thực có quyền xem đơn.
+
+- **Bước 1.** Dùng công cụ đọc đơn trong đúng phạm vi. Nếu đơn giao rồi, lấy chính sách hoàn đang hiệu lực.
+- **Bước 2.** Đưa số tiền, đơn và lý do cho người duyệt trước thao tác hoàn. Nếu chính sách thiếu dữ liệu, không quyết tự động.
+
+**Kết quả.** Trợ lý hoàn thành tra cứu mà vẫn giữ cổng ở thao tác ảnh hưởng tiền.
 
 ## Thuật ngữ và cách áp dụng
 - Tách hiểu yêu cầu, tra dữ liệu, quyết định và thực thi.
@@ -358,7 +398,12 @@ Trong `policy.py`, kiểm loại hành động và dữ kiện vào quyết đ�
 @goal Điều phối tác vụ dài nhiều phút
 @goal Giới hạn ngân sách và trích nguồn
 ## Ví dụ mở đầu
-Yêu cầu nghiên cứu có thể kéo theo hàng chục lượt tìm. Đặt giới hạn trước giúp công việc không kéo dài vô hạn.
+Một câu hỏi nghiên cứu chia thành ba câu con. Ngân sách sáu lượt tìm và hai phút.
+
+- **Bước 1.** Luân phiên một lượt mỗi câu con, còn ba lượt bổ sung dành cho thiếu nguồn hoặc nguồn mâu thuẫn.
+- **Bước 2.** Dừng khi đủ chứng cứ cho câu chính hoặc hết ngân sách. Ghi câu con chưa tìm được bằng chứng.
+
+**Kết quả.** Kết quả phân biệt kết luận có nguồn với phần chưa xác minh, dù đã dùng hết lượt.
 
 ## Thuật ngữ và cách áp dụng
 - Lập câu hỏi con, tìm và chấm nguồn, nối bằng chứng rồi tổng hợp.
@@ -400,7 +445,12 @@ Trong `research_budget.py`, đọc cách phân bổ theo bước. Xem khoản n�
 @goal Thiết kế nền tảng tạo ảnh tải cao
 @goal Ước lượng GPU và hàng đợi
 ## Ví dụ mở đầu
-Dịch vụ tạo ảnh có nhiều yêu cầu giờ cao điểm. Cần biết hàng đợi có kịp trước khi tăng số GPU.
+Mỗi ảnh mất 2 giây trên một GPU và tải giờ cao điểm là 2 ảnh/giây.
+
+- **Bước 1.** Một GPU phục vụ 0,5 ảnh/giây, nên 2/0,5 = 4 GPU vừa đủ ở năng lực lý tưởng.
+- **Bước 2.** Nếu muốn chạy ở 80% công suất, chia 4 cho 0,8 được 5 GPU. Đo hàng đợi và tỷ lệ lỗi.
+
+**Kết quả.** Bốn GPU là mức lý tưởng. Năm GPU là dự toán có khoảng trống theo giả định.
 
 ## Thuật ngữ và cách áp dụng
 - Đo thời gian sinh trên cấu hình ảnh, lấy nghịch đảo để ước lượng ảnh mỗi giây.
@@ -438,7 +488,12 @@ Trong `image_capacity.py`, kiểm kích thước ảnh, số bước lấy mẫu
 @goal Chấm gian lận dưới 50 ms
 @goal Xử lý lớp cực lệch
 ## Ví dụ mở đầu
-Trong 10.000 giao dịch, chỉ một số rất nhỏ gian lận. Báo động sai vẫn có thể áp đảo báo động đúng.
+Trong 10.000 giao dịch có 100 gian lận. Model phát hiện 80 và gắn cờ nhầm 198 giao dịch thật.
+
+- **Bước 1.** Recall là 80/100 = 80%. Số cờ tổng là 80+198 = 278.
+- **Bước 2.** Precision là 80/278 ≈ 28,8%. Tính khối lượng duyệt từ 278 cờ, không chỉ nhìn recall.
+
+**Kết quả.** Đa số cờ là sai dù bắt được 80% gian lận. Dùng hai số này để chọn ngưỡng và đội duyệt.
 
 ## Thuật ngữ và cách áp dụng
 - Precision lấy đúng dương chia mọi dự đoán dương.
@@ -483,7 +538,12 @@ Trong `precision.py`, theo tỷ lệ nền và số dương giả trước khi �
 @goal Trình bày thiết kế mạch lạc
 @goal Phản biện bằng đánh đổi
 ## Ví dụ mở đầu
-Khi bị hỏi “nếu lưu lượng tăng gấp mười thì sao”, một sơ đồ đẹp không đủ. Cần biết điểm nghẽn đầu tiên và cách đo.
+Đề phỏng vấn có 10 QPS hiện tại, mỗi GPU phục vụ 15 QPS trên cùng cấu hình và SLO.
+
+- **Bước 1.** Nếu tăng 10 lần, tải thành 100 QPS. Chia và làm tròn được ít nhất 7 GPU theo throughput.
+- **Bước 2.** Kiểm thêm băng thông kho truy xuất và độ trễ hàng đợi. Trình bày metric sẽ dùng để xác nhận trên thử tải.
+
+**Kết quả.** Bảy là cận theo một điểm nghẽn, không phải cấu hình cuối trước thử nghiệm.
 
 ## Thuật ngữ và cách áp dụng
 - Trình bày yêu cầu, sức chứa, kiến trúc, đánh đổi và vận hành.
