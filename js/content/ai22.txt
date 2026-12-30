@@ -1,6 +1,14 @@
 === 1
 @goal Dùng commit, nhánh và merge để làm việc không sợ hỏng
 @goal Đọc và gỡ được xung đột merge
+## Ví dụ mở đầu
+Hai người cùng sửa thông báo trong app.py. Khi ghép hai nhánh, Git cần biết nên giữ nội dung nào.
+
+## Thuật ngữ và cách áp dụng
+- Commit là một mốc lịch sử.
+- Branch là tên trỏ tới commit và di chuyển khi thêm commit.
+- Merge ghép lịch sử, xung đột cần người xác nhận nội dung cuối.
+
 ## Git lưu gì
 Mỗi **commit** là một ảnh chụp toàn bộ dự án, kèm người viết, thời điểm, lời nhắn và con trỏ tới commit cha. **Nhánh** chỉ là một cái nhãn trỏ vào một commit, nên tạo nhánh gần như miễn phí.
 !fig flow | Ba chỗ một thay đổi đi qua
@@ -39,7 +47,7 @@ Auto-merging app.py
 CONFLICT (content): Merge conflict in app.py
 Automatic merge failed; fix conflicts and then commit the result.
 ~~~
-~~~py app.py
+~~~diff app.py
 <<<<<<< HEAD
         return jsonify(status="healthy")
 =======
@@ -62,9 +70,20 @@ git log --oneline --graph
 ?? Đã commit rồi mới nhớ thêm file vào .gitignore thì file có tự biến khỏi Git không?
 => Không. .gitignore chỉ chặn file chưa được theo dõi. Phải `git rm --cached <file>` rồi commit.
 
+## Đọc code và kết quả
+Đọc terminal theo thứ tự status, add, commit và merge. Trong `app.py`, nhận ra dấu xung đột là dấu phân cách phải xử lý trước khi chạy.
+
 === 2
 @goal Đưa code lên GitHub và làm việc qua Pull Request
 @goal Không để khoá bí mật lọt vào repo
+## Ví dụ mở đầu
+Bạn đã sửa code trên máy và muốn người khác góp ý. Push nhánh lên GitHub rồi mở PR để trao đổi thay đổi đó.
+
+## Thuật ngữ và cách áp dụng
+- Remote là địa chỉ repo từ xa, push đưa commit của nhánh lên.
+- Pull request đề nghị ghép nhánh sau khi xem diff và chạy kiểm tra.
+- Bí mật đi qua cấu hình riêng.
+
 ## Git và GitHub khác nhau
 Git là công cụ chạy trên máy bạn. GitHub là nơi chứa kho từ xa, thêm Pull Request, issue, review và CI.
 ~~~sh terminal
@@ -99,9 +118,19 @@ MODEL_PATH = os.getenv("MODEL_PATH", "model.joblib")
 ?? Vì sao model và dataset lớn không nên commit thẳng vào Git?
 => Git giữ mọi phiên bản mãi nên kho phình nhanh, clone chậm. Dùng Git LFS, DVC hoặc kho lưu trữ riêng, Git chỉ giữ đường dẫn và mã băm.
 
+## Đọc code và kết quả
+Trong terminal, phân biệt tên nhánh và đích push. Trong `config.py`, kiểm chương trình đọc tên biến môi trường mà không in giá trị.
+
 === 3
 @goal Viết workflow GitHub Actions chạy test mỗi lần push và mở PR
 @goal Đọc được log CI đỏ
+## Ví dụ mở đầu
+Một người thêm hàm mới và test chạy được trên máy họ. CI dùng môi trường sạch để phát hiện phụ thuộc bị quên.
+
+## Thuật ngữ và cách áp dụng
+- Workflow định nghĩa sự kiện, job, môi trường và step.
+- CI checkout mã, cài theo manifest rồi chạy test; bước trả mã khác 0 làm job đỏ.
+
 ## CI là gì
 **Continuous Integration**: mỗi thay đổi được một máy sạch tự cài đặt và kiểm thử. Nó bắt lỗi kiểu "máy em chạy được".
 !fig flow | Từ push tới dấu tích xanh
@@ -153,9 +182,19 @@ accuracy = 0.9667, đã lưu model.joblib
 ?? Vì sao CI ghim phiên bản Python và thư viện?
 => Để hôm nay và tháng sau cài ra cùng môi trường; nếu không, CI có thể đỏ dù code không đổi.
 
+## Đọc code và kết quả
+Đọc YAML từ trigger đến lệnh test. Trong log terminal, tìm bước hỏng đầu và đọc lỗi pytest trước khi sửa workflow.
+
 === 4
 @goal Bọc một model thành REST API bằng Flask
 @goal Nạp model một lần, không nạp mỗi request
+## Ví dụ mở đầu
+Bạn muốn trang web gửi ba số và nhận dự đoán JSON qua HTTP. Flask có thể bọc model sẵn có thành endpoint.
+
+## Thuật ngữ và cách áp dụng
+- Request là yêu cầu HTTP, route ánh xạ đường dẫn, response mang trạng thái và dữ liệu.
+- Huấn luyện và lưu hiện vật từ trước, rồi nạp lúc worker khởi động.
+
 ## REST API cho model
 Client gửi HTTP request có JSON, server trả JSON kèm **mã trạng thái**. Nhờ vậy web, mobile hay service khác đều gọi được model mà không cần cài Python.
 !fig flow | Một request dự đoán
@@ -225,9 +264,20 @@ curl -X POST http://127.0.0.1:8000/predict \
 ?? Vì sao dùng hàm `create_app` thay vì tạo `app` ở đầu file?
 => Test và các môi trường khác có thể tạo app riêng với đường dẫn model hay cấu hình khác.
 
+## Đọc code và kết quả
+Đọc `train.py` để tìm tệp tạo ra, `app.py` để theo đầu vào qua predict. Trong terminal, đối chiếu trường JSON trả về với yêu cầu gửi.
+
 === 5
 @goal Trả đúng mã lỗi khi đầu vào sai
 @goal Viết test API không cần mở server
+## Ví dụ mở đầu
+Một yêu cầu gửi hai đặc trưng khi model cần ba. API nên báo lỗi có ích thay vì trả màn hình lỗi máy chủ.
+
+## Thuật ngữ và cách áp dụng
+- Validation kiểm kiểu, số lượng và giá trị.
+- HTTP 400 phản ánh dữ liệu đầu vào sai.
+- Test client mô phỏng request trong quá trình chạy pytest.
+
 ## Đừng tin đầu vào
 Thiếu trường, sai kiểu, sai số lượng đều phải trả **4xx** kèm thông báo rõ. Để model nhận rác thì hoặc sập (500), hoặc tệ hơn là trả kết quả vô nghĩa mà trông như đúng.
 | Mã | Nghĩa | Ví dụ |
@@ -282,9 +332,20 @@ def test_bad_input(client, body):
 ?? Vì sao phải test cả đầu vào sai?
 => Đó là đường hay bị bỏ quên nhất; test giữ cho lỗi của người gọi luôn ra 400 chứ không thành 500.
 
+## Đọc code và kết quả
+Trong `demo.py`, lần nhập sai đến nhánh 400. Trong `test_app.py`, xác định fixture và những trường hợp parametrize thật sự kiểm.
+
 === 6
 @goal Chạy Flask bằng Gunicorn thay cho server phát triển
 @goal Chọn số worker, timeout và health check
+## Ví dụ mở đầu
+Dịch vụ nhận đồng thời nhiều yêu cầu khi model nạp vài trăm MB. Tăng worker quá mức có thể làm hết RAM.
+
+## Thuật ngữ và cách áp dụng
+- Gunicorn quản lý các worker WSGI.
+- Worker có thể nạp model riêng; chọn số worker từ bộ nhớ và khả năng xử lý tải.
+- Timeout giới hạn tác vụ kẹt.
+
 ## Server phát triển không dành cho production
 `flask run` chỉ để thử trên máy. Khi chạy thật dùng một **WSGI server** như Gunicorn (Linux), phía trước thường có reverse proxy lo HTTPS.
 !fig flow | Đường đi của request
@@ -318,9 +379,20 @@ $$ \text{RAM} \approx N_{\text{worker}} \times (\text{RAM model} + \text{RAM ti�
 ?? Request mất 45 giây mà `--timeout 30` thì sao?
 => Worker bị kill và client nhận lỗi. Việc dài nên đưa vào hàng đợi, API trả mã công việc để hỏi kết quả sau.
 
+## Đọc code và kết quả
+Trong terminal, tìm tham số worker, timeout và cổng. Dùng phản hồi health check để xác nhận dịch vụ trả lời sau khi khởi động.
+
 === 7
 @goal Phân biệt image và container
 @goal Viết Dockerfile tận dụng cache layer
+## Ví dụ mở đầu
+Code chạy trên máy mình nhưng thiếu phiên bản thư viện trên máy khác. Dockerfile mô tả môi trường đóng gói lặp lại.
+
+## Thuật ngữ và cách áp dụng
+- Image là gói bất biến, container là phiên chạy.
+- Layer có thể được dùng lại nếu đầu vào lệnh không đổi.
+- Đặt cài phụ thuộc trước khi copy mã hay thay.
+
 ## Image và container
 **Image** là gói chỉ đọc gồm hệ file, thư viện, code và lệnh khởi động. **Container** là một tiến trình đang chạy từ image đó. Cùng image chạy giống nhau trên laptop, CI và server.
 !fig flow | Vòng đời
@@ -329,13 +401,13 @@ docker build → image
 docker push → registry
 docker run → container
 !end
-~~~py requirements.txt
+~~~text requirements.txt
 flask==3.1.3
 gunicorn==27.0.1
 joblib==1.6.0
 scikit-learn==1.9.1
 ~~~
-~~~py Dockerfile
+~~~dockerfile Dockerfile
 FROM python:3.12-slim
 WORKDIR /app
 
@@ -385,9 +457,19 @@ Bước cài thư viện (lâu nhất) được dùng lại vì đứng **trư�
 ?? `EXPOSE 8000` có tự mở cổng ra máy ngoài không?
 => Không, nó chỉ ghi chú. Phải dùng `-p 8000:8000` khi chạy.
 
+## Đọc code và kết quả
+Đọc Dockerfile cùng `requirements.txt` rồi theo lệnh build và run. Nhìn bước cache để nhận ra sửa app có cần cài lại thư viện không.
+
 === 8
 @goal Giảm dung lượng và bề mặt tấn công của image
 @goal Tách cấu hình và dữ liệu khỏi image
+## Ví dụ mở đầu
+Image chứa cả cache tải package và công cụ biên dịch dù runtime chỉ dùng kết quả build. Có thể cắt phần thừa.
+
+## Thuật ngữ và cách áp dụng
+- Multi-stage build tách công đoạn build và chạy. .dockerignore giới hạn dữ liệu đưa vào.
+- Cấu hình dùng biến môi trường, dữ liệu cần lưu dùng volume.
+
 ## Chọn image nền
 ~~~sh terminal
 docker images python --format '{{.Repository}}:{{.Tag}}  {{.Size}}'
@@ -418,7 +500,7 @@ Phần nặng nhất là thư viện, nên muốn gọn hơn phải bớt phụ 
 | multi-stage build | công cụ biên dịch ở lại stage đầu |
 | chạy bằng user thường | bị chiếm cũng không có quyền root |
 | ghim phiên bản | build lại ra cùng kết quả |
-~~~py .dockerignore
+~~~text .dockerignore
 __pycache__/
 *.pyc
 .git
@@ -426,7 +508,7 @@ __pycache__/
 model.joblib
 metrics.json
 ~~~
-~~~py Dockerfile.multistage
+~~~dockerfile Dockerfile.multistage
 FROM python:3.12-slim AS build
 COPY requirements.txt .
 RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt
@@ -458,9 +540,20 @@ Biến môi trường đổi cấu hình mà không build lại; **volume** gi�
 ?? Vì sao cùng một image nên chạy được cả ở staging lẫn production?
 => Để thứ được test chính là thứ được phát hành; khác nhau chỉ ở cấu hình đưa vào lúc chạy.
 
+## Đọc code và kết quả
+So hai giai đoạn của Dockerfile.multistage và xem chỉ tệp nào được copy sang runtime. Đọc log kích thước và so ảnh cùng chức năng.
+
 === 9
 @goal Chạy API cùng Redis bằng Docker Compose
 @goal Dùng cache và healthcheck đúng cách
+## Ví dụ mở đầu
+API cần Redis. Compose mô tả hai dịch vụ và mạng để API tìm cache bằng tên dịch vụ.
+
+## Thuật ngữ và cách áp dụng
+- Service là tiến trình do Compose quản lý.
+- Healthcheck đo Redis đã sẵn sàng.
+- Cache key nhận dạng đầu vào, TTL giới hạn thời gian kết quả cũ.
+
 ## Nhiều container, một file
 Compose khai báo các service, mạng và thứ tự khởi động. Trong mạng của Compose, service gọi nhau **bằng tên**: API nối tới `redis://redis:6379`.
 !fig flow | Cache phía trước model
@@ -468,7 +561,7 @@ POST /predict
 tìm khoá trong Redis
 trúng: trả luôn || trượt: chạy model, lưu 300 giây
 !end
-~~~py compose.yaml
+~~~yaml compose.yaml
 services:
   api:
     build: .
@@ -529,9 +622,20 @@ $$ t_{\text{trung bình}} = h\,t_{\text{cache}} + (1-h)\,(t_{\text{cache}} + t_{
 ?? Redis chết thì API này ra sao, nên sửa thế nào?
 => Hiện tại sẽ lỗi 500. Nên bắt lỗi kết nối và chạy model bình thường: cache là tối ưu, không phải điều kiện để trả lời.
 
+## Đọc code và kết quả
+Theo `compose.yaml` từ tên dịch vụ đến URL trong `cache_app.py`. Trong terminal, so yêu cầu đầu và lần gọi lại để nhận biết cache hit.
+
 === 10
 @goal Ghi lại mọi lần thí nghiệm để so sánh và tái lập
 @goal Quản phiên bản model và rollback
+## Ví dụ mở đầu
+Hai lần huấn luyện đều cho tệp model.pkl nhưng thông số và dữ liệu khác nhau. Cần xác định bản nào nên phát hành.
+
+## Thuật ngữ và cách áp dụng
+- Experiment tracking lưu tham số, metric và artifact.
+- Model registry ghi định danh cùng trạng thái phát hành.
+- Rollback chọn một phiên bản đã biết.
+
 ## MLOps là gì
 MLOps là đưa kỷ luật kỹ thuật phần mềm vào ML: thứ cần quản không chỉ có **code**, mà cả **dữ liệu** và **model**.
 !fig cycle | Vòng đời model
@@ -607,9 +711,19 @@ production: 2 -> 1
 ?? Vì sao cần lưu mã băm dữ liệu?
 => Cùng code mà dữ liệu đổi thì ra model khác; có mã băm mới biết hai số đo có so được với nhau không.
 
+## Đọc code và kết quả
+Trong `track.py`, lần metric và tệp gắn run. Trong `registry.py`, phân biệt tên phiên bản bất biến với nhãn đang phục vụ.
+
 === 11
 @goal Đặt cổng đánh giá tự động trước khi phát hành
 @goal Phát hành dần và rollback nhanh
+## Ví dụ mở đầu
+Model mới có accuracy cao hơn nhưng vượt giới hạn độ trễ. Không nên tự động lên production chỉ vì một điểm tăng.
+
+## Thuật ngữ và cách áp dụng
+- Pipeline đi từ build đến đánh giá và phát hành.
+- Gate yêu cầu nhiều điều kiện cùng đúng; canary mở một phần lưu lượng và quay lại nếu lỗi tăng.
+
 ## Pipeline của ML
 CI của ML thêm hai thứ: kiểm **dữ liệu** và kiểm **chất lượng model**.
 !fig flow | Từ commit tới production
@@ -671,9 +785,19 @@ cùng một người luôn cùng nhánh: True
 ?? Vì sao chia nhánh theo mã băm của user_id chứ không random mỗi request?
 => Để một người luôn thấy cùng một phiên bản và kết quả đo không bị trộn.
 
+## Đọc code và kết quả
+Trong `gate.py`, đọc điều kiện nào làm job bị chặn. Trong `canary.py`, theo tỷ lệ lưu lượng và tiêu chí dừng.
+
 === 12
 @goal Ghi log và đo chỉ số của API
 @goal Phát hiện dữ liệu lệch bằng PSI
+## Ví dụ mở đầu
+API vẫn trả 200 nhưng điểm số đầu vào đã đổi hẳn sau một tháng. Theo dõi chỉ mã trạng thái chưa đủ.
+
+## Thuật ngữ và cách áp dụng
+- Log có request ID để ghép sự kiện, metric đo lỗi và độ trễ, drift đo phân bố.
+- PSI cộng chênh tỷ lệ nhân log tỷ số theo các bin chung.
+
 ## Ba lớp cần theo dõi
 | Lớp | Chỉ số | Báo động khi |
 | hệ thống | p95 độ trễ, tỉ lệ 5xx, RAM | dịch vụ chậm hoặc lỗi |
@@ -750,3 +874,6 @@ Quy ước hay dùng: dưới 0,1 là ổn, 0,1 đến 0,25 cần xem, trên 0,2
 !! PSI cao không chắc model đã tệ, PSI thấp không bảo đảm model vẫn tốt. Vẫn phải lấy mẫu gán nhãn để đo chất lượng thật, và chỉ train lại khi dữ liệu mới đã được kiểm.
 ?? Nhãn thật đến sau 30 ngày thì theo dõi gì trong lúc chờ?
 => Phân bố đầu vào và dự đoán, tỉ lệ độ tin cậy thấp, phản hồi người dùng và một mẫu nhỏ được gán tay sớm.
+
+## Đọc code và kết quả
+Trong `metrics.py`, lần một yêu cầu qua log và histogram. Trong `drift.py`, so dữ liệu hiện tại với mốc trước khi quyết định rà soát.

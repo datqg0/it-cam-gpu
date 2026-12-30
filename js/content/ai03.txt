@@ -1,6 +1,14 @@
 === 1
 @goal Hiểu BPE học từ vựng bằng cách gộp cặp thường gặp
 @goal Ước lượng chi phí token của tiếng Việt
+## Ví dụ mở đầu
+Cùng gửi 100 ký tự, câu có dấu tiếng Việt có thể dùng số token khác câu tiếng Anh và làm chi phí đổi.
+
+## Thuật ngữ và cách áp dụng
+- Token là đơn vị mà mô hình nhận.
+- BPE đếm các cặp đang đứng cạnh nhau rồi gộp cặp phổ biến, lặp để xây từ vựng.
+- Byte UTF-8 là đơn vị lưu ký tự và có thể là điểm xuất phát của tokenizer.
+
 ## Từ chữ đến số
 Model chỉ đọc số. Tokenizer cắt văn bản thành **token** (từ, mảnh từ hoặc byte) rồi tra ID.
 !fig flow | Đường đi của một câu
@@ -61,9 +69,20 @@ $$ \text{chi phí} \approx \frac{\text{số token vào}\times p_{in} + \text{s�
 ?? Vì sao đo độ dài ngữ cảnh bằng số ký tự là sai?
 => Model tính theo token; tỉ lệ token/ký tự thay đổi theo ngôn ngữ và loại văn bản. Hãy đếm bằng đúng tokenizer của model.
 
+## Đọc code và kết quả
+Trong `bpe.py`, theo dõi một lần gộp trước khi đọc danh sách cuối. `bytes_vi.py` đếm byte, nên xem đó là minh họa biểu diễn chứ chưa phải số token của một mô hình.
+
 === 2
 @goal Hiểu embedding là phép tra bảng
 @goal Tính tham số tiết kiệm khi weight tying
+## Ví dụ mở đầu
+Token có mã 7 cần đi vào mạng dưới dạng vector. Ta lấy hàng thứ 7 trong một bảng đã học.
+
+## Thuật ngữ và cách áp dụng
+- Embedding dùng ID làm chỉ số hàng.
+- Lớp đầu ra cần một bảng chiều tương ứng để cho điểm từng token.
+- Weight tying dùng chung tham số cho hai vị trí để giảm số tham số.
+
 ## Bảng tra
 Ma trận $\mathbf E\in\mathbb R^{V\times D}$; token $i$ lấy hàng thứ $i$:
 $$ \mathbf x = \mathbf E[i] = \mathrm{onehot}(i)^\top \mathbf E $$
@@ -93,9 +112,19 @@ Token dùng trong ngữ cảnh giống nhau sẽ có vector gần nhau. Đây l�
 ?? Thêm 10 token đặc biệt mới thì phải làm gì với ma trận embedding?
 => Mở rộng thêm hàng (resize), khởi tạo hàng mới và cho phép huấn luyện chúng; nếu tie thì lớp ra đổi theo.
 
+## Đọc code và kết quả
+Trong `tying.py`, xem bảng được dùng khi tra đầu vào và khi chiếu đầu ra. Đối chiếu shape logits với kích thước từ vựng.
+
 === 3
 @goal Viết được công thức attention và shape từng bước
 @goal Giải thích vì sao chia √dₖ
+## Ví dụ mở đầu
+Từ “nó” trong một câu có thể cần chú ý mạnh đến danh từ đứng trước. Ta muốn biến mức phù hợp thành trọng số cộng bằng 1.
+
+## Thuật ngữ và cách áp dụng
+- Query là vector hỏi, key là vector đem so, value là thông tin đem gộp.
+- Nhân Q với K chuyển vị, chia cho căn chiều key, dùng softmax theo hàng rồi nhân với V.
+
 ## Ý tưởng
 Mỗi token phát ra một **query** (tôi cần gì), một **key** (tôi có gì) và một **value** (nội dung gửi đi).
 $$ \mathrm{Attention}(Q,K,V) = \mathrm{softmax}\!\Big(\frac{QK^\top}{\sqrt{d_k}}\Big)V $$
@@ -140,9 +169,20 @@ dk=1024 std(q·k)= 32.22 | max prob: không chia 0.97, có chia 0.36
 ?? Softmax được lấy theo chiều nào?
 => Theo chiều key (chiều cuối), để mỗi query phân bổ tổng trọng số 1 lên các key.
 
+## Đọc code và kết quả
+Trong `attention.py`, tìm ba phép liên tiếp trên. Đọc từng hàng trọng số như phân bố trên các token mà vị trí đó có thể nhìn.
+
 === 4
 @goal Dựng được causal mask
 @goal Phân biệt teacher forcing khi train và sinh tuần tự khi dùng
+## Ví dụ mở đầu
+Khi học dự đoán từ thứ tư, mạng phải chỉ nhìn ba từ trước. Trong batch ta vẫn muốn tính mọi vị trí cùng lúc.
+
+## Thuật ngữ và cách áp dụng
+- Causal mask khóa các ô ở phía tương lai của ma trận điểm.
+- Gán điểm âm vô cực trước softmax để trọng số ở ô bị khóa bằng 0.
+- Lúc sinh, mỗi token mới phụ thuộc tiền tố đã sinh.
+
 ## Không được nhìn tương lai
 Vị trí $t$ chỉ được nhìn vị trí $\le t$. Cộng $-\infty$ vào các ô phía trên đường chéo **trước** softmax.
 $$ M_{ij} = \begin{cases} 0 & j \le i \\ -\infty & j > i \end{cases}, \qquad A = \mathrm{softmax}\Big(\frac{QK^\top}{\sqrt{d_k}} + M\Big) $$
@@ -183,9 +223,20 @@ Dùng KV cache để không tính lại
 ?? Vì sao cộng −∞ trước softmax thay vì gán 0 sau softmax?
 => Gán 0 sau softmax làm tổng mỗi hàng nhỏ hơn 1 và thông tin tương lai đã ảnh hưởng tới mẫu số.
 
+## Đọc code và kết quả
+Trong `mask.py`, đọc hình tam giác trước và sau che. Kiểm tra những ô trên đường chéo tương ứng với tương lai có trọng số 0.
+
 === 5
 @goal Chia head đúng shape
 @goal So sánh MHA, MQA, GQA về kích thước KV cache
+## Ví dụ mở đầu
+Mô hình có 32 đầu hỏi. Nếu dùng 8 đầu key/value, bốn đầu hỏi có thể chia sẻ một cặp key/value.
+
+## Thuật ngữ và cách áp dụng
+- Head là một nhánh attention.
+- MHA dùng đầu KV riêng, MQA dùng một đầu KV, GQA chia Q thành nhóm.
+- Số đầu KV giảm bao nhiêu thì phần cache tính theo đầu giảm tương ứng.
+
 ## Nhiều head
 Thay vì một phép attention $D$ chiều, chia thành $H$ head mỗi head $d_h = D/H$, chạy song song rồi nối lại và nhân $W_O$.
 $$ \mathrm{head}_h = \mathrm{Attention}(XW_Q^h, XW_K^h, XW_V^h) $$
@@ -223,9 +274,20 @@ MQA   : 0.134 GB cho một chuỗi 8192 token (BF16)
 ?? D = 4096, 32 head thì mỗi head bao nhiêu chiều?
 => $4096/32 = 128$.
 
+## Đọc code và kết quả
+Trong `kv_heads.py`, giữ nguyên số token và số chiều mỗi đầu rồi so bộ nhớ từng cấu hình. Đọc số đầu KV làm biến thay đổi chính.
+
 === 6
 @goal Hiểu vì sao cần thông tin vị trí
 @goal Giải thích RoPE là phép quay
+## Ví dụ mở đầu
+Hai câu đổi chỗ chủ ngữ và tân ngữ có cùng tập từ nhưng khác nghĩa. Attention cần thông tin thứ tự.
+
+## Thuật ngữ và cách áp dụng
+- Mã vị trí đưa vị trí vào phép tính.
+- RoPE chia tọa độ thành cặp rồi xoay từng cặp theo góc phụ thuộc vị trí và tần số.
+- Tích Q·K sau xoay mang thông tin về độ lệch vị trí.
+
 ## Attention không biết thứ tự
 Đảo thứ tự token (không có mask/vị trí) thì đầu ra chỉ đảo theo. Cần tiêm vị trí.
 | Cách | Tiêm ở đâu | Đặc điểm |
@@ -264,9 +326,20 @@ m=100 n=103 → điểm -0.841964
 ?? RoPE áp lên q, k hay cả v?
 => Chỉ q và k: vị trí ảnh hưởng tới việc chú ý vào đâu, không đổi nội dung được gửi đi.
 
+## Đọc code và kết quả
+Trong `rope.py`, tìm bước tách cặp, tính sin/cos rồi ghép. So độ dài vector trước và sau để kiểm phép xoay.
+
 === 7
 @goal Hiểu vì sao kéo dài ngữ cảnh RoPE bị hỏng
 @goal Phân biệt Position Interpolation, NTK-aware và YaRN
+## Ví dụ mở đầu
+Một mô hình học với chuỗi 4.096 token giờ phải đọc 16.384 token. Các góc vị trí có thể ra ngoài vùng từng gặp.
+
+## Thuật ngữ và cách áp dụng
+- Nội suy vị trí nén chỉ số mới về khoảng cũ.
+- Đổi tần số tác động khác nhau lên các cặp tọa độ.
+- YaRN điều chỉnh theo dải tần để cân bằng chi tiết gần và phạm vi xa.
+
 ## Vấn đề
 Model train tới $L$ token, khi dùng $sL$ token thì góc quay $p\theta_i$ ở các cặp chiều chậm đạt giá trị chưa từng thấy.
 ## Ba cách sửa
@@ -303,9 +376,20 @@ Cặp đầu (nhanh) giữ tỉ lệ 1, cặp cuối (chậm) tiến tới $1/s$
 ?? Đổi từ 8K lên 32K thì hệ số s bằng bao nhiêu?
 => $s = 4$.
 
+## Đọc code và kết quả
+Trong `yarn.py`, đọc vị trí và tần số nào được dùng ở từng phương án. So góc hoặc bước góc ở hai đầu dải để thấy mức điều chỉnh.
+
 === 8
 @goal Mô tả MLP position-wise
 @goal Đếm tham số của một block Transformer
+## Ví dụ mở đầu
+Attention vừa gom thông tin giữa các từ. Khối sau đó cần biến đổi riêng vector tại từng vị trí.
+
+## Thuật ngữ và cách áp dụng
+- MLP là mạng nhỏ áp dụng chung trọng số cho từng token.
+- SwiGLU có hai phép chiếu lên, nhân nhánh giá trị với nhánh cổng rồi chiếu về.
+- Đếm số hàng nhân cột của từng ma trận.
+
 ## MLP xử lý từng vị trí
 Attention trộn thông tin **giữa** các token; MLP biến đổi **từng** token độc lập.
 !fig flow | Một block Decoder Pre-Norm
@@ -336,9 +420,21 @@ MLP chiếm phần lớn tham số, nên MoE nhân bản đúng phần này.
 ?? Vì sao bỏ hết MLP thì model yếu hẳn?
 => Attention chủ yếu là tổ hợp tuyến tính các value; phần biến đổi phi tuyến và lưu nhiều "tri thức" nằm ở MLP.
 
+## Đọc code và kết quả
+Trong `block_params.py`, so tổng tham số khi có hai hay ba ma trận. Kiểm chiều ẩn đi kèm từng lựa chọn trước khi kết luận phương án nào lớn hơn.
+
 === 9
 @goal Giải thích KV cache bỏ được phép tính nào
 @goal Tính dung lượng cache theo batch và độ dài
+## Ví dụ mở đầu
+Sau khi có 1.000 token tiền tố, token thứ 1.001 vẫn cần đọc key và value của 1.000 token cũ.
+
+## Thuật ngữ và cách áp dụng
+- Prefill xử lý prompt ban đầu.
+- Decode thêm token mới.
+- KV cache lưu key/value cũ để khỏi chiếu lại.
+- Nhân hai loại K/V với số lớp, số token, chiều KV và byte mỗi giá trị.
+
 ## Vấn đề khi sinh
 Ở bước $t$, key và value của $t-1$ token trước không đổi. Cache lại, mỗi bước chỉ tính q, k, v cho token mới.
 !fig compare | Số token phải qua phép chiếu ở mỗi bước
@@ -373,9 +469,20 @@ T=131072 batch= 8:   137.44 GB
 ?? Sinh token mới thì attention vẫn tốn bao nhiêu theo độ dài T?
 => $O(T)$ mỗi bước: 1 query đọc $T$ key/value đã cache.
 
+## Đọc code và kết quả
+Trong `kv_mem.py`, tìm các thừa số về đầu KV và dtype. Đối chiếu đơn vị dung lượng và xem tăng số token làm cache tăng tuyến tính.
+
 === 10
 @goal Hiểu nút thắt HBM của attention ngây thơ
 @goal Nắm ý tưởng chia ô và softmax trực tuyến
+## Ví dụ mở đầu
+Một ma trận attention dài có thể tốn bộ nhớ chỉ để lưu điểm trung gian. Ta muốn kết quả softmax mà không lưu toàn bảng.
+
+## Thuật ngữ và cách áp dụng
+- FlashAttention chia dữ liệu thành khối.
+- Online softmax giữ cực đại và tổng mũ tích lũy.
+- Khi gặp cực đại mới, đổi tỷ lệ phần đã tính trước khi cộng khối mới.
+
 ## Nút thắt là bộ nhớ
 Ghi ma trận $T\times T$ ra HBM rồi đọc lại tốn thời gian hơn chính phép nhân.
 !fig flow | FlashAttention giữ mọi thứ trung gian trong SRAM trên chip
@@ -412,9 +519,20 @@ theo khối: -0.11219046 | một lần: -0.11219046
 ?? FlashAttention có làm giảm số phép nhân không?
 => Không. Nó giảm lượng dữ liệu đi qua HBM.
 
+## Đọc code và kết quả
+Trong `online_softmax.py`, tìm hai biến tích lũy và bước hiệu chỉnh khi cực đại đổi. So đầu ra với softmax thông thường, chấp nhận sai số làm tròn nhỏ.
+
 === 11
 @goal So sánh cửa sổ trượt, attention thưa và state space
 @goal Biết đánh đổi của từng cách
+## Ví dụ mở đầu
+Mỗi token chỉ cần 128 token đứng trước thay vì toàn bộ 8.192 token. Khối lượng chấm điểm có thể giảm đáng kể.
+
+## Thuật ngữ và cách áp dụng
+- Full attention có khoảng T² cặp.
+- Sliding window xét khoảng T·w cặp với cửa sổ w.
+- Sparse attention giữ mẫu kết nối chọn lọc, mô hình trạng thái truyền một bộ nhớ nén theo chuỗi.
+
 ## Cắt chi phí O(T²)
 !fig compare | Ba hướng
 # Sliding Window
@@ -447,9 +565,20 @@ tầm nhìn lý thuyết: 131041
 ?? Mô hình state space nhớ quá khứ ở đâu?
 => Trong trạng thái ẩn kích thước cố định, không lưu toàn bộ key/value.
 
+## Đọc code và kết quả
+Trong `window.py`, đối chiếu số cặp ở cùng chiều dài. Khi đọc tỷ lệ tiết kiệm, kiểm các token đầu chuỗi có cửa sổ ngắn hơn không.
+
 === 12
 @goal Ghép các mảnh thành một mô hình decoder-only
 @goal Hiểu temperature, top-k, top-p
+## Ví dụ mở đầu
+Sau câu “Hôm nay trời”, mô hình cần chọn một token và đưa nó trở lại làm đầu vào.
+
+## Thuật ngữ và cách áp dụng
+- Decoder ghép embedding, attention có mặt nạ, MLP và phép chiếu từ vựng.
+- Khi huấn luyện, so logits với nhãn dịch một vị trí.
+- Khi sinh, temperature và top-k điều chỉnh phân bố dùng để lấy mẫu.
+
 ## Sơ đồ toàn bộ
 !fig flow | Decoder-only LLM
 token IDs (B, T)
@@ -489,3 +618,6 @@ top-p 0,9 giữ 3 token
 ~~~
 ?? temperature tiến về 0 thì tương đương cách sinh nào?
 => Greedy: luôn chọn token xác suất cao nhất.
+
+## Đọc code và kết quả
+Trong `sampling.py`, đọc thứ tự đổi temperature, lọc và lấy mẫu. So số lựa chọn còn lại và xem tại sao lấy mẫu có thể cho kết quả khác giữa hai lần.

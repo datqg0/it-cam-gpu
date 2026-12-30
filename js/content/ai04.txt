@@ -1,6 +1,14 @@
 === 1
 @goal Biến ảnh thành chuỗi patch và tính số token
 @goal Vẽ được luồng của ViT
+## Ví dụ mở đầu
+Cắt ảnh 224×224 thành ô 16×16 tạo lưới 14×14. Transformer sẽ đọc 196 ô như một chuỗi.
+
+## Thuật ngữ và cách áp dụng
+- Patch là ô ảnh.
+- Chia chiều cao và rộng cho cạnh patch để đếm token.
+- Mỗi patch được dàn phẳng gồm các pixel ở mọi kênh rồi chiếu thành embedding.
+
 ## Ảnh thành chuỗi
 Cắt ảnh $H\times W$ thành ô $P\times P$, duỗi mỗi ô rồi chiếu tuyến tính thành một vector.
 $$ N = \frac{H}{P}\cdot\frac{W}{P}, \qquad \text{vector một patch: } P^2 C \to D $$
@@ -37,9 +45,20 @@ shape chuỗi patch: (196, 768)
 ?? Ảnh 384×384, patch 16 cho mấy token?
 => $(384/16)^2 = 576$.
 
+## Đọc code và kết quả
+Trong `patches.py`, theo shape qua từng phép đổi trục và reshape. Kiểm số patch khớp phép nhân 14×14 cho kích thước ví dụ.
+
 === 2
 @goal Kể được inductive bias của CNN
 @goal Chọn CNN hay ViT theo lượng dữ liệu
+## Ví dụ mở đầu
+Một cạnh của vật thể có thể nằm ở góc trái hoặc phải ảnh. Bộ lọc trượt giống nhau vẫn có thể nhận ra cạnh ấy.
+
+## Thuật ngữ và cách áp dụng
+- Inductive bias là giả định có sẵn trong kiến trúc.
+- Convolution dùng chung bộ lọc trên vùng lân cận.
+- Attention cho các token so nhau rộng hơn, chi phí full attention tăng theo bình phương số token.
+
 ## Inductive bias
 CNN gắn sẵn hai giả định: **cục bộ** (pixel gần nhau liên quan) và **tịnh tiến đẳng biến** (vật dịch đi thì đặc trưng dịch theo).
 $$ \text{receptive field sau } L \text{ lớp } k\times k \text{ (stride 1)} = 1 + L(k-1) $$
@@ -76,9 +95,19 @@ conv 7×7 thường: 451584 | depthwise + pointwise: 13920 | giảm 32.4 lần
 ?? Vì sao đảo vị trí các patch làm CNN khổ hơn ViT?
 => CNN dựa vào quan hệ lân cận. ViT xem patch như tập token, chỉ biết vị trí qua position embedding.
 
+## Đọc code và kết quả
+Trong `conv_cost.py`, giữ cùng kích thước ảnh khi so phép tính. Đọc các giả định về kernel và số kênh trước khi áp kết luận cho kiến trúc khác.
+
 === 3
 @goal Hiểu học tương phản trên cặp ảnh–chữ
 @goal Viết được InfoNCE hai chiều
+## Ví dụ mở đầu
+Một ảnh chó có hai mô tả: “một con chó” và “một chiếc xe”. Ta muốn điểm ghép với câu đầu lớn hơn.
+
+## Thuật ngữ và cách áp dụng
+- Contrastive learning kéo các cặp đúng lại gần.
+- Tính điểm từng ảnh với từng câu, dùng temperature để điều chỉnh độ sắc rồi tính cross-entropy theo cặp đúng.
+
 ## Ý tưởng
 Trong batch $N$ cặp, kéo ảnh $i$ lại gần chữ $i$, đẩy xa mọi chữ khác.
 !fig matrix | Ma trận tương đồng: đường chéo là cặp đúng
@@ -114,9 +143,20 @@ Viết các câu "ảnh một con mèo", "ảnh một con chó", chọn câu có
 ?? Batch N = 256 thì mỗi ảnh có bao nhiêu negative?
 => 255.
 
+## Đọc code và kết quả
+Trong `infonce.py`, tìm điểm nằm trên đường chéo rồi đọc loss theo hàng và cột. Xem vì sao điểm của cặp sai vẫn làm thay đổi loss.
+
 === 4
 @goal So sánh loss của SigLIP với CLIP
 @goal Vẽ cách ghép encoder ảnh vào LLM
+## Ví dụ mở đầu
+Bộ mã hóa trả 256 chiều cho một ô ảnh, còn LLM nhận 768 chiều. Cần một phép biến đổi để nối hai phần.
+
+## Thuật ngữ và cách áp dụng
+- Projector học phép đổi chiều của token ảnh.
+- SigLIP dùng mục tiêu sigmoid trên từng cặp ảnh–chữ.
+- Khi ghép mô hình, có thể học projector trước rồi mới tinh chỉnh các phần khác.
+
 ## SigLIP
 Thay softmax trên cả hàng bằng **sigmoid cho từng cặp**:
 $$ \mathcal L = -\frac1N\sum_{i,j}\log\sigma\big(z_{ij}(t\,s_{ij}+b)\big), \quad z_{ij} = \begin{cases}+1 & i=j\\-1 & i\ne j\end{cases} $$
@@ -147,9 +187,20 @@ chuỗi đưa vào LLM: (596, 4096)
 ?? Vì sao cần projector mà không đưa thẳng đặc trưng ảnh vào LLM?
 => Số chiều và phân bố của hai không gian khác nhau; projector học phép "phiên dịch".
 
+## Đọc code và kết quả
+Trong `projector.py`, đọc shape đầu vào và đầu ra. Số token ảnh giữ nguyên qua phép chiếu, còn số đặc trưng mỗi token thay đổi.
+
 === 5
 @goal Hiểu vì sao ảnh tài liệu cần độ phân giải cao
 @goal Tính token ảnh của cách chia ô
+## Ví dụ mở đầu
+Một ảnh trang hóa đơn có chữ nhỏ. Thu cả trang về một ảnh nhỏ có thể làm mất số tiền cần đọc.
+
+## Thuật ngữ và cách áp dụng
+- Tile là ô cắt ở độ phân giải hữu ích.
+- Đếm số ô theo hai chiều rồi cộng token của các ô và ảnh tổng thể nếu có.
+- OCR là đọc chữ trong ảnh, nên độ chi tiết quan trọng.
+
 ## Một kích thước không đủ
 Thu trang A4 về 336×336 thì chữ nhoè. **AnyRes/tiling**: chia ảnh lớn thành các ô chuẩn, mã hoá từng ô, kèm một ảnh thu nhỏ toàn cảnh.
 !fig matrix | Lưới 2 × 2 ô cộng một ảnh tổng quan
@@ -179,9 +230,20 @@ gộp 2×2 token (pixel shuffle): còn 720
 ?? Vì sao số token ảnh làm chậm cả việc sinh chữ?
 => Chúng nằm trong ngữ cảnh: prefill lâu hơn và KV cache lớn hơn.
 
+## Đọc code và kết quả
+Trong `tiles.py`, đổi kích thước ảnh và quan sát số ô hoặc token. Đọc chỗ làm tròn lên để không bỏ phần sát mép.
+
 === 6
 @goal Viết công thức thêm nhiễu một bước
 @goal Hiểu mạng học đoán nhiễu
+## Ví dụ mở đầu
+Nếu cho thêm nhiễu từng bước vào một ảnh, đến cuối ảnh gần như không còn nhận ra. Mô hình học cách đi ngược quá trình.
+
+## Thuật ngữ và cách áp dụng
+- Phương sai nhiễu mỗi bước là β.
+- Nhân các hệ số giữ tín hiệu để được α tích lũy.
+- Nhân ảnh với căn phần giữ và nhiễu với căn phần còn lại.
+
 ## Quá trình thuận
 Thêm dần nhiễu Gauss. Nhờ cộng Gauss, nhảy thẳng tới bước $t$ được:
 $$ x_t = \sqrt{\bar\alpha_t}\,x_0 + \sqrt{1-\bar\alpha_t}\,\epsilon, \qquad \bar\alpha_t = \prod_{s=1}^t (1-\beta_s) $$
@@ -218,9 +280,19 @@ t=999 ᾱ=0.0000 tương quan với x0 = 0.008
 ?? Ở bước cuối, x_T gần phân bố nào?
 => Gauss chuẩn $\mathcal N(0, I)$, nên lúc sinh có thể bắt đầu từ nhiễu ngẫu nhiên.
 
+## Đọc code và kết quả
+Trong `forward_diffusion.py`, nhận ra hai hệ số đi trước ảnh và nhiễu. Đọc kết quả qua các mốc thời gian để kiểm tín hiệu giảm dần.
+
 === 7
 @goal Phân biệt DDPM và DDIM
 @goal Dùng công thức CFG
+## Ví dụ mở đầu
+Bạn muốn tạo ảnh “mèo trên ghế”, nhưng tăng mức bám câu mô tả quá cao có thể làm ảnh thiếu tự nhiên.
+
+## Thuật ngữ và cách áp dụng
+- DDIM cho phép chọn lịch lấy mẫu với ít bước hơn.
+- Classifier-free guidance lấy dự đoán không điều kiện làm gốc, rồi cộng phần chênh với dự đoán có điều kiện nhân hệ số.
+
 ## DDIM: ít bước hơn
 Trước hết ước lượng ảnh sạch, rồi nhảy tới mức nhiễu thấp hơn, tất định:
 $$ \hat x_0 = \frac{x_t - \sqrt{1-\bar\alpha_t}\,\hat\epsilon}{\sqrt{\bar\alpha_t}}, \qquad x_{s} = \sqrt{\bar\alpha_s}\,\hat x_0 + \sqrt{1-\bar\alpha_s}\,\hat\epsilon $$
@@ -255,9 +327,20 @@ w=7.5 : [ 2.45 -1.4 ]
 ?? w = 0 cho kết quả gì?
 => Sinh vô điều kiện, bỏ qua prompt.
 
+## Đọc code và kết quả
+Trong `cfg.py`, so đầu ra tại các giá trị hệ số. Xác định khi nào chỉ còn dự đoán gốc, khi nào bằng dự đoán có điều kiện và khi nào đi xa hơn.
+
 === 8
 @goal Giải thích vì sao khuếch tán trong không gian ẩn rẻ hơn
 @goal Kể ba thành phần của Latent Diffusion
+## Ví dụ mở đầu
+Làm việc trực tiếp trên ảnh 512×512 tốn nhiều vị trí. Ta có thể nén ảnh trước khi khử nhiễu.
+
+## Thuật ngữ và cách áp dụng
+- Latent là biểu diễn nén do bộ mã hóa học.
+- Diffusion chạy trong latent.
+- Cross-attention dùng thông tin văn bản để điều kiện hóa quá trình, rồi bộ giải mã đưa latent trở lại ảnh.
+
 ## Nén trước, khuếch tán sau
 VAE nén ảnh $512\times512\times3$ thành latent $64\times64\times4$:
 $$ \frac{512\times512\times3}{64\times64\times4} = 48 $$
@@ -285,9 +368,20 @@ Query lấy từ latent ảnh, key và value lấy từ văn bản: mỗi vùng 
 ?? Huấn luyện diffusion trong Latent Diffusion diễn ra trên dữ liệu nào?
 => Trên latent do VAE encoder (đóng băng) tạo ra.
 
+## Đọc code và kết quả
+Trong `latent.py`, so số phần tử trước và sau nén. Phân biệt tỷ lệ giảm kích thước biểu diễn với mức cải thiện chất lượng hình.
+
 === 9
 @goal Hiểu flow matching học trường vận tốc
 @goal Thấy vì sao đường thẳng cần ít bước
+## Ví dụ mở đầu
+Một điểm nhiễu ở 0 cần đi đến điểm dữ liệu 10. Trên đường thẳng, vận tốc không đổi đưa nó đến đích.
+
+## Thuật ngữ và cách áp dụng
+- Flow matching học trường vận tốc.
+- Lấy mẫu vị trí trung gian theo thời gian, dùng chênh lệch điểm cuối và điểm đầu làm vận tốc mục tiêu ở ví dụ tuyến tính.
+- Euler cộng vận tốc nhân bước thời gian.
+
 ## Nối nhiễu với dữ liệu bằng đường thẳng
 $$ x_t = (1-t)\,x_0 + t\,x_1, \qquad x_0\sim\mathcal N(0,I),\ x_1 \sim \text{dữ liệu} $$
 $$ \mathcal L = \mathbb E\,\lVert v_\theta(x_t,t) - (x_1 - x_0)\rVert^2 $$
@@ -332,9 +426,20 @@ for steps in (1, 4, 16, 64):
 ?? Mục tiêu hồi quy của rectified flow là gì?
 => Vận tốc $x_1 - x_0$ tại điểm nội suy $x_t$.
 
+## Đọc code và kết quả
+Trong `flow_euler.py`, theo dõi cập nhật của x ở từng bước. So vị trí cuối với đích và xem tác động của bước lớn khi vận tốc thay đổi.
+
 === 10
 @goal Mô tả DiT và adaLN
 @goal Ước lượng token cho ảnh và video
+## Ví dụ mở đầu
+Một clip 16 khung hình có thể có số token gấp nhiều lần ảnh đơn. Chi phí còn phụ thuộc cách chia ô theo thời gian.
+
+## Thuật ngữ và cách áp dụng
+- DiT dùng Transformer để xử lý các token latent.
+- Tubelet gom nhiều pixel và khung thành một token.
+- Đếm số ô theo thời gian, cao và rộng rồi nhân lại.
+
 ## Thay UNet bằng Transformer
 !fig flow | Diffusion Transformer
 latent nhiễu
@@ -362,9 +467,19 @@ Vì số cặp tăng bình phương, video hay tách attention **không gian** v
 ?? Ưu điểm chính của DiT so với UNet khi mở rộng?
 => Kiến trúc đồng nhất, tăng độ sâu/rộng theo quy luật quen thuộc của Transformer và dùng được hạ tầng song song sẵn có.
 
+## Đọc code và kết quả
+Trong `video_tokens.py`, kiểm chiều nào đã được nén trước khi nhân. Đọc sự thay đổi số token khi tăng số khung hoặc kích thước ô.
+
 === 11
 @goal Tính kích thước mel-spectrogram
 @goal Phân biệt Whisper và audio codec
+## Ví dụ mở đầu
+Một tiếng còi xuất hiện nửa giây giữa đoạn ghi âm. Ta cần nhìn cả thời điểm và dải tần của nó.
+
+## Thuật ngữ và cách áp dụng
+- Chia sóng thành cửa sổ chồng nhau, biến từng cửa sổ thành phổ, rồi gộp theo dải mel.
+- Hop là bước dịch giữa hai cửa sổ và ảnh hưởng số cột theo thời gian.
+
 ## Từ sóng âm đến phổ
 !fig flow | Tiền xử lý
 sóng âm 16 kHz
@@ -399,9 +514,20 @@ Mã rời rạc của codec cho phép LLM "đọc và viết" âm thanh như tok
 ?? Tần số lấy mẫu 16 kHz giữ được âm tới tần số nào?
 => 8 kHz (Nyquist).
 
+## Đọc code và kết quả
+Trong `mel.py`, đối chiếu sample rate, hop và số khung. Đọc chiều nào là thời gian, chiều nào là dải mel trong kết quả.
+
 === 12
 @goal Hiểu FID và CLIPScore đo gì
 @goal Biết kiểm lỗi thị giác ngoài chỉ số
+## Ví dụ mở đầu
+Hai bộ ảnh đều nhìn đẹp, nhưng một bộ ít đa dạng hơn. Ta cần đo cả phân bố ảnh và độ khớp lời mô tả.
+
+## Thuật ngữ và cách áp dụng
+- FID so trung bình và hiệp phương sai của đặc trưng hai tập ảnh.
+- CLIPScore đo độ khớp ảnh–chữ qua embedding.
+- FID thấp thường tốt hơn trong cùng quy trình đo.
+
 ## FID
 So hai phân bố đặc trưng (thật và sinh) xấp xỉ bằng Gauss:
 $$ \mathrm{FID} = \lVert\mu_r-\mu_g\rVert^2 + \mathrm{Tr}\big(\Sigma_r + \Sigma_g - 2(\Sigma_r\Sigma_g)^{1/2}\big) $$
@@ -437,3 +563,6 @@ thiên lệch và nội dung cấm
 !end
 ?? Model chỉ sinh đúng một ảnh đẹp khớp prompt: chỉ số nào phát hiện?
 => FID (phân bố thiếu đa dạng). CLIPScore vẫn cao.
+
+## Đọc code và kết quả
+Trong `fid.py`, xác định các thống kê của hai tập và xem trường hợp hai phân bố giống nhau. So các điểm chỉ khi cách trích đặc trưng và tập đo giống nhau.

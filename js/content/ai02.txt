@@ -1,6 +1,14 @@
 === 1
 @goal Hiểu vì sao phương sai tín hiệu nổ hoặc tắt theo độ sâu
 @goal Áp dụng đúng khởi tạo Xavier và He
+## Ví dụ mở đầu
+Cho cùng một dữ liệu đi qua 30 lớp. Nếu phương sai nhân đôi ở mỗi lớp, tín hiệu nhanh chóng tăng vượt kiểm soát.
+
+## Thuật ngữ và cách áp dụng
+- Phương sai đo mức phân tán.
+- Fan-in và fan-out là số kết nối vào và ra.
+- Xavier cân bằng hai phía, còn He chọn mức phương sai phù hợp với việc ReLU loại phần âm.
+
 ## Bài toán
 Một lớp $y = \sum_{i=1}^{n_{in}} w_i x_i$ với $w, x$ độc lập, trung bình 0:
 $$ \mathrm{Var}(y) = n_{in}\,\mathrm{Var}(w)\,\mathrm{Var}(x) $$
@@ -41,9 +49,19 @@ $$ \sigma_{\text{res}} = \frac{0.02}{\sqrt{2L}} $$
 ?? Vì sao khởi tạo mọi trọng số bằng 0 là hỏng?
 => Mọi neuron trong một lớp nhận cùng gradient và mãi giống hệt nhau (không phá được đối xứng).
 
+## Đọc code và kết quả
+Trong `init.py`, đọc cách tạo trọng số rồi truyền qua các lớp. So độ phân tán ở các độ sâu để phát hiện tín hiệu tắt hoặc nổ.
+
 === 2
 @goal Chỉ ra mỗi loại norm lấy thống kê theo chiều nào
 @goal Giải thích vì sao LLM chọn RMSNorm
+## Ví dụ mở đầu
+Một batch gồm hai câu, mỗi token có bốn đặc trưng. Ta có thể chuẩn hóa theo chiều batch hoặc riêng trong từng token.
+
+## Thuật ngữ và cách áp dụng
+- BatchNorm dùng thống kê theo batch, LayerNorm lấy trung bình và phương sai trên đặc trưng của từng mẫu.
+- RMSNorm lấy căn trung bình bình phương, bỏ bước trừ trung bình.
+
 ## Chuẩn hoá theo chiều nào
 Với tensor $(B, T, D)$:
 !fig matrix | Ví dụ 3 mẫu × 4 đặc trưng: BatchNorm tính theo cột, LayerNorm theo hàng
@@ -80,9 +98,20 @@ Hai hàng khác nhau 100 lần cho cùng kết quả: norm khử thang đo.
 ?? Batch size 1 khi suy luận thì BatchNorm làm gì?
 => Dùng running mean/var lưu từ lúc train. Quên chuyển `model.eval()` thì nó tính từ đúng một mẫu và cho kết quả sai.
 
+## Đọc code và kết quả
+Trong `rmsnorm.py`, xem chiều xuất hiện trong mean và nơi thêm epsilon. So shape đầu ra với đầu vào và để ý RMS gần 1 dù trung bình không nhất thiết bằng 0.
+
 === 3
 @goal Vẽ được hai kiểu block và đường gradient
 @goal Giải thích vì sao Pre-Norm dễ huấn luyện mạng sâu
+## Ví dụ mở đầu
+Ở mạng 48 lớp, ta muốn tín hiệu gradient đến được lớp đầu mà không bị bóp qua 48 lần chuẩn hóa.
+
+## Thuật ngữ và cách áp dụng
+- Residual là nhánh cộng đầu vào cũ.
+- Pre-Norm đưa norm vào nhánh biến đổi trước phép cộng.
+- Post-Norm đặt norm sau phép cộng, nên gradient đi qua norm ở cả đường tắt.
+
 ## Hai cách đặt norm
 $$ \text{Post-Norm: } y = \mathrm{Norm}(x + F(x)) \qquad \text{Pre-Norm: } y = x + F(\mathrm{Norm}(x)) $$
 !fig compare | Khác nhau ở chỗ Norm nằm trên hay ngoài đường tắt
@@ -132,9 +161,21 @@ lớp 48: RMS Pre = 4.60 | RMS Post = 1.00
 ?? Block Pre-Norm có F(x) ≈ 0 thì đầu ra là gì?
 => Gần đúng bằng đầu vào: mạng sâu khởi đầu như hàm đồng nhất.
 
+## Đọc code và kết quả
+Trong `prenorm.py`, tìm vị trí chuẩn hóa trong từng khối. So chuẩn gradient của đầu vào giữa hai cách ở cùng độ sâu.
+
 === 4
 @goal Viết công thức ReLU, GELU, SiLU, SwiGLU
 @goal Tính đúng kích thước ẩn của SwiGLU
+## Ví dụ mở đầu
+Một lớp nhận giá trị −2, 0 và 2. Ta muốn điều chỉnh mức giữ lại của mỗi giá trị thay vì chỉ cắt mọi số âm.
+
+## Thuật ngữ và cách áp dụng
+- Sigmoid biến một số thành hệ số từ 0 đến 1.
+- SiLU nhân đầu vào với sigmoid của chính nó.
+- GELU cũng cho qua mềm.
+- SwiGLU dùng một nhánh SiLU làm cổng để nhân với nhánh giá trị riêng.
+
 ## Các hàm kích hoạt
 $$ \mathrm{ReLU}(x)=\max(0,x), \quad \mathrm{SiLU}(x)=x\,\sigma(x), \quad \mathrm{GELU}(x)=x\,\Phi(x) $$
 > $\sigma$ là sigmoid, $\Phi$ là CDF chuẩn. GELU thường xấp xỉ bằng tanh.
@@ -173,9 +214,20 @@ tham số SwiGLU  : 135266304
 ?? Vì sao h thường làm tròn lên bội của 256?
 => Phần cứng tính ma trận hiệu quả hơn với kích thước chia hết cho lũy thừa của 2.
 
+## Đọc code và kết quả
+Trong `swiglu.py`, theo dõi hai phép chiếu trước phép nhân từng phần tử. Kiểm shape ở tầng ẩn và ở phép chiếu về chiều ban đầu.
+
 === 5
 @goal Hiểu inverted dropout giữ nguyên kỳ vọng
 @goal Dùng DropPath và label smoothing đúng chỗ
+## Ví dụ mở đầu
+Mô hình làm rất tốt bài đã thấy nhưng kém trên dữ liệu mới. Có thể thử làm tín hiệu huấn luyện bớt cứng nhắc.
+
+## Thuật ngữ và cách áp dụng
+- Dropout bỏ ngẫu nhiên từng phần tử rồi chia cho xác suất giữ.
+- DropPath bỏ cả nhánh.
+- Label smoothing chuyển một phần xác suất của nhãn cứng sang các lớp, tùy quy ước phân bổ.
+
 ## Dropout
 Khi train, tắt ngẫu nhiên mỗi phần tử với xác suất $p$ rồi chia phần còn lại cho $1-p$:
 $$ \tilde x_i = \frac{m_i x_i}{1-p}, \quad m_i \sim \mathrm{Bernoulli}(1-p) \;\Rightarrow\; \mathbb E[\tilde x_i] = x_i $$
@@ -219,9 +271,19 @@ nhãn làm mượt: [0.025 0.925 0.025 0.025]
 ?? p = 0,2 thì phần tử còn sống được nhân với bao nhiêu?
 => $1/(1-0{,}2) = 1{,}25$.
 
+## Đọc code và kết quả
+Trong `regularize.py`, đọc cách thay đổi đầu vào hoặc nhãn ở từng ví dụ. Đối chiếu phần bị che và kiểm tổng xác suất nhãn vẫn bằng 1.
+
 === 6
 @goal Phân biệt các định dạng số thực theo số bit mũ và mantissa
 @goal Biết vì sao BF16 an toàn hơn FP16
+## Ví dụ mở đầu
+Số rất nhỏ có thể biến thành 0 khi đổi kiểu, trong khi số lớn có thể thành vô cực.
+
+## Thuật ngữ và cách áp dụng
+- Bit dấu quyết định âm dương, bit số mũ quyết định khoảng biểu diễn, bit phần trị quyết định độ mịn.
+- BF16 có khoảng số mũ lớn hơn FP16 nhưng ít bit phần trị hơn.
+
 ## Cấu tạo số thực
 $$ x = (-1)^s \times 1.m \times 2^{\,e-\text{bias}} $$
 Số bit **mũ** quyết định dải giá trị, số bit **mantissa** quyết định độ chính xác.
@@ -262,9 +324,20 @@ Ví dụ cuối là **nuốt số**: số quá nhỏ so với tổng bị làm t
 ?? Vì sao huấn luyện LLM chuộng BF16 hơn FP16?
 => BF16 có dải bằng FP32 nên hầu như không tràn, không cần loss scaling.
 
+## Đọc code và kết quả
+Trong `formats.py`, đọc thông tin giới hạn và độ chính xác của từng kiểu. Phân biệt giá trị nhỏ nhất chuẩn với độ phân giải quanh 1.
+
 === 7
 @goal Hiểu phần nào chạy FP16, phần nào giữ FP32
 @goal Mô tả được dynamic loss scaling
+## Ví dụ mở đầu
+Một gradient quá nhỏ để lưu ở FP16 có thể bị làm tròn về 0 trước khi bộ tối ưu dùng nó.
+
+## Thuật ngữ và cách áp dụng
+- Mixed precision trộn kiểu số theo phép toán.
+- Nhân loss với hệ số S để gradient lớn hơn rồi chia gradient cho S trước khi cập nhật.
+- Khi phát hiện tràn, bỏ bước và điều chỉnh S.
+
 ## Mixed precision
 !fig flow | Một bước train FP16 với loss scaling
 forward ở FP16/BF16 :: softmax, norm, loss tính FP32
@@ -306,9 +379,20 @@ S dừng ở 2^ 14
 ?? Số dương nhỏ nhất FP16 biểu diễn được cỡ bao nhiêu?
 => Khoảng $6\times10^{-8}$ (dạng subnormal), nên gradient cỡ $10^{-8}$ thành 0.
 
+## Đọc code và kết quả
+Trong `loss_scaling.py`, lần từ gradient gốc đến bản đã scale và unscale. Tìm chỗ chương trình phát hiện số không hữu hạn thay vì tiếp tục cập nhật.
+
 === 8
 @goal Tính effective batch size và chuẩn hoá loss đúng
 @goal Viết công thức clip theo chuẩn toàn cục
+## Ví dụ mở đầu
+GPU chỉ chứa 4 mẫu một lần nhưng ta muốn ước lượng gradient từ 16 mẫu cho mỗi lần cập nhật.
+
+## Thuật ngữ và cách áp dụng
+- Tính 4 microbatch rồi cộng gradient trước optimizer.step.
+- Khi các microbatch bằng cỡ nhau, chia loss mỗi lượt cho 4 để giữ trung bình.
+- Clipping co các gradient cùng tỷ lệ khi chuẩn toàn cục vượt ngưỡng.
+
 ## Gradient accumulation
 Chia một batch lớn thành $k$ micro-batch, cộng gradient rồi mới `step()`.
 $$ B_{\text{eff}} = B_{\text{micro}} \times k \times N_{\text{GPU}} $$
@@ -340,9 +424,21 @@ Clip theo chuẩn giữ **hướng** gradient; clip từng phần tử thì đ�
 ?? Muốn batch hiệu dụng 256 với micro-batch 8 trên 4 GPU thì k bằng mấy?
 => $256/(8\times4) = 8$.
 
+## Đọc code và kết quả
+Trong `accumulate.py`, đếm số lần backward rồi tìm nơi clip và cập nhật. Đối chiếu gradient với batch đầy đủ theo phép kiểm trong ví dụ.
+
 === 9
 @goal Hiểu activation chiếm VRAM khi train như thế nào
 @goal Tính đánh đổi của checkpointing
+## Ví dụ mở đầu
+Một mạng giữ quá nhiều giá trị trung gian để tính gradient và hết VRAM. Ta có thể bỏ bớt một phần rồi tính lại.
+
+## Thuật ngữ và cách áp dụng
+- Activation là kết quả trung gian của forward.
+- Checkpoint chỉ giữ một số mốc.
+- Khi backward cần giá trị đã bỏ, tái chạy đoạn forward tương ứng.
+- Đổi bộ nhớ lấy thời gian tính.
+
 ## Ý tưởng
 Backward cần activation của forward. Thay vì giữ hết, chỉ giữ ở vài mốc rồi **tính lại** phần giữa khi cần.
 !fig compare | Giữ hết hay tính lại
@@ -379,9 +475,19 @@ Chi phí tính toán: một bước train cỡ forward + backward ≈ 3 đơn v�
 ?? Checkpointing có làm đổi giá trị gradient không?
 => Không (nếu tính lại tất định); chỉ đổi thời gian và bộ nhớ.
 
+## Đọc code và kết quả
+Trong `checkpoint.py`, xác định đoạn được bọc checkpoint. Đọc kết quả theo điều chương trình đo, đồng thời kiểm backward vẫn chạy.
+
 === 10
 @goal Khoanh vùng nguồn NaN có hệ thống
 @goal Nhận biết dead neuron và gradient tắt
+## Ví dụ mở đầu
+Loss thành NaN ở bước 40. Giá trị hỏng có thể xuất hiện trong một lớp trước khi lên đến loss.
+
+## Thuật ngữ và cách áp dụng
+- Kiểm tra dữ liệu trước, sau đó theo dõi forward, loss và gradient.
+- NaN biểu thị phép toán không xác định; neuron chết là tín hiệu gần như luôn tắt, có thể xảy ra dù loss vẫn hữu hạn.
+
 ## Quy trình
 !fig flow | Từ rẻ đến đắt
 Tái hiện: cố định seed, lưu batch gây lỗi
@@ -423,9 +529,20 @@ ReLU luôn âm trên toàn bộ dữ liệu thì gradient bằng 0 mãi. Đo t�
 ?? Loss bằng đúng ln(V) và không giảm sau nhiều bước thường là gì?
 => Model đang đoán đều: gradient không tới (LR = 0, tham số bị đóng băng, chưa gắn vào optimizer).
 
+## Đọc code và kết quả
+Trong `find_nan.py`, đọc hàm gắn vào các lớp và điều kiện báo lỗi. Dùng tên lớp được in để khoanh vùng lần xuất hiện đầu tiên.
+
 === 11
 @goal Đọc được underfit, overfit và lỗi dữ liệu từ đồ thị
 @goal Thiết kế ablation chỉ đổi một biến
+## Ví dụ mở đầu
+Loss train tiếp tục giảm nhưng loss val tăng. Thêm ba thay đổi cùng lúc sẽ làm ta khó biết thay đổi nào giúp.
+
+## Thuật ngữ và cách áp dụng
+- Validation là tập riêng dùng để theo dõi khả năng tổng quát hóa.
+- Ablation là bật hoặc tắt một yếu tố, giữ các yếu tố khác như cũ.
+- Đo trên cùng tập và lặp với seed khi cần.
+
 ## Đọc hai đường loss
 !fig plot | Val quay đầu tăng là lúc overfit bắt đầu
 train = 0.3+2.5*exp(-x/12)
@@ -457,9 +574,20 @@ Hai khoảng chồng lên nhau nhiều: với 3 seed chưa đủ để kết lu�
 ?? Vì sao không chọn mô hình theo kết quả trên tập test?
 => Chọn nhiều lần theo test là đang học tập test; điểm báo cáo sẽ lạc quan giả.
 
+## Đọc code và kết quả
+Trong `ablation.py`, so đúng những dòng chỉ khác một lựa chọn. Đọc cả chỉ số chính và độ dao động nếu có, thay vì chọn lần tốt nhất.
+
 === 12
 @goal Liệt kê các nguồn ngẫu nhiên và khoá chúng
 @goal Lưu đủ thông tin để chạy lại
+## Ví dụ mở đầu
+Hai người dùng cùng mã nhưng shuffle khác nhau và báo hai kết quả. Ta cần cách biết họ thực sự chạy gì.
+
+## Thuật ngữ và cách áp dụng
+- Seed là trạng thái khởi tạo bộ sinh số giả ngẫu nhiên.
+- Ghi seed, dữ liệu, phiên bản thư viện và cấu hình.
+- Thuật toán GPU không tất định có thể vẫn làm số lệch dù seed trùng.
+
 ## Nguồn ngẫu nhiên
 !fig flow | Cần khoá hoặc ghi lại từng nguồn
 Seed Python, NumPy, framework
@@ -497,3 +625,6 @@ $$ \underbrace{\text{bit-exact}}_{\text{khó, chậm}} \;>\; \underbrace{\text{t
 > Cộng số thực không có tính kết hợp, nên đổi thứ tự song song đã đủ làm lệch các chữ số cuối.
 ?? Vì sao cùng seed mà đổi số worker có thể ra kết quả khác?
 => Thứ tự batch và trạng thái RNG của từng worker thay đổi.
+
+## Đọc code và kết quả
+Trong `seed.py`, kiểm từng thư viện được đặt seed. Trong `config.yaml`, lần các khóa ảnh hưởng đến lần chạy để biết thông số nào phải lưu lại.

@@ -75,7 +75,7 @@ function parseLesson(lines) {
       i += 1;
       const content = takeUntil('~~~').join('\n');
       if (lang === 'out') push(`<div class="ket-qua-chay"><span>Kết quả chạy</span><pre>${escapeHtml(content)}</pre></div>`);
-      else push(renderCodeBlock({ lang: 'python', filename, content }));
+      else push(renderCodeBlock({ lang, filename, content }));
     } else if (line.startsWith('!fig ')) {
       const [kind, ...cap] = line.slice(5).split('|');
       i += 1;

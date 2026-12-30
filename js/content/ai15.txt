@@ -1,6 +1,13 @@
 === 1
 @goal Giải bài thiết kế theo 6 bước
 @goal Bắt đầu từ yêu cầu và con số
+## Ví dụ mở đầu
+Đề “thiết kế chatbot nội bộ” thiếu thông tin về số người dùng, độ trễ và quyền tài liệu. Hãy làm rõ trước khi vẽ kiến trúc.
+
+## Thuật ngữ và cách áp dụng
+- Khung thiết kế đi từ yêu cầu, tải, kiến trúc, điểm nghẽn, đánh đổi đến vận hành.
+- SLO là mục tiêu đo được của dịch vụ.
+
 ## Khung 6 bước
 !fig flow | Trình tự
 1. Làm rõ yêu cầu :: ai dùng, làm gì, ràng buộc
@@ -35,9 +42,19 @@ phút 40–45: lỗi & đánh đổi
 ?? Vì sao chốt chỉ số trước kiến trúc?
 => Không có chỉ số thì không so được hai phương án.
 
+## Đọc code và kết quả
+Trong `timebox.py`, đọc phần thời gian dành cho từng bước. Đối chiếu với tổng và giữ chỗ cho câu hỏi phản biện.
+
 === 2
 @goal Tính QPS đỉnh, token/s, VRAM và số GPU
 @goal Nêu rõ giả định
+## Ví dụ mở đầu
+Dịch vụ nhận 20 yêu cầu mỗi giây và mỗi yêu cầu ở trong hệ thống trung bình 0,5 giây. Trung bình có 10 yêu cầu đồng thời.
+
+## Thuật ngữ và cách áp dụng
+- Định luật Little lấy tốc độ đến nhân thời gian lưu khi hệ thống ổn định.
+- Sau đó đổi request thành token và chia cho năng lực một GPU để ước lượng số GPU.
+
 ## Chuỗi ước lượng
 $$ \mathrm{QPS} = \frac{\text{DAU}\times\text{yêu cầu/người}}{86400}, \quad \text{đỉnh} = k\cdot\mathrm{QPS} $$
 $$ \text{token ra/s} = \mathrm{QPS}_{\text{đỉnh}}\times T_{\text{ra}}, \qquad N_{\text{GPU}} = \Big\lceil\frac{\text{tải}}{\text{năng lực 1 GPU}\times u}\Big\rceil $$
@@ -76,9 +93,20 @@ Số yêu cầu đang xử lý bằng tốc độ đến nhân thời gian ở t
 ?? λ = 50/s, mỗi yêu cầu 4 s thì đồng thời bao nhiêu?
 => 200.
 
+## Đọc code và kết quả
+Trong `capacity.py`, lần các phép đổi đơn vị. Phân biệt ước lượng trung bình với hệ số dự phòng cho cao điểm.
+
 === 3
 @goal Chọn batch hay streaming
 @goal Tránh lệch train/serving
+## Ví dụ mở đầu
+Mô hình phát hiện gian lận học từ một đơn hàng thứ Hai. Không được ghép điểm tín dụng chỉ có từ thứ Tư vào hàng huấn luyện đó.
+
+## Thuật ngữ và cách áp dụng
+- Point-in-time join lấy đặc trưng mới nhất vào hoặc trước thời điểm ví dụ.
+- Batch tính theo đợt, streaming cập nhật liên tục.
+- Hai đường cần cùng định nghĩa.
+
 ## Hai kiểu xử lý
 | | Batch | Streaming |
 | Độ tươi | giờ, ngày | giây |
@@ -110,9 +138,19 @@ nhãn lúc t=6: dùng 3 (sai nếu lấy bản mới nhất: 10)
 ?? Train/serving skew thường từ đâu?
 => Hai đoạn code khác nhau tính "cùng một" feature.
 
+## Đọc code và kết quả
+Trong `point_in_time.py`, theo một mốc sự kiện và xem bản ghi được ghép. Bản ghi tương lai phải vắng khỏi kết quả.
+
 === 4
 @goal Đồng bộ thay đổi bằng CDC
 @goal Xử lý thứ tự và trùng sự kiện
+## Ví dụ mở đầu
+Giá một sản phẩm cập nhật từ 100 thành 120. Chỉ mục tìm kiếm nên sửa đúng một mục thay vì dựng lại toàn bộ.
+
+## Thuật ngữ và cách áp dụng
+- CDC đọc thay đổi thêm, sửa, xóa từ nguồn dữ liệu.
+- Dùng thứ tự hoặc phiên bản để tránh áp bản tin cũ và giữ xử lý lặp an toàn.
+
 ## Change Data Capture
 Đọc log thay đổi của DB thay vì quét lại toàn bộ.
 !fig flow | Đường CDC
@@ -145,9 +183,19 @@ $$ \text{độ trễ index} = t_{\text{tìm được}} - t_{\text{ghi nguồn}} 
 ?? Đổi model embedding thì CDC có đủ không?
 => Không: phải embed lại toàn kho vào chỉ mục mới rồi chuyển đổi một lần.
 
+## Đọc code và kết quả
+Trong `cdc.py`, theo khóa bản ghi và tác động mỗi sự kiện. Kiểm trường hợp dữ liệu đến lại hoặc đến sai thứ tự theo thiết kế ví dụ.
+
 === 5
 @goal Định tuyến nhiều model
 @goal Giữ giao diện thống nhất
+## Ví dụ mở đầu
+Ba nhóm dùng ba model với định dạng lỗi khác nhau. Một gateway có thể thống nhất điều kiện gọi và cách báo lỗi.
+
+## Thuật ngữ và cách áp dụng
+- Gateway xử lý xác thực, giới hạn lưu lượng, định tuyến và quan sát.
+- Router chọn model theo luật, còn fallback chỉ dùng khi phương án thay thế đáp ứng chính sách.
+
 ## Một cửa cho mọi model
 !fig flow | Gateway
 ứng dụng gọi một API chung
@@ -174,9 +222,19 @@ Model dự phòng khác hành vi: prompt, định dạng công cụ và giới h
 ?? Dữ liệu nhạy cảm không được ra ngoài thì router xử lý sao?
 => Luật cứng: loại mọi tuyến ra ngoài trước khi xét chi phí, kể cả khi fallback.
 
+## Đọc code và kết quả
+Trong `router.py`, lần một yêu cầu qua từng điều kiện. Kiểm model cuối cùng và lý do chọn để giải thích khi có fallback.
+
 === 6
 @goal Xếp các tầng cache
 @goal Tính tỉ lệ phải gọi model
+## Ví dụ mở đầu
+Câu hỏi xuất hiện lại nhiều lần. Tái dùng KV tiết kiệm việc prefill, còn tái dùng cả câu trả lời có thể tiết kiệm nhiều hơn nhưng cần điều kiện chặt.
+
+## Thuật ngữ và cách áp dụng
+- Các tầng cache lưu các đối tượng khác nhau: dữ liệu tìm, tiền tố, kết quả chính xác hoặc gần nghĩa.
+- Chọn khóa theo phạm vi người dùng, phiên bản và tuổi dữ liệu.
+
 ## Bốn tầng
 !fig flow | Đi từ rẻ đến đắt
 exact cache :: trùng từng ký tự
@@ -203,9 +261,19 @@ token prompt phải prefill so với không cache: 27%
 ?? Tầng nào không đổi nội dung câu trả lời?
 => Prefix/KV cache: chỉ bỏ phần tính lặp.
 
+## Đọc code và kết quả
+Trong `layers.py`, đọc thứ tự tra, hit và miss. Xem một hit bỏ qua công đoạn nào trước khi ước tính lợi ích.
+
 === 7
 @goal Chọn đồng bộ hay hàng đợi
 @goal Chống quá tải bằng backpressure
+## Ví dụ mở đầu
+Tạo báo cáo tốn 30 giây trong khi hàng đợi đang đầy. Ta cần cho người dùng theo dõi mà không giữ vô hạn yêu cầu mới.
+
+## Thuật ngữ và cách áp dụng
+- Job bất đồng bộ nhận mã tác vụ, hàng đợi giới hạn tiếp nhận và SSE gửi cập nhật một chiều.
+- Backpressure báo hoặc làm chậm ở điểm vượt sức chứa.
+
 ## Việc dài không nên giữ kết nối chờ
 | Kiểu | Dùng khi |
 | request/response | dưới vài giây |
@@ -247,9 +315,19 @@ còn trong hàng: 18 | từ chối: 82
 ?? Từ chối nên trả mã gì?
 => 429 hoặc 503 kèm thời gian nên thử lại.
 
+## Đọc code và kết quả
+Trong `sse.txt` đọc khung sự kiện. Trong `bounded_queue.py`, so trường hợp nhận việc với trường hợp hàng đợi đầy.
+
 === 8
 @goal Cân bằng tải có tính tới cache
 @goal Tránh nút nóng
+## Ví dụ mở đầu
+Các yêu cầu dùng cùng prompt hệ thống có thể hưởng cache nếu vào cùng máy. Round-robin làm chúng tản đều đi.
+
+## Thuật ngữ và cách áp dụng
+- Prefix-aware balancing ưu tiên máy đã có cache, song vẫn kiểm tải.
+- Điểm chọn có thể kết hợp lợi ích tái dùng và độ dài hàng đợi.
+
 ## Round-robin làm mất cache
 Cùng system prompt nhưng rơi vào nút khác nhau thì mỗi nút phải tính lại.
 !fig compare | Hai chính sách
@@ -286,9 +364,20 @@ Nút prefill được chọn theo prefix; nút decode theo tải và VRAM còn t
 ?? Rendezvous hashing lợi gì khi thêm nút?
 => Chỉ một phần nhỏ khoá đổi nút, phần lớn cache được giữ.
 
+## Đọc code và kết quả
+Trong `prefix_lb.py`, theo một yêu cầu đến máy đã cache và máy rảnh. Đọc điều kiện nào khiến router bỏ ưu tiên cache.
+
 === 9
 @goal Thu tín hiệu gắn đúng ngữ cảnh
 @goal Khử thiên lệch vị trí
+## Ví dụ mở đầu
+Kết quả đầu trang được nhiều click chỉ vì dễ nhìn. Dùng click thô sẽ dạy mô hình lặp lại thiên lệch đó.
+
+## Thuật ngữ và cách áp dụng
+- Position bias là xu hướng thấy mục ở thứ hạng cao hơn.
+- IPS cân bằng bằng nghịch đảo xác suất được quan sát.
+- Trọng số quá lớn làm phương sai tăng.
+
 ## Thiết kế từ đầu
 !fig flow | Từ tín hiệu tới cải tiến
 câu trả lời có response_id
@@ -315,9 +404,19 @@ B trông kém nhưng sau hiệu chỉnh lại tốt hơn A.
 ?? Vì sao cần response_id?
 => Để biết phản hồi ứng với model, prompt, tài liệu nào.
 
+## Đọc code và kết quả
+Trong `ips.py`, so click thô với click có trọng số. Đọc các giả định về xác suất quan sát trước khi suy rộng.
+
 === 10
 @goal Tính chi phí mỗi triệu token
 @goal So tự host với API
+## Ví dụ mở đầu
+Tự host có phí máy cố định, còn gọi API tính theo lượt. Từ một mức lưu lượng trở đi, đường chi phí có thể đổi chỗ.
+
+## Thuật ngữ và cách áp dụng
+- Lấy phí cố định chia chênh chi phí biên giữa API và tự host để tìm mốc khi chênh dương.
+- Kiểm cả công suất dự phòng, nhân sự và chất lượng.
+
 ## Tự host hay API
 $$ c_{\text{self}} = \frac{P_{\text{GPU/h}}}{\text{tps}\cdot 3600\cdot u}\times 10^6 $$
 !fig plot | Tự host chỉ rẻ khi tận dụng đủ cao
@@ -349,9 +448,20 @@ hoà vốn ở u = 46%
 ?? Việc nào hợp Batch API?
 => Gán nhãn, tóm tắt kho, chạy eval ban đêm.
 
+## Đọc code và kết quả
+Trong `breakeven.py`, đối chiếu hai đường tại cùng lưu lượng. Kiểm phí GPU có được tính kể cả lúc máy rảnh không.
+
 === 11
 @goal Phân biệt SLI, SLO, SLA
 @goal Tính error budget và hạ cấp mềm
+## Ví dụ mở đầu
+Hệ thống đặt mục tiêu 99,9% yêu cầu thành công. Trong một triệu yêu cầu, ngân sách lỗi là một nghìn.
+
+## Thuật ngữ và cách áp dụng
+- SLI là chỉ số đo, SLO là mục tiêu, SLA là cam kết.
+- Error budget lấy phần còn lại tới 100% nhân lượng yêu cầu hợp lệ.
+- Hạ cấp mềm theo ưu tiên.
+
 ## Ba chữ
 **SLI** là số đo, **SLO** là mục tiêu nội bộ, **SLA** là cam kết có hệ quả.
 $$ \text{error budget} = (1-\text{SLO})\times \text{khoảng thời gian} $$
@@ -381,9 +491,19 @@ $$ A_{\text{song song}} = 1-(1-A_1)(1-A_2) $$
 ?? Hết error budget thì làm gì?
 => Tạm dừng phát hành rủi ro, ưu tiên độ ổn định.
 
+## Đọc code và kết quả
+Trong `budget.py`, kiểm kỳ đo và mẫu số. Đọc mức đã dùng của ngân sách trước khi quyết định phát hành thêm.
+
 === 12
 @goal Viết design doc ngắn, có đánh đổi
 @goal Trả lời phản biện bằng số
+## Ví dụ mở đầu
+Người phản biện hỏi vì sao chọn RAG thay cho fine-tune. Cần nhắc lại yêu cầu và dấu hiệu có thể kiểm được.
+
+## Thuật ngữ và cách áp dụng
+- Ma trận quyết định so các lựa chọn theo chất lượng, chi phí, độ mới và vận hành.
+- Nêu giả định và tiêu chí nào có thể làm lựa chọn đảo chiều.
+
 ## Cấu trúc
 !fig flow | Khung RFC
 bối cảnh và vấn đề
@@ -412,3 +532,6 @@ tự host   : 3.70
 - Phương án đơn giản hơn là gì, vì sao chưa đủ?
 ?? "Không phải mục tiêu" để làm gì?
 => Chốt phạm vi, tránh tranh luận những thứ cố ý không làm.
+
+## Đọc code và kết quả
+Trong `decision.py`, đọc trọng số trước khi nhìn tổng điểm. Đổi một tiêu chí để xem quyết định có nhạy quá mức không.

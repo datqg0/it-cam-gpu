@@ -1,6 +1,13 @@
 === 1
 @goal Mô hình hoá so sánh cặp bằng xác suất
 @goal Liên hệ điểm thưởng với tỉ lệ thắng
+## Ví dụ mở đầu
+Hai câu trả lời cùng đúng, nhưng câu A chỉ rõ bước tiếp theo. Người chấm chọn A thay vì gán điểm tuyệt đối.
+
+## Thuật ngữ và cách áp dụng
+- Bradley–Terry đổi chênh lệch điểm ẩn của hai phương án thành xác suất chọn bằng sigmoid.
+- Chênh bằng 0 cho xác suất 1/2.
+
 ## Con người so sánh giỏi hơn chấm điểm
 Hỏi "câu nào tốt hơn" ổn định hơn hỏi "cho mấy điểm".
 ## Bradley–Terry
@@ -31,9 +38,20 @@ Mô hình giả định sở thích bắc cầu. Người đánh giá khác nhau
 ?? Hai câu có điểm bằng nhau thì xác suất thắng là bao nhiêu?
 => $\sigma(0) = 0{,}5$.
 
+## Đọc code và kết quả
+Trong `bradley_terry.py`, thử đọc xác suất tại chênh lệch âm, 0 và dương để kiểm chiều ưu tiên.
+
 === 2
 @goal Viết loss của reward model
 @goal Nhận ra reward hacking
+## Ví dụ mở đầu
+Bộ chấm luôn thích câu dài, thế là mô hình học thêm chữ mà chất lượng không tăng.
+
+## Thuật ngữ và cách áp dụng
+- Reward model học điểm từ cặp thắng–thua.
+- Lấy hiệu điểm rồi dùng log-sigmoid để phạt cặp bị xếp ngược.
+- Reward hacking xảy ra khi tối ưu điểm thay thế làm lệch mục tiêu thật.
+
 ## Huấn luyện reward model
 $$ \mathcal L = -\mathbb E\,\log\sigma\big(r_\phi(x,y_w) - r_\phi(x,y_l)\big) $$
 !fig flow | RLHF kinh điển
@@ -66,9 +84,20 @@ Biểu hiện: dài dòng, xu nịnh, định dạng loè loẹt, né trả lờ
 ?? Vì sao đánh giá bằng chính reward model đã train là không đủ?
 => Đó là thước đo đang bị tối ưu; cần người hoặc bộ kiểm độc lập.
 
+## Đọc code và kết quả
+Trong `rm_loss.py`, so loss của cặp được xếp đúng và ngược. Đọc loss như tín hiệu xếp hạng, không phải điểm chất lượng tuyệt đối.
+
 === 3
 @goal Hiểu policy gradient, advantage và clipping
 @goal Vai trò phạt KL
+## Ví dụ mở đầu
+Một phản hồi tốt có xác suất tăng gấp đôi sau bước học. Ta muốn ngăn tín hiệu thưởng khuyến khích bước quá lớn.
+
+## Thuật ngữ và cách áp dụng
+- Chia xác suất của cùng một hành động dưới chính sách mới cho xác suất dưới chính sách cũ để đo mức thay đổi.
+- Nhân tỷ lệ đó với advantage, tức mức kết quả tốt hơn hoặc kém hơn mốc tham chiếu.
+- Tính lại với tỷ lệ đã chặn vào khoảng cho phép. PPO lấy giá trị nhỏ hơn giữa hai cách tính, nên bước quá xa không tự động được thưởng thêm.
+
 ## Mục tiêu
 $$ \max_\theta\ \mathbb E_{y\sim\pi_\theta}\big[r(x,y)\big] - \beta\,\mathrm{KL}(\pi_\theta\Vert\pi_{\text{ref}}) $$
 ## Clipping của PPO
@@ -99,9 +128,20 @@ Cần bốn model: chính sách, tham chiếu, reward, critic (ước lượng g
 ?? β lớn quá thì sao?
 => Chính sách gần như không rời model tham chiếu, học được rất ít.
 
+## Đọc code và kết quả
+Trong `ppo_clip.py`, so các giá trị khi đổi dấu advantage. Đọc khi nào nhánh đã giới hạn quyết định mục tiêu.
+
 === 4
 @goal Viết loss DPO
 @goal Hiểu β điều chỉnh gì
+## Ví dụ mở đầu
+Với một câu hỏi có đáp án ưu tiên và đáp án kém hơn, ta muốn học trực tiếp từ cặp này.
+
+## Thuật ngữ và cách áp dụng
+- Tính log-xác suất của đáp án được chọn trừ log-xác suất của đáp án bị loại để đo mức ưu tiên của mô hình đang học.
+- Tính chênh lệch tương tự với mô hình tham chiếu rồi trừ khỏi mức ưu tiên vừa tính.
+- Nhân kết quả với β rồi dùng mất mát phân loại cặp. Mất mát nhỏ khi mô hình đang học nghiêng về đáp án được chọn hơn mô hình tham chiếu.
+
 ## Bỏ reward model
 Lời giải tối ưu của bài toán có phạt KL cho phép viết reward theo chính chính sách:
 $$ r(x,y) = \beta\log\frac{\pi_\theta(y\mid x)}{\pi_{\text{ref}}(y\mid x)} + \beta\log Z(x) $$
@@ -132,9 +172,20 @@ ngược hướng        : 2.127
 ?? Loss DPO lúc bắt đầu bằng bao nhiêu?
 => $\ln 2 \approx 0{,}693$ vì chính sách trùng tham chiếu.
 
+## Đọc code và kết quả
+Trong `dpo.py`, đối chiếu các biến của mẫu được chọn và bị loại. Đọc loss giảm khi mô hình ưu tiên đúng hơn so với tham chiếu.
+
 === 5
 @goal So sánh IPO, SimPO, ORPO
 @goal Biết mỗi biến thể sửa điều gì
+## Ví dụ mở đầu
+Đáp án A dài gấp đôi B. Tổng log-xác suất thường phạt A chỉ vì có nhiều token hơn.
+
+## Thuật ngữ và cách áp dụng
+- Một số biến thể ưu tiên chuẩn hóa điểm theo độ dài.
+- SimPO dùng điểm trung bình theo token và biên mục tiêu.
+- Mỗi biến thể thay đổi cách định nghĩa tham chiếu hoặc độ cách biệt.
+
 ## Ba biến thể
 Đặt $h = \log\dfrac{\pi(y_w)}{\pi_{\text{ref}}(y_w)} - \log\dfrac{\pi(y_l)}{\pi_{\text{ref}}(y_l)}$.
 $$ \text{IPO: } \Big(h - \frac1{2\tau}\Big)^2 $$
@@ -170,9 +221,19 @@ Tính theo tổng thì câu ngắn "thắng"; chia theo độ dài thì câu dà
 ?? Phương pháp nào cần giữ thêm một model trong VRAM?
 => DPO và IPO (model tham chiếu); SimPO, ORPO thì không.
 
+## Đọc code và kết quả
+Trong `simpo.py`, so điểm tổng với điểm chia chiều dài, sau đó xem biên ảnh hưởng ra sao đến loss.
+
 === 6
 @goal Hiểu KTO dùng nhãn tốt/xấu đơn lẻ
 @goal Vai trò hàm giá trị không đối xứng
+## Ví dụ mở đầu
+Bạn có phản hồi thích hoặc không thích cho từng câu, nhưng không có hai câu cùng đề để ghép.
+
+## Thuật ngữ và cách áp dụng
+- KTO học từ mẫu đơn có nhãn ưa thích.
+- So log-xác suất với tham chiếu rồi đánh giá so với mốc để đưa mẫu tốt và xấu theo hai chiều khác nhau.
+
 ## Không cần cặp
 KTO dùng từng câu gắn nhãn **được** hoặc **không** (nút thích, không thích).
 !fig compare | Loại dữ liệu
@@ -202,9 +263,20 @@ r=+2: giá trị nếu câu tốt 0.88 | nếu câu xấu 0.12
 ?? Khi nào KTO hợp hơn DPO?
 => Khi chỉ có nhãn tốt/xấu rời rạc, không có cặp cùng prompt.
 
+## Đọc code và kết quả
+Trong `kto.py`, theo dõi hai nhánh nhãn. Đọc điểm nào được dùng làm mốc và chiều thay đổi mong muốn.
+
 === 7
 @goal Phân biệt on-policy và off-policy
 @goal Lập vòng iterative DPO
+## Ví dụ mở đầu
+Một mô hình mới sinh lỗi khác hẳn mô hình cũ. Bộ ưu tiên do mô hình cũ tạo có thể không chứa lỗi mới.
+
+## Thuật ngữ và cách áp dụng
+- On-policy thu mẫu từ chính policy đang học hoặc phiên bản gần nó.
+- Off-policy dùng mẫu có sẵn.
+- Khoảng cách phân bố ảnh hưởng mức liên quan của tín hiệu huấn luyện.
+
 ## Dữ liệu từ đâu
 **On-policy**: học trên mẫu do chính sách hiện tại sinh ra (PPO, GRPO). **Off-policy**: học trên tập cố định sinh bởi model khác (DPO thường).
 !fig cycle | Iterative DPO thu dữ liệu mới theo vòng
@@ -237,9 +309,20 @@ Mô phỏng đơn giản: mỗi vòng học theo mẫu tốt nhất của chính
 ?? DPO một lượt trên dữ liệu công khai là on hay off-policy?
 => Off-policy.
 
+## Đọc code và kết quả
+Trong `on_policy.py`, so dữ liệu sinh từ hai phân bố. Đọc tỷ lệ mẫu có ích theo đúng nguồn lấy mẫu.
+
 === 8
 @goal Hiểu reward kiểm chứng được
 @goal Viết hàm chấm chặt chẽ
+## Ví dụ mở đầu
+Bài tính có đáp số 42. Có thể cho thưởng tự động nếu đáp án kiểm được bằng một quy tắc rõ.
+
+## Thuật ngữ và cách áp dụng
+- RLVR dùng bộ kiểm để xác nhận kết quả.
+- Chuẩn hóa cách đọc câu trả lời, kiểm điều kiện đúng, sau đó gán reward.
+- Bộ kiểm sai sẽ tạo tín hiệu sai.
+
 ## Khi đáp án kiểm được
 Toán có đáp số, code có test: không cần reward model.
 $$ R(x,y) = \begin{cases}1 & \text{kiểm tra đạt} \\ 0 & \text{không đạt}\end{cases} $$
@@ -279,9 +362,20 @@ print(reward("đáp án là 2", "2"))
 ?? Verifier sai 5% trường hợp thì RL học được gì?
 => Học cả cách khai thác 5% đó nếu nó dễ đạt hơn giải đúng.
 
+## Đọc code và kết quả
+Trong `verifier.py`, xem cách trích và so đáp án. Đọc từng ca đúng, sai và sai định dạng trước khi dùng làm nguồn điểm.
+
 === 9
 @goal Hiểu advantage theo nhóm của GRPO
 @goal So với PPO
+## Ví dụ mở đầu
+Cùng một đề có bốn lời giải nhận điểm 0, 0, 1 và 1. Có thể dùng chính nhóm này làm mốc.
+
+## Thuật ngữ và cách áp dụng
+- GRPO tính trung bình rồi chuẩn hóa chênh lệch reward theo độ lệch chuẩn trong nhóm.
+- Mẫu tốt hơn mốc có advantage dương.
+- Nếu cả nhóm giống nhau, tín hiệu so sánh rất ít.
+
 ## Không cần critic
 Với mỗi prompt sinh $G$ câu trả lời, dùng chính nhóm làm mốc so:
 $$ A_i = \frac{r_i - \mathrm{mean}(r_{1..G})}{\mathrm{std}(r_{1..G})} $$
@@ -314,9 +408,19 @@ Nhóm toàn đúng hoặc toàn sai cho advantage 0: **không học được gì
 ?? Vì sao câu đúng hiếm (1/4) nhận advantage lớn hơn?
 => Độ lệch so với trung bình lớn hơn: $+1{,}73$ so với $+1$.
 
+## Đọc code và kết quả
+Trong `grpo_adv.py`, tìm các bước gom nhóm, trừ trung bình và chia. Kiểm trường hợp mọi reward bằng nhau.
+
 === 10
 @goal Phân biệt process và outcome reward
 @goal Chọn theo dữ liệu có được
+## Ví dụ mở đầu
+Một lời giải sai ở bước 2 nhưng nhờ may mắn cho đáp số đúng. Chỉ chấm cuối sẽ bỏ qua lỗi lập luận.
+
+## Thuật ngữ và cách áp dụng
+- Outcome reward chấm kết quả cuối, process reward chấm từng bước.
+- Khi gộp điểm bước, dùng min, trung bình hoặc tích sẽ phản ứng khác nhau với một bước yếu.
+
 ## Chấm đâu
 **ORM** chấm kết quả cuối. **PRM** chấm từng bước.
 !fig compare | Cùng một lời giải 4 bước, sai ở bước 2
@@ -347,9 +451,19 @@ Trung bình xếp a trên b, che mất bước sai; min và tích phạt đúng 
 ?? Tích điểm bất lợi cho loại lời giải nào?
 => Lời giải dài: nhân nhiều số nhỏ hơn 1 thì tụt, dù mọi bước đều ổn.
 
+## Đọc code và kết quả
+Trong `prm_agg.py`, giữ cùng dãy điểm và so các cách gộp. Đọc cách mỗi phương án phạt bước yếu.
+
 === 11
 @goal Tính xác suất đúng khi lấy đa số
 @goal So best-of-N, voting và tìm kiếm cây
+## Ví dụ mở đầu
+Giải một bài ba lần thu được A, B, A. Có thể chọn theo số lần xuất hiện thay vì chỉ lấy lần đầu.
+
+## Thuật ngữ và cách áp dụng
+- Self-consistency lấy nhiều mẫu, chuẩn hóa đáp án, đếm phiếu rồi chọn đáp án phổ biến.
+- Chất lượng phụ thuộc mức đa dạng và độ tin cậy của mẫu.
+
 ## Dùng thêm compute lúc suy luận
 | Cách | Ý tưởng |
 | Best-of-N | sinh N, chọn theo reward/verifier |
@@ -381,9 +495,20 @@ N=25: verifier 1.000 | đa số 0.846
 ?? MCTS đắt hơn best-of-N ở đâu?
 => Nhiều lượt gọi model cho từng nút và cần hàm đánh giá trạng thái dở dang.
 
+## Đọc code và kết quả
+Trong `voting.py`, đọc đáp án sau chuẩn hóa trước khi xem kết quả bỏ phiếu. Kiểm cách xử lý phiếu hòa nếu áp dụng thật.
+
 === 12
 @goal Theo dõi entropy và độ dài CoT
 @goal Phát hiện sụp đổ đa dạng và gian lận
+## Ví dụ mở đầu
+Đang học RL, reward trung bình tăng nhưng mô hình chỉ còn sinh một kiểu câu. Cần theo dõi sự đa dạng.
+
+## Thuật ngữ và cách áp dụng
+- Entropy tính từ các xác suất bằng tổng âm p log p.
+- Phân bố càng tập trung thì entropy càng thấp.
+- Xem cùng reward, độ dài và độ lệch tham chiếu.
+
 ## Entropy của chính sách
 $$ H(\pi) = -\sum_a \pi(a)\log\pi(a) $$
 RL dễ làm $H$ tụt nhanh: các mẫu giống hệt nhau, nhóm GRPO mất phương sai.
@@ -414,3 +539,6 @@ sụp  H = 0.024
 !! Chuỗi suy nghĩ viết ra không bảo đảm phản ánh đúng quá trình tính của model; đừng coi nó là bằng chứng duy nhất khi kiểm hành vi.
 ?? Reward tăng mà độ chính xác trên tập ẩn không đổi nói lên gì?
 => Model đang khai thác bộ chấm của tập train.
+
+## Đọc code và kết quả
+Trong `entropy.py`, đối chiếu phân bố đều với phân bố tập trung. Đọc entropy thấp như dấu hiệu cần kiểm thêm, vì đầu ra đúng đôi khi vốn ít lựa chọn.

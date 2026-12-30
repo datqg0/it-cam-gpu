@@ -1,6 +1,13 @@
 === 1
 @goal Tính cường độ số học của một phép
 @goal Xác định nghẽn do tính hay do băng thông
+## Ví dụ mở đầu
+GPU có thể tính rất nhanh nhưng vẫn phải chờ đọc trọng số. Token sinh chậm chưa chắc vì thiếu FLOP.
+
+## Thuật ngữ và cách áp dụng
+- Roofline so trần tính toán với trần băng thông.
+- Tính cường độ bằng FLOP chia byte, rồi lấy giới hạn thấp hơn giữa công suất đỉnh và cường độ nhân băng thông.
+
 ## Hai trần
 Tốc độ đạt được bị chặn bởi năng lực tính hoặc băng thông bộ nhớ:
 $$ P = \min(P_{\text{đỉnh}},\ I\times B), \qquad I = \frac{\text{FLOP}}{\text{byte đọc/ghi}} $$
@@ -27,9 +34,20 @@ Sinh từng token với batch 1: đọc một trọng số BF16 (2 byte) chỉ l
 ?? Lượng tử INT8 giúp decode memory-bound vì sao?
 => Byte phải đọc giảm một nửa so với BF16, nên $I$ tăng gấp đôi.
 
+## Đọc code và kết quả
+Trong `roofline.py`, kiểm đơn vị và đọc nhánh giới hạn ở mỗi ví dụ. Tăng công suất tính ít có ích nếu giới hạn là băng thông.
+
 === 2
 @goal Định nghĩa TTFT, ITL, TPOT
 @goal Ước lượng tốc độ decode
+## Ví dụ mở đầu
+Người dùng chờ 800 ms đến chữ đầu tiên, sau đó thấy chữ ra đều mỗi 40 ms. Hai số đo thể hiện hai pha.
+
+## Thuật ngữ và cách áp dụng
+- TTFT là thời gian tới token đầu, chịu ảnh hưởng hàng đợi và prefill.
+- TPOT hoặc ITL đo tốc độ giữa các token khi decode.
+- Tổng thời gian gần đúng bằng phần đầu cộng các khoảng còn lại.
+
 ## Hai pha
 !fig gantt | Một yêu cầu: chờ, prefill, rồi decode từng token
 @x thời gian
@@ -56,9 +74,19 @@ trả lời 300 token mất 6.38 s
 ?? Giảm TTFT bằng cách nào?
 => Giảm hàng đợi, rút ngắn prompt, cache prefix, tăng tài nguyên prefill.
 
+## Đọc code và kết quả
+Trong `latency.py`, theo dõi đơn vị và số token sau token đầu. So các cấu hình theo đúng trải nghiệm muốn cải thiện.
+
 === 3
 @goal Cộng đủ các khoản VRAM
 @goal Tìm batch tối đa
+## Ví dụ mở đầu
+Mô hình vừa đủ chỗ lúc chưa nhận yêu cầu, nhưng hết VRAM khi nhiều cuộc chat dài chạy cùng lúc.
+
+## Thuật ngữ và cách áp dụng
+- Ngân sách VRAM gồm trọng số, KV cache, vùng làm việc và dự phòng.
+- Tính byte KV theo lớp, đầu, chiều và token rồi nhân độ đồng thời.
+
 ## Công thức
 $$ \text{VRAM} = \underbrace{N b_w}_{\text{trọng số}} + \underbrace{2 L n_{kv} d_h b_{kv}\sum_r T_r}_{\text{KV cache}} + \text{activation} + \text{dự phòng} $$
 !fig bars | Model 8B trên GPU 24 GB (BF16, KV cho 64 nghìn token)
@@ -88,9 +116,19 @@ GPU 80 GB:   427246 token KV ≈ 104 chuỗi 4K
 ?? Cách nào giảm KV mà không đổi model nhiều nhất?
 => Lượng tử KV (FP8 giảm một nửa), giới hạn độ dài ngữ cảnh, giảm số yêu cầu đồng thời.
 
+## Đọc code và kết quả
+Trong `vram.py`, đọc từng khoản riêng. Thay đổi chiều dài hoặc số phiên trong ví dụ và chỉ cộng những thành phần cùng đơn vị.
+
 === 4
 @goal Hiểu phân mảnh khi cấp phát liền khối
 @goal Mô tả bảng trang của KV
+## Ví dụ mở đầu
+Nếu chừa chỗ cho 4.096 token mỗi phiên, phiên dùng 300 token làm phần lớn chỗ chừa bị bỏ phí.
+
+## Thuật ngữ và cách áp dụng
+- PagedAttention cấp KV theo block và dùng bảng ánh xạ.
+- Chia token cho kích thước block, làm tròn lên, rồi so với cấp cố định theo chuỗi.
+
 ## Vấn đề
 Cấp sẵn một vùng liền khối theo `max_tokens` thì phần chưa dùng bị bỏ phí.
 !fig gantt | Cấp liền khối (trên) và theo trang (dưới)
@@ -119,9 +157,19 @@ liền khối: dùng 16.7% | theo trang: dùng 99.2%
 ?? Khối to quá thì sao?
 => Phí ở khối cuối tăng và khó chia sẻ prefix lẻ.
 
+## Đọc code và kết quả
+Trong `paging.py`, đọc số block và phần dư của block cuối. So dung lượng giữa cách cấp cố định và cách cấp khi cần.
+
 === 5
 @goal So sánh static và continuous batching
 @goal Hiểu chunked prefill
+## Ví dụ mở đầu
+Trong một batch, câu ngắn xong sau 20 token nhưng câu dài chạy 200 token. Chờ cả batch làm một số chỗ bỏ trống.
+
+## Thuật ngữ và cách áp dụng
+- Continuous batching cho yêu cầu mới vào khi có chỗ.
+- Chunked prefill chia prompt dài thành khúc để hạn chế việc decode bị chặn.
+
 ## Static batching lãng phí
 Cả batch chờ chuỗi dài nhất xong.
 !fig gantt | Trên: static. Dưới: continuous điền chỗ trống ngay
@@ -154,9 +202,20 @@ ITL ổn định hơn, TTFT của prompt dài tăng nhẹ.
 ?? Continuous batching quyết định thêm/bớt yêu cầu ở mức nào?
 => Sau mỗi bước sinh token.
 
+## Đọc code và kết quả
+Trong `batching.py`, theo các mốc yêu cầu vào và ra. Đọc mức dùng slot cùng độ trễ, vì tối đa một chỉ số có thể làm xấu chỉ số kia.
+
 === 6
 @goal Biết điều kiện dùng lại được cache
 @goal Thiết kế prompt để tăng hit
+## Ví dụ mở đầu
+Mỗi yêu cầu đều bắt đầu bằng hướng dẫn chung 1.000 token. Có thể tái dùng KV của phần chung giống hệt.
+
+## Thuật ngữ và cách áp dụng
+- Prefix cache tái dùng token đầu chuỗi cùng cấu hình mô hình.
+- Tính số token tái dùng rồi so với tổng token prefill.
+- Cần khóa cache theo phạm vi dữ liệu.
+
 ## Cùng tiền tố, cùng KV
 Nhiều yêu cầu bắt đầu bằng cùng system prompt: tính một lần, dùng lại.
 !fig compare | Thứ tự quyết định tỉ lệ hit
@@ -193,9 +252,20 @@ $$ \text{token phải prefill} = (1-h)\cdot T_{\text{prompt}} $$
 ?? Vì sao so theo khối chứ không theo từng token?
 => Cache quản lý theo khối KV.
 
+## Đọc code và kết quả
+Trong `prefix.py`, theo mức khớp đầu chuỗi. So trường hợp trùng toàn phần và khác một token sớm.
+
 === 7
 @goal Hiểu lượng tử hoá trọng số
 @goal Phân biệt GPTQ, AWQ, SmoothQuant
+## Ví dụ mở đầu
+Trọng số 16-bit chiếm nhiều VRAM, nhưng đổi sang 4-bit đưa thêm sai số. Cần bảo vệ các phần quan trọng.
+
+## Thuật ngữ và cách áp dụng
+- Lượng tử affine lấy giá trị chia scale, làm tròn và cộng điểm 0.
+- Khi giải lượng tử, trừ điểm 0 rồi nhân scale.
+- AWQ dùng mẫu activation để chọn cách bảo vệ kênh quan trọng.
+
 ## Lượng tử affine
 $$ q = \mathrm{round}\Big(\frac{x}{s}\Big) + z, \qquad \hat x = s\,(q-z), \qquad |x-\hat x| \le \frac s2 $$
 !fig plot | Làm tròn về các bậc: s càng nhỏ, sai số càng nhỏ
@@ -232,9 +302,20 @@ bảo vệ kênh 0  sai số đầu ra: 0.043
 ?? Vì sao GPTQ/AWQ cần dữ liệu hiệu chỉnh?
 => Để biết phân bố activation thật; dữ liệu lệch miền cho kết quả kém.
 
+## Đọc code và kết quả
+Trong `awq_idea.py`, so sai số theo thước đo của ví dụ. Kiểm độ phân giải bị thay đổi ra sao khi gặp giá trị ngoại lệ.
+
 === 8
 @goal Tính tiết kiệm khi nén KV
 @goal Biết rủi ro chất lượng
+## Ví dụ mở đầu
+Khi tăng ngữ cảnh gấp bốn, KV cache cũng tăng gấp bốn nếu giữ mọi thiết lập khác.
+
+## Thuật ngữ và cách áp dụng
+- Lượng tử KV giảm byte mỗi phần tử.
+- Tính byte trước và sau rồi cộng metadata và vùng làm việc nếu có.
+- FP8 cần hỗ trợ phù hợp và kiểm chất lượng.
+
 ## KV là khoản phình theo độ dài
 $$ \text{KV} = 2\cdot L\cdot n_{kv}\cdot d_h\cdot b\cdot \sum_r T_r $$
 !fig bars | KV cache cho 100 nghìn token (32 lớp, 8 head KV, 128 chiều)
@@ -268,9 +349,19 @@ Phần cứng mới nhân ma trận FP8 nhanh hơn và trọng số, KV nhỏ m�
 ?? Chuyển KV từ BF16 sang INT4 thì số chuỗi đồng thời tăng tối đa mấy lần (nếu KV là nghẽn)?
 => 4 lần.
 
+## Đọc code và kết quả
+Trong `kv_quant.py`, giữ cùng số token và so các kiểu. Đọc phần giảm KV riêng với phần giảm toàn bộ VRAM.
+
 === 9
 @goal Tính tốc độ kỳ vọng của speculative decoding
 @goal Phân biệt draft model, Medusa, EAGLE
+## Ví dụ mở đầu
+Một mô hình nhỏ đoán bốn token, mô hình lớn kiểm cả nhóm. Khi nhiều token được chấp nhận, ít lượt lớn hơn là đủ.
+
+## Thuật ngữ và cách áp dụng
+- Speculative decoding dùng mô hình nháp để đề xuất.
+- Mô hình đích kiểm các token và cách nhận hoặc lấy mẫu bù phải bảo toàn phân bố đích.
+
 ## Đoán trước, kiểm sau
 Một model nhỏ đề xuất $k$ token; model lớn kiểm cả $k$ trong **một** lượt.
 !fig flow | Một vòng
@@ -305,9 +396,19 @@ Cách chấp nhận chuẩn giữ **đúng phân bố** của model đích.
 ?? α = 0 thì mỗi vòng được mấy token?
 => Một (token của model đích), và phí công draft.
 
+## Đọc code và kết quả
+Trong `speculative.py`, so số token được nhận trên một lượt với chi phí model nháp. Mức chấp nhận thấp có thể làm lợi ích biến mất.
+
 === 10
 @goal Hiểu vì sao tách prefill và decode
 @goal Ước lượng thời gian chuyển KV
+## Ví dụ mở đầu
+Prefill thích GPU tính khỏe, decode thường cần băng thông bộ nhớ. Tách cụm có thể giúp nhưng KV phải đi qua mạng.
+
+## Thuật ngữ và cách áp dụng
+- Disaggregated serving chuyển KV giữa hai pha.
+- Tính byte cần chuyển chia băng thông hữu dụng để ước lượng phần truyền, rồi cộng độ trễ cố định.
+
 ## Hai pha, hai nhu cầu
 !fig compare | Tách cụm
 # Prefill
@@ -342,9 +443,20 @@ Chỉ đáng khi lưu lượng lớn: thêm độ phức tạp, và phải giữ
 ?? Lợi ích chính so với gộp chung?
 => Prefill dài không còn làm khựng decode, mỗi pha mở rộng độc lập.
 
+## Đọc code và kết quả
+Trong `transfer.py`, kiểm đơn vị bit và byte trước khi đọc thời gian. So với ngân sách TTFT trong cấu hình ví dụ.
+
 === 11
 @goal Hiểu vì sao fuse phép toán
 @goal Đọc được một kernel đơn giản
+## Ví dụ mở đầu
+Một chuỗi phép toán nhỏ ghi rồi đọc cùng tensor nhiều lần từ bộ nhớ. Gộp chúng có thể giảm lượt di chuyển.
+
+## Thuật ngữ và cách áp dụng
+- Kernel fusion gom nhiều phép thành một kernel.
+- Xem dữ liệu nào tính trong thanh ghi hoặc bộ nhớ nhanh, sau đó chỉ ghi kết quả cuối.
+- Triton là công cụ viết kernel GPU.
+
 ## Vì sao fuse
 Viết norm bằng nhiều phép rời thì mỗi phép đọc và ghi bộ nhớ một lần.
 !fig compare | RMSNorm trên tensor lớn
@@ -393,9 +505,19 @@ def kernel(x_ptr, w_ptr, out_ptr, N, eps, BLOCK: tl.constexpr):
 ?? Vì sao ép sang float32 trong kernel?
 => Cộng bình phương ở BF16/FP16 mất chính xác hoặc tràn.
 
+## Đọc code và kết quả
+So `fused_rmsnorm.py` với `rmsnorm_triton.py`, lần các bước bình phương, trung bình và scale. Kiểm kết quả số trước khi diễn giải benchmark.
+
 === 12
 @goal Đọc đường cong tải – độ trễ
 @goal Tính chi phí trên một triệu token
+## Ví dụ mở đầu
+Một dịch vụ xử lý tốt một yêu cầu đơn, nhưng p95 tăng khi có nhiều yêu cầu cùng đến. Ta cần đo ở tải thực tế.
+
+## Thuật ngữ và cách áp dụng
+- Load test tăng lưu lượng và đo phân vị độ trễ, lỗi, throughput.
+- Tính chi phí trên triệu token bằng giá giờ chia token xử lý mỗi giờ rồi nhân một triệu.
+
 ## Load test
 Tăng dần số yêu cầu/giây với phân bố độ dài giống thật.
 !fig plot | Gần bão hoà thì độ trễ đuôi vọt lên
@@ -421,3 +543,6 @@ GPU đắt hơn theo giờ vẫn có thể rẻ hơn theo token.
 !! Chi phí thật phải tính tỉ lệ sử dụng: máy chạy 30% tải thì giá mỗi token gấp hơn 3 lần con số khi đầy.
 ?? Vì sao load test bằng prompt ngắn cố định là sai lệch?
 => Không phản ánh KV cache, batching và prefill của lưu lượng thật.
+
+## Đọc code và kết quả
+Trong `cost_per_m.py`, đổi throughput về cùng đơn vị với giá. Đọc chi phí tại tải vẫn đạt SLO, thay vì lấy điểm nhanh nhất bất kể lỗi.

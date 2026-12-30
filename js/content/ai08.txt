@@ -1,6 +1,14 @@
 === 1
 @goal Biết dữ liệu tổng hợp dùng khi nào
 @goal Hiểu model collapse và cách tránh
+## Ví dụ mở đầu
+Nếu qua nhiều vòng mỗi thế hệ chỉ học lại từ dữ liệu do thế hệ trước tạo, ví dụ hiếm có thể dần biến mất.
+
+## Thuật ngữ và cách áp dụng
+- Dữ liệu tổng hợp là dữ liệu sinh bằng mô hình hoặc quy tắc.
+- Model collapse là suy giảm độ phủ do lấy mẫu lại có chọn lọc.
+- Giữ mẫu thật và đo nhóm hiếm riêng.
+
 ## Vì sao tạo dữ liệu
 Thiếu dữ liệu cho tác vụ hiếm, hoặc dữ liệu thật chứa thông tin nhạy cảm.
 ## Model collapse
@@ -35,9 +43,19 @@ Mô phỏng chỉ học trung bình và độ lệch chuẩn: sai số ước l�
 ?? Dữ liệu tổng hợp đã qua bộ kiểm chứng (ví dụ chạy test) có an toàn hơn không?
 => Có, vì mỗi mẫu được neo vào một tiêu chuẩn ngoài model.
 
+## Đọc code và kết quả
+Trong `collapse.py`, theo dõi tần suất nhóm hiếm qua từng vòng. Đọc tác dụng của việc pha dữ liệu thật ở cùng mốc thời gian.
+
 === 2
 @goal Tạo câu hỏi khó hơn theo các phép biến đổi
 @goal Lọc kết quả hỏng
+## Ví dụ mở đầu
+Một bài “tính tổng” có thể thành “tính tổng có điều kiện và giải thích biên”. Mẫu mới chỉ hữu ích nếu đề còn rõ và giải được.
+
+## Thuật ngữ và cách áp dụng
+- Evol-Instruct biến đổi nhiệm vụ theo độ khó hoặc loại kỹ năng.
+- Sinh biến thể, kiểm điều kiện và loại bản vô nghĩa hay trùng lặp.
+
 ## Evol-Instruct
 Bắt đầu từ câu hỏi gốc, yêu cầu LLM "tiến hoá" nó.
 | Phép | Ví dụ |
@@ -75,9 +93,20 @@ print(keep(old, "Viết hàm sắp xếp ổn định một danh sách số mà 
 ?? Vì sao giới hạn số vòng tiến hoá?
 => Lợi ích giảm dần, tỉ lệ câu vô nghĩa và không giải được tăng.
 
+## Đọc code và kết quả
+Trong `evolve_filter.py`, đọc một hướng biến đổi và tiêu chí giữ. So đầu vào với mẫu cuối để xem câu hỏi thực sự đổi kỹ năng gì.
+
 === 3
 @goal Dùng verifier để giữ lời giải đúng
 @goal Mô tả vòng STaR
+## Ví dụ mở đầu
+Sinh mười lời giải nhưng chỉ bốn lời qua bộ kiểm. Giữ bốn lời đó là một cách tạo tập đích.
+
+## Thuật ngữ và cách áp dụng
+- Rejection sampling sinh ứng viên rồi loại mẫu không đạt.
+- Tỷ lệ nhận là số được giữ chia số sinh.
+- Nếu bộ kiểm thích một mẫu hình, dữ liệu giữ lại sẽ lệch theo nó.
+
 ## Rejection sampling
 Sinh nhiều lời giải cho mỗi câu, **chỉ giữ** lời giải qua được bộ kiểm.
 $$ P(\text{có lời đúng}) = 1-(1-p)^N, \qquad \mathbb E[\text{mẫu cho 1 lời đúng}] = \frac1p $$
@@ -107,9 +136,19 @@ N=16: phủ được 93% câu hỏi
 ?? Câu có p = 0,1, cần bao nhiêu mẫu để 90% có ít nhất một lời đúng?
 => $1-0{,}9^N\ge 0{,}9 \Rightarrow N\ge 21{,}9$, tức 22.
 
+## Đọc code và kết quả
+Trong `rejection.py`, xác định số ứng viên, điều kiện nhận và chi phí trên mẫu giữ được. Đọc kết quả cùng giới hạn của bộ kiểm.
+
 === 4
 @goal Thiết kế hội thoại nhiều lượt có gọi công cụ
 @goal Kiểm tra tính nhất quán của dữ liệu
+## Ví dụ mở đầu
+Một mẫu có câu hỏi và câu trả lời nhưng thiếu nguồn. Đến khi có lỗi, ta không biết phải bỏ những mẫu nào.
+
+## Thuật ngữ và cách áp dụng
+- Schema định nghĩa các trường và kiểu dữ liệu.
+- Validation kiểm từng mẫu theo hợp đồng, còn đa dạng cần đo trên cả tập.
+
 ## Cấu trúc một mẫu
 !fig flow | Một lượt có công cụ
 user hỏi
@@ -154,9 +193,20 @@ thiếu kết quả cho ['c1']
 ?? Vì sao cần mẫu công cụ bị lỗi?
 => Nếu chỉ thấy lời gọi thành công, model sẽ bịa kết quả khi gặp lỗi thật.
 
+## Đọc code và kết quả
+So `sample.json` với `validate.py`. Lần điều kiện cho từng trường và đọc thông báo lỗi như chỉ dẫn để sửa đúng trường.
+
 === 5
 @goal Dựng pipeline lọc nhiều tầng
 @goal Khử trùng theo ngữ nghĩa
+## Ví dụ mở đầu
+Hai câu “đổi mật khẩu ở đâu” và “muốn cập nhật mật khẩu thì làm sao” khác chuỗi nhưng gần nghĩa.
+
+## Thuật ngữ và cách áp dụng
+- Lọc trùng trực tiếp xử lý văn bản giống hệt.
+- Dedup ngữ nghĩa so vector theo độ giống và ngưỡng.
+- Chặn dữ liệu đánh giá lọt vào huấn luyện bằng cách đối chiếu giữa các tập.
+
 ## Tầng lọc
 !fig flow | Rẻ trước, đắt sau
 luật cứng :: rỗng, quá ngắn, sai định dạng
@@ -192,9 +242,19 @@ So với tập đánh giá: bỏ mọi mẫu train gần giống câu trong eval
 ?? Vì sao đặt LLM chấm điểm ở cuối?
 => Đắt nhất; các tầng rẻ đã loại phần lớn rác.
 
+## Đọc code và kết quả
+Trong `semantic_dedup.py`, đối chiếu điểm của cặp gần và xa trước khi chọn cặp bị gom. Đọc ngưỡng như một đánh đổi giữa sót trùng và gộp nhầm.
+
 === 6
 @goal Viết loss distillation có temperature
 @goal Phân biệt KL thuận và ngược
+## Ví dụ mở đầu
+Một mô hình thầy đánh giá hai nhãn đều có khả năng, còn nhãn cứng chỉ giữ nhãn đứng đầu.
+
+## Thuật ngữ và cách áp dụng
+- Distillation học phân bố của thầy.
+- Temperature làm mềm logits, KL phạt trò lệch phân bố, có thể trộn với loss nhãn cứng.
+
 ## Học phân bố của thầy
 $$ \mathcal L = (1-\alpha)\,\mathrm{CE}(y, q) + \alpha\,T^2\,\mathrm{KL}(p^T\Vert q^T), \qquad p_i^T = \frac{e^{z_i/T}}{\sum_j e^{z_j/T}} $$
 > $T^2$ giữ độ lớn gradient của phần mềm tương đương khi đổi $T$.
@@ -234,9 +294,19 @@ Khi thầy có hai đỉnh, KL thuận chuộng bản trải đều; KL ngược
 ?? Vì sao "dark knowledge" hữu ích hơn nhãn cứng?
 => Nó cho biết lớp sai nào "gần đúng", nhiều thông tin hơn một số 0/1.
 
+## Đọc code và kết quả
+Trong `distill.py`, đọc chỗ đổi temperature cho thầy và trò. So mất mát khi dự đoán gần hoặc xa phân bố đích.
+
 === 7
 @goal So sánh distill CoT với distill logits
 @goal Kiểm chất lượng chuỗi suy luận
+## Ví dụ mở đầu
+Bộ dữ liệu toán có lời giải dẫn tới đáp số đúng nhưng một bước biến đổi sai. Ta muốn kiểm lời giải trước khi dạy theo.
+
+## Thuật ngữ và cách áp dụng
+- Distillation bằng lời giải chuyển cả cách trình bày.
+- Lọc bằng kiểm đáp án, kiểm các bước có thể kiểm và lấy mẫu để người đọc duyệt.
+
 ## Dạy bằng lời giải
 Teacher viết từng bước; student học theo chuỗi đó. Chỉ cần văn bản, không cần logits.
 !fig compare | Hai cách chưng cất
@@ -272,9 +342,19 @@ Dòng thứ hai ra đúng đáp số bằng hai bước sai: chỉ kiểm đáp 
 ?? Khi nào chuỗi quá dài gây hại?
 => Student nhỏ dễ lạc giữa chừng, và chi phí sinh tăng.
 
+## Đọc code và kết quả
+Trong `cot_filter.py`, xem tiêu chí đang kiểm đáp số, định dạng hay bước trung gian. Mẫu được giữ chỉ chứng minh rằng nó qua các điều kiện hiện có.
+
 === 8
 @goal Xử lý chưng cất khi từ vựng khác nhau
 @goal Chọn chiến lược phù hợp
+## Ví dụ mở đầu
+Một yêu cầu hợp lệ dễ bị gắn nhãn từ chối vì giống một yêu cầu nằm ngoài phạm vi ở bề ngoài.
+
+## Thuật ngữ và cách áp dụng
+- Mẫu biên là cặp tình huống giống nhau nhưng quyết định đúng khác nhau.
+- Viết tiêu chí theo ngữ cảnh rồi đo cả từ chối nhầm và chấp nhận nhầm.
+
 ## Vấn đề
 Teacher và student cắt chữ khác nhau nên phân bố token **không cùng chỉ số**, không tính KL trực tiếp được.
 !fig compare | Cùng một từ, hai cách cắt
@@ -310,9 +390,20 @@ Chỉ so được tại các vị trí ranh giới chung.
 ?? Đơn giản nhất nên làm gì?
 => Sinh văn bản bằng teacher rồi train student trên văn bản đó với tokenizer của student.
 
+## Đọc code và kết quả
+Trong `boundaries.py`, so đúng hai trường hợp chỉ khác một điều kiện. Xem hệ thống có phản ứng với điều kiện ấy hay với từ khóa bề mặt.
+
 === 9
 @goal Hiểu vì sao hard negative quan trọng
 @goal Khai thác mà không lấy nhầm positive
+## Ví dụ mở đầu
+Với truy vấn “hoàn vé tàu”, một bài về món ăn là mẫu âm quá dễ. Quy định đổi vé là mẫu âm khó hơn.
+
+## Thuật ngữ và cách áp dụng
+- Hard negative gần truy vấn nhưng không cùng đáp án.
+- Triplet gồm truy vấn, mẫu dương và mẫu âm.
+- Loss phạt khi khoảng cách dương không nhỏ hơn khoảng cách âm đủ một biên.
+
 ## Negative dễ không dạy gì
 Câu lạc đề đã xa sẵn: loss gần 0. **Hard negative** giống bề ngoài nhưng sai.
 $$ \mathcal L = \max\big(0,\ s(q,d^-) - s(q,d^+) + m\big) $$
@@ -347,9 +438,20 @@ negative khó: 0.15
 ?? Vì sao khai thác lại bằng model mới sau mỗi đợt?
 => Model đã học hết negative cũ; cần những cái nó đang nhầm.
 
+## Đọc code và kết quả
+Trong `triplet.py`, so loss giữa âm gần và âm xa. Kiểm mẫu âm thật sự sai để tránh dạy mô hình đẩy xa một đáp án đúng.
+
 === 10
 @goal Ghi nguồn gốc từng mẫu
 @goal Kiểm giấy phép trước khi dùng
+## Ví dụ mở đầu
+Hai tệp giống nhau nhưng chỉ một tệp có nguồn và giấy phép rõ. Trước khi dùng cần truy lại quyền sử dụng.
+
+## Thuật ngữ và cách áp dụng
+- Provenance là lịch sử nguồn và xử lý.
+- Ghi mã nguồn, giấy phép và biến đổi.
+- Chính sách quyết định dùng, giữ lại để duyệt hoặc loại.
+
 ## Data provenance
 Mỗi mẫu cần trả lời: từ đâu, giấy phép gì, ai tạo, đã qua bước nào.
 ~~~json record.json
@@ -381,9 +483,20 @@ print("được dùng:", [i for i, lic in rows if lic in ALLOW])
 ?? Nội dung công khai trên web có mặc nhiên được train không?
 => Không nên mặc định vậy: công khai không đồng nghĩa với được cấp phép.
 
+## Đọc code và kết quả
+So `record.json` với `license_gate.py`. Theo dõi cách mã giấy phép đi qua luật và chú ý trường hợp thiếu metadata.
+
 === 11
 @goal Đo độ đa dạng bằng entropy
 @goal Phát hiện vùng dữ liệu thiếu
+## Ví dụ mở đầu
+Tập có 1.000 câu hỏi nhưng 900 câu cùng một chủ đề. Số lượng mẫu lớn vẫn có thể che độ phủ thấp.
+
+## Thuật ngữ và cách áp dụng
+- Đo tỷ lệ theo nhóm.
+- Entropy tăng khi các nhóm phân bố đều hơn.
+- Đọc cùng nhóm hiếm và biến thể trong nhóm, vì một chỉ số tổng không mô tả hết.
+
 ## Đa dạng đo được
 Phân cụm embedding rồi đo phân bố mẫu trên các cụm:
 $$ H = -\sum_{k=1}^{K} p_k\log p_k, \qquad H_{\text{chuẩn hoá}} = \frac{H}{\log K} $$
@@ -416,9 +529,20 @@ Sinh thêm cho cụm mỏng, giảm mẫu ở cụm dày, và đối chiếu v�
 ?? Entropy chuẩn hoá bằng 1 nghĩa là gì?
 => Mẫu chia đều tuyệt đối trên các cụm.
 
+## Đọc code và kết quả
+Trong `diversity.py`, tìm cách chuyển số đếm thành xác suất. So entropy ở các tập có cùng số mẫu nhưng tỷ trọng khác nhau.
+
 === 12
 @goal Định danh bộ dữ liệu theo nội dung
 @goal Biết vai trò DVC và Hub
+## Ví dụ mở đầu
+Một tệp được sửa khi giữ nguyên tên. Ta cần nhận ra tập dữ liệu đã thay đổi trước khi chạy lại thí nghiệm.
+
+## Thuật ngữ và cách áp dụng
+- Băm theo nội dung tạo dấu vết của dữ liệu.
+- Manifest ghi danh sách và quy tắc sắp xếp.
+- Dataset card ghi nguồn, mục đích, giới hạn và điều kiện sử dụng.
+
 ## Version theo nội dung
 Tên "data_final_v2" không nói lên gì. Hash nội dung thì có:
 $$ \text{version} = \mathrm{hash}(\text{nội dung}) $$
@@ -452,3 +576,6 @@ cf7497ff3e47
 Mục đích, nguồn, cách lọc, giấy phép, hạn chế đã biết, lịch sử phiên bản.
 ?? Vì sao đổi thứ tự khoá JSON không đổi version ở ví dụ trên?
 => Vì ta dùng `sort_keys=True`: chuẩn hoá trước khi băm. Đổi thứ tự **dòng** thì vẫn đổi.
+
+## Đọc code và kết quả
+Trong `dataset_hash.py`, xem byte nào được đưa vào hàm băm. So giá trị khi nội dung đổi và xem vì sao thứ tự ổn định quan trọng.
