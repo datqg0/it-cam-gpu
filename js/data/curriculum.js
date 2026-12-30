@@ -1,4 +1,4 @@
-// Toàn bộ cấu trúc chương trình AI nâng cao: 8 chặng, 21 học phần + 1 đồ án
+// Toàn bộ cấu trúc chương trình AI nâng cao: 9 chặng, 22 học phần + 1 đồ án
 
 export const TRACKS = [
   { id: 'nen-tang', title: 'Nền tảng toán & huấn luyện', ids: ['ai01', 'ai02'] },
@@ -8,6 +8,7 @@ export const TRACKS = [
   { id: 'van-hanh', title: 'Suy luận, đánh giá & an toàn', ids: ['ai11', 'ai12', 'ai13', 'ai14'] },
   { id: 'dao-duc', title: 'Đạo đức, pháp lý & quản trị AI', ids: ['ai17', 'ai18'] },
   { id: 'du-lieu-san-pham', title: 'Dữ liệu & sản phẩm AI', ids: ['ai20', 'ai21'] },
+  { id: 'trien-khai', title: 'Triển khai & MLOps', ids: ['ai22'] },
   { id: 'do-an', title: 'Đồ án', ids: ['da01'] },
 ];
 
@@ -805,6 +806,44 @@ export const MODULES = [
       { num: 2, code: 'TH2', title: 'Prototype Wizard of Oz và thử người dùng', hours: '3 giờ', after: 'sau bài 7', needGpu: false, device: 'Chỉ cần máy tính' },
       { num: 3, code: 'TH3', title: 'Viết PRD kèm golden set và ngưỡng chấp nhận', hours: '3 giờ', after: 'sau bài 8', needGpu: false, device: 'Chỉ cần máy tính' },
       { num: 4, code: 'TH4', title: 'Bảng kinh tế đơn vị và cổng go/no-go', hours: '2,5 giờ', after: 'sau bài 12', needGpu: false, device: 'Chỉ cần máy tính' },
+    ],
+    rounds: [
+      { round: 1, title: 'Vòng 1', scope: 'bài 1–4', questions: 8, minutes: 20, pass: 60 },
+      { round: 2, title: 'Vòng 2', scope: 'bài 5–8', questions: 8, minutes: 22, pass: 60 },
+      { round: 3, title: 'Vòng 3', scope: 'bài 9–12', questions: 8, minutes: 22, pass: 60 },
+      { round: 4, title: 'Thi cuối học phần', scope: 'bài 1–12', questions: 12, minutes: 35, pass: 70, isFinal: true },
+    ],
+  },
+  {
+    id: 'ai22',
+    code: 'AI22',
+    track: 'trien-khai',
+    title: 'Git, Flask API, Docker và MLOps',
+    desc: 'Đưa model ra chạy thật: Git và GitHub, CI bằng GitHub Actions, REST API với Flask và Gunicorn, Docker và Compose, theo dõi thí nghiệm, cổng đánh giá, canary và giám sát drift.',
+    prereq: 'Biết Python cơ bản và dùng được dòng lệnh. Máy cần Git, Python, Docker.',
+    questionsCount: 72,
+    unitLabel: 'bài',
+    practiceLabel: 'bài thực hành',
+    roundsCount: 4,
+    lessons: [
+      { n: 1, title: 'Git: commit, nhánh, merge và xung đột', icon: 'graph', time: '2 giờ' },
+      { n: 2, title: 'GitHub: Pull Request, review và giữ bí mật', icon: 'shield', time: '2 giờ' },
+      { n: 3, title: 'GitHub Actions: CI chạy test tự động', icon: 'check', time: '2 giờ' },
+      { n: 4, title: 'Flask API đầu tiên cho model', icon: 'tool', time: '2,5 giờ' },
+      { n: 5, title: 'Kiểm tra đầu vào, mã lỗi và test API', icon: 'mask', time: '2,5 giờ' },
+      { n: 6, title: 'Chạy thật: Gunicorn, worker, timeout, health', icon: 'speed', time: '2 giờ' },
+      { n: 7, title: 'Docker: image, container, Dockerfile và cache', icon: 'layers', time: '2,5 giờ' },
+      { n: 8, title: 'Image gọn và an toàn', icon: 'scale', time: '2 giờ' },
+      { n: 9, title: 'Docker Compose: API và Redis', icon: 'dock', time: '2,5 giờ' },
+      { n: 10, title: 'MLOps: theo dõi thí nghiệm và model registry', icon: 'doc', time: '2,5 giờ' },
+      { n: 11, title: 'CI/CD cho model: cổng eval, canary, rollback', icon: 'balance', time: '2,5 giờ' },
+      { n: 12, title: 'Giám sát: log, metrics, drift', icon: 'pulse', time: '2,5 giờ' },
+    ],
+    practices: [
+      { num: 1, code: 'TH1', title: 'Repo có nhánh, PR và CI chạy test', hours: '3 giờ', after: 'sau bài 3', needGpu: false, device: 'Chỉ cần máy tính' },
+      { num: 2, code: 'TH2', title: 'Flask API cho model kèm test', hours: '3 giờ', after: 'sau bài 6', needGpu: false, device: 'Chỉ cần máy tính' },
+      { num: 3, code: 'TH3', title: 'Đóng gói Docker và Compose', hours: '3 giờ', after: 'sau bài 9', needGpu: false, device: 'Chỉ cần máy tính' },
+      { num: 4, code: 'TH4', title: 'Cổng đánh giá, canary và giám sát drift', hours: '3 giờ', after: 'sau bài 12', needGpu: false, device: 'Chỉ cần máy tính' },
     ],
     rounds: [
       { round: 1, title: 'Vòng 1', scope: 'bài 1–4', questions: 8, minutes: 20, pass: 60 },

@@ -20,9 +20,10 @@ import ai18 from './ai18.js';
 import ai19 from './ai19.js';
 import ai20 from './ai20.js';
 import ai21 from './ai21.js';
+import ai22 from './ai22.js';
 import da01 from './da01.js';
 
-export const LESSON_QUIZ = { ai01, ai02, ai03, ai04, ai05, ai06, ai07, ai08, ai09, ai10, ai11, ai12, ai13, ai14, ai15, ai16, ai17, ai18, ai19, ai20, ai21, da01 };
+export const LESSON_QUIZ = { ai01, ai02, ai03, ai04, ai05, ai06, ai07, ai08, ai09, ai10, ai11, ai12, ai13, ai14, ai15, ai16, ai17, ai18, ai19, ai20, ai21, ai22, da01 };
 
 // Câu đổi số chỉ gắn vào đúng bài dạy nội dung đó
 export const LESSON_NUMERIC = {
@@ -38,5 +39,6 @@ export const LESSON_NUMERIC = {
   ai19: { 1: ['conv_out'], 4: ['iou'] },
   ai20: { 4: ['yolo_x'], 5: ['kappa'] },
   ai21: { 4: ['threshold_p'], 12: ['unit_cost'] },
+  ai22: { 6: ['gunicorn_workers'], 11: ['canary_users'] },
   da01: { 2: ['rrf_score'] },
 };

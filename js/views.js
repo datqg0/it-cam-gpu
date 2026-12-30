@@ -130,7 +130,7 @@ export function renderHomeView() {
 
     <div class="tua-muc">
       <h2>Các học phần</h2>
-      <p>21 học phần · 1 đồ án · 18 đề AI20K — chọn bất kỳ mục nào để bắt đầu.</p>
+      <p>22 học phần · 1 đồ án · 18 đề AI20K — chọn bất kỳ mục nào để bắt đầu.</p>
     </div>
 
     <div class="thanh-loc-hp">

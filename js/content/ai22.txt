@@ -1,0 +1,752 @@
+=== 1
+@goal Dùng commit, nhánh và merge để làm việc không sợ hỏng
+@goal Đọc và gỡ được xung đột merge
+## Git lưu gì
+Mỗi **commit** là một ảnh chụp toàn bộ dự án, kèm người viết, thời điểm, lời nhắn và con trỏ tới commit cha. **Nhánh** chỉ là một cái nhãn trỏ vào một commit, nên tạo nhánh gần như miễn phí.
+!fig flow | Ba chỗ một thay đổi đi qua
+Thư mục làm việc :: bạn đang sửa file
+Vùng chờ (staging) :: git add chọn thay đổi
+Kho commit :: git commit ghi lại lịch sử
+Kho trên GitHub :: git push đưa lên
+!end
+## Vòng làm việc hằng ngày
+~~~sh terminal
+git init -b main
+printf '__pycache__/\n.env\n*.joblib\n' > .gitignore
+git add . && git commit -m "Them API du doan"
+git status --short --ignored        # !! là file bị bỏ qua
+
+git switch -c feat/version          # nhánh mới cho một việc
+# sửa app.py: thêm version vào /health
+git add app.py && git commit -m "health tra ve version"
+git switch main
+~~~
+~~~out
+!! .env
+~~~
+| Lệnh | Dùng khi |
+| `git diff` | xem mình vừa sửa gì trước khi add |
+| `git log --oneline --graph` | xem lịch sử và các nhánh |
+| `git restore <file>` | bỏ thay đổi chưa commit (mất thật) |
+| `git revert <commit>` | đảo ngược một commit đã chia sẻ bằng commit mới |
+## Xung đột merge
+Khi hai nhánh sửa **cùng một dòng**, Git không tự chọn được. Ở ví dụ này nhánh `main` cũng vừa sửa đúng dòng đó:
+~~~sh terminal
+git merge feat/version
+~~~
+~~~out
+Auto-merging app.py
+CONFLICT (content): Merge conflict in app.py
+Automatic merge failed; fix conflicts and then commit the result.
+~~~
+~~~py app.py
+<<<<<<< HEAD
+        return jsonify(status="healthy")
+=======
+        return jsonify(status="ok", version="1.1")
+>>>>>>> feat/version
+~~~
+Sửa file cho đúng ý muốn, xoá cả ba dòng đánh dấu, rồi `git add app.py` và `git commit`.
+~~~sh terminal
+git log --oneline --graph
+~~~
+~~~out
+*   ece46c8 Merge feat/version
+|\
+| * bbde986 health tra ve version
+* | 2af4a03 doi chu status
+|/
+* 25cc5ef Them API du doan
+~~~
+!! Đừng viết lại lịch sử (rebase, push --force) trên nhánh người khác đang dùng: máy họ sẽ lệch và có thể mất commit.
+?? Đã commit rồi mới nhớ thêm file vào .gitignore thì file có tự biến khỏi Git không?
+=> Không. .gitignore chỉ chặn file chưa được theo dõi. Phải `git rm --cached <file>` rồi commit.
+
+=== 2
+@goal Đưa code lên GitHub và làm việc qua Pull Request
+@goal Không để khoá bí mật lọt vào repo
+## Git và GitHub khác nhau
+Git là công cụ chạy trên máy bạn. GitHub là nơi chứa kho từ xa, thêm Pull Request, issue, review và CI.
+~~~sh terminal
+git remote add origin https://github.com/<tên>/iris-api.git
+git push -u origin main             # lần đầu: gắn nhánh với remote
+git switch -c fix/validate
+git push -u origin fix/validate     # rồi mở Pull Request trên web
+git pull --ff-only                  # lấy code mới, không tự tạo merge
+~~~
+!fig cycle | Một vòng Pull Request
+Tạo nhánh từ main
+Commit nhỏ và push
+Mở PR, mô tả vì sao
+CI chạy, người khác review
+Merge rồi xoá nhánh
+!end
+## PR dễ được duyệt
+| Nên | Tránh |
+| một PR làm một việc | vừa sửa lỗi vừa đổi format cả dự án |
+| mô tả: vấn đề, cách làm, đã kiểm thế nào | tiêu đề kiểu "update" |
+| vài trăm dòng trở xuống | hàng nghìn dòng một lần |
+Trên nhánh `main` nên bật bảo vệ nhánh: bắt buộc PR, bắt buộc CI xanh, chặn push ép.
+## Giữ bí mật
+Khoá API để trong biến môi trường hoặc file `.env` (đã ignore). Commit một file mẫu `.env.example` chỉ có tên biến.
+~~~py config.py
+import os
+
+API_KEY = os.environ["API_KEY"]                 # thiếu thì lỗi ngay khi khởi động
+MODEL_PATH = os.getenv("MODEL_PATH", "model.joblib")
+~~~
+!! Khoá đã push lên coi như **đã lộ**, kể cả khi bạn xoá ở commit sau vì lịch sử vẫn còn. Việc đầu tiên là thu hồi và cấp khoá mới, sau đó mới dọn lịch sử.
+?? Vì sao model và dataset lớn không nên commit thẳng vào Git?
+=> Git giữ mọi phiên bản mãi nên kho phình nhanh, clone chậm. Dùng Git LFS, DVC hoặc kho lưu trữ riêng, Git chỉ giữ đường dẫn và mã băm.
+
+=== 3
+@goal Viết workflow GitHub Actions chạy test mỗi lần push và mở PR
+@goal Đọc được log CI đỏ
+## CI là gì
+**Continuous Integration**: mỗi thay đổi được một máy sạch tự cài đặt và kiểm thử. Nó bắt lỗi kiểu "máy em chạy được".
+!fig flow | Từ push tới dấu tích xanh
+push hoặc mở PR
+runner sạch tải code
+cài Python và thư viện
+huấn luyện nhanh, chạy pytest
+xanh thì được merge, đỏ thì sửa
+!end
+## Workflow tối thiểu
+File nằm trong thư mục `.github/workflows/` của repo.
+~~~yaml .github/workflows/ci.yml
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python train.py
+      - run: python -m pytest -q
+~~~
+| Khái niệm | Ý nghĩa |
+| workflow | một file yaml |
+| event (`on`) | lúc nào chạy |
+| job | nhóm bước chạy trên cùng một máy; các job mặc định chạy song song |
+| step | một lệnh (`run`) hoặc một action dùng lại (`uses`) |
+| secrets | khoá lưu trong cài đặt repo, không ghi trong file |
+## Kết quả test chạy tại máy
+Lệnh trong CI nên chạy được y hệt trên máy bạn:
+~~~sh terminal
+python train.py && python -m pytest -q test_app.py
+~~~
+~~~out
+accuracy = 0.9667, đã lưu model.joblib
+.....                                                                    [100%]
+5 passed in 0.84s
+~~~
+!! Bước nào trả mã thoát khác 0 thì job đỏ. Đừng thêm `|| true` cho "xanh tạm", nó làm CI mất tác dụng.
+?? Vì sao CI ghim phiên bản Python và thư viện?
+=> Để hôm nay và tháng sau cài ra cùng môi trường; nếu không, CI có thể đỏ dù code không đổi.
+
+=== 4
+@goal Bọc một model thành REST API bằng Flask
+@goal Nạp model một lần, không nạp mỗi request
+## REST API cho model
+Client gửi HTTP request có JSON, server trả JSON kèm **mã trạng thái**. Nhờ vậy web, mobile hay service khác đều gọi được model mà không cần cài Python.
+!fig flow | Một request dự đoán
+client :: POST /predict {"features": [...]}
+Flask định tuyến tới hàm predict
+kiểm tra đầu vào
+model.predict_proba
+trả JSON {"label", "prob"}
+!end
+## Huấn luyện và lưu model
+~~~py train.py
+import json, joblib
+from sklearn.datasets import load_iris
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+
+X, y = load_iris(return_X_y=True)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
+model = LogisticRegression(max_iter=1000).fit(X_tr, y_tr)
+acc = model.score(X_te, y_te)
+joblib.dump(model, "model.joblib")
+json.dump({"accuracy": round(acc, 4), "n_train": len(X_tr)}, open("metrics.json", "w"))
+print(f"accuracy = {acc:.4f}, đã lưu model.joblib")
+~~~
+~~~out
+accuracy = 0.9667, đã lưu model.joblib
+~~~
+## Ứng dụng Flask
+~~~py app.py
+import os
+import joblib
+from flask import Flask, jsonify, request
+
+NAMES = ["setosa", "versicolor", "virginica"]
+
+def create_app(model_path=None):
+    app = Flask(__name__)
+    # nạp model MỘT lần khi khởi động, không nạp trong mỗi request
+    model = joblib.load(model_path or os.getenv("MODEL_PATH", "model.joblib"))
+
+    @app.get("/health")
+    def health():
+        return jsonify(status="ok")
+
+    @app.post("/predict")
+    def predict():
+        data = request.get_json(silent=True)
+        x = data.get("features") if isinstance(data, dict) else None
+        if (not isinstance(x, list) or len(x) != 4
+                or not all(type(v) in (int, float) for v in x)):
+            return jsonify(error="features phải là danh sách 4 số"), 400
+        probs = model.predict_proba([x])[0]
+        i = int(probs.argmax())
+        return jsonify(label=NAMES[i], prob=round(float(probs[i]), 4))
+
+    return app
+~~~
+~~~sh terminal
+flask --app app run --port 8000     # server phát triển, chỉ để thử
+curl -X POST http://127.0.0.1:8000/predict \
+  -H 'Content-Type: application/json' -d '{"features":[5.1,3.5,1.4,0.2]}'
+~~~
+~~~out
+{"label":"setosa","prob":0.9784}
+~~~
+!! `joblib.load` có thể chạy mã tuỳ ý. Chỉ nạp file model do chính bạn hoặc nguồn tin cậy tạo ra.
+?? Vì sao dùng hàm `create_app` thay vì tạo `app` ở đầu file?
+=> Test và các môi trường khác có thể tạo app riêng với đường dẫn model hay cấu hình khác.
+
+=== 5
+@goal Trả đúng mã lỗi khi đầu vào sai
+@goal Viết test API không cần mở server
+## Đừng tin đầu vào
+Thiếu trường, sai kiểu, sai số lượng đều phải trả **4xx** kèm thông báo rõ. Để model nhận rác thì hoặc sập (500), hoặc tệ hơn là trả kết quả vô nghĩa mà trông như đúng.
+| Mã | Nghĩa | Ví dụ |
+| 200 | thành công | có dự đoán |
+| 400 | request sai | features chỉ có 2 số |
+| 401 / 403 | chưa xác thực / không đủ quyền | thiếu khoá API |
+| 404 | không có đường dẫn đó | gọi nhầm /predit |
+| 413 | body quá lớn | đặt `MAX_CONTENT_LENGTH` |
+| 429 | gọi quá nhiều | vượt hạn mức |
+| 500 | lỗi phía server | code ném exception |
+~~~py demo.py
+from app import create_app
+
+c = create_app().test_client()
+for body in ({"features": [5.1, 3.5, 1.4, 0.2]},
+             {"features": [6.7, 3.0, 5.2, 2.3]},
+             {"features": [1, 2]}):
+    r = c.post("/predict", json=body)
+    print(r.status_code, r.get_json())
+~~~
+~~~out
+200 {'label': 'setosa', 'prob': 0.9784}
+200 {'label': 'virginica', 'prob': 0.9074}
+400 {'error': 'features phải là danh sách 4 số'}
+~~~
+## Test bằng pytest
+`test_client()` gọi thẳng vào ứng dụng, không cần cổng mạng nên nhanh và chạy được trong CI.
+~~~py test_app.py
+import pytest
+from app import create_app
+
+@pytest.fixture()
+def client():
+    return create_app("model.joblib").test_client()
+
+def test_health(client):
+    assert client.get("/health").get_json() == {"status": "ok"}
+
+def test_predict(client):
+    r = client.post("/predict", json={"features": [5.1, 3.5, 1.4, 0.2]})
+    assert r.status_code == 200 and r.get_json()["label"] == "setosa"
+
+@pytest.mark.parametrize("body", [{}, {"features": [1, 2]}, {"features": ["a", 1, 2, 3]}])
+def test_bad_input(client, body):
+    assert client.post("/predict", json=body).status_code == 400
+~~~
+~~~out
+.....                                                                    [100%]
+5 passed in 0.84s
+~~~
+!! Không trả traceback cho client và không chạy `debug=True` ở production: trình gỡ lỗi của Flask cho phép chạy mã từ xa.
+?? Vì sao phải test cả đầu vào sai?
+=> Đó là đường hay bị bỏ quên nhất; test giữ cho lỗi của người gọi luôn ra 400 chứ không thành 500.
+
+=== 6
+@goal Chạy Flask bằng Gunicorn thay cho server phát triển
+@goal Chọn số worker, timeout và health check
+## Server phát triển không dành cho production
+`flask run` chỉ để thử trên máy. Khi chạy thật dùng một **WSGI server** như Gunicorn (Linux), phía trước thường có reverse proxy lo HTTPS.
+!fig flow | Đường đi của request
+client
+reverse proxy :: HTTPS, giới hạn kích thước
+Gunicorn master :: quản các worker
+worker 1 || worker 2 || worker 3
+!end
+~~~sh terminal
+gunicorn --bind 0.0.0.0:8000 --workers 2 --timeout 30 "app:create_app()"
+~~~
+~~~out
+[INFO] Starting gunicorn 27.0.1
+[INFO] Listening at: http://0.0.0.0:8000 (1)
+[INFO] Using worker: sync
+[INFO] Booting worker with pid: 7
+[INFO] Booting worker with pid: 9
+~~~
+## Bao nhiêu worker
+Tài liệu Gunicorn gợi ý điểm bắt đầu:
+$$ N_{\text{worker}} \approx 2\times\text{số nhân CPU} + 1 $$
+Với model, **mỗi worker nạp một bản model riêng**, nên bộ nhớ thường là giới hạn trước:
+$$ \text{RAM} \approx N_{\text{worker}} \times (\text{RAM model} + \text{RAM tiến trình}) $$
+> Model 600 MB, tiến trình 200 MB, máy 4 GB: tối đa khoảng 5 worker, chưa chừa chỗ cho hệ điều hành.
+| Thiết lập | Để làm gì |
+| `--workers` | số tiến trình xử lý song song |
+| `--timeout` | worker treo quá lâu thì bị thay |
+| `--preload` | nạp app trước khi tách worker, có thể tiết kiệm RAM |
+| `/health` | hệ điều phối biết khi nào khởi động lại |
+!! Model chạy GPU thì thêm worker thường làm hết VRAM. Cần một server suy luận có gom batch (như vLLM cho LLM), API Flask đứng trước chỉ kiểm tra và chuyển tiếp.
+?? Request mất 45 giây mà `--timeout 30` thì sao?
+=> Worker bị kill và client nhận lỗi. Việc dài nên đưa vào hàng đợi, API trả mã công việc để hỏi kết quả sau.
+
+=== 7
+@goal Phân biệt image và container
+@goal Viết Dockerfile tận dụng cache layer
+## Image và container
+**Image** là gói chỉ đọc gồm hệ file, thư viện, code và lệnh khởi động. **Container** là một tiến trình đang chạy từ image đó. Cùng image chạy giống nhau trên laptop, CI và server.
+!fig flow | Vòng đời
+Dockerfile :: công thức
+docker build → image
+docker push → registry
+docker run → container
+!end
+~~~py requirements.txt
+flask==3.1.3
+gunicorn==27.0.1
+joblib==1.6.0
+scikit-learn==1.9.1
+~~~
+~~~py Dockerfile
+FROM python:3.12-slim
+WORKDIR /app
+
+# copy requirements trước để tận dụng cache của layer cài gói
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY app.py train.py ./
+RUN python train.py
+
+# không chạy bằng root
+RUN useradd --create-home appuser
+USER appuser
+
+EXPOSE 8000
+HEALTHCHECK CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "30", "app:create_app()"]
+~~~
+~~~sh terminal
+docker build -t iris-api:1.0 .
+docker run -d --name iris -p 8000:8000 iris-api:1.0
+docker ps --format '{{.Names}}  {{.Status}}'
+docker exec iris whoami
+~~~
+~~~out
+iris  Up 35 seconds (healthy)
+appuser
+~~~
+## Cache layer
+Mỗi lệnh tạo một layer. Khi một layer đổi, nó **và mọi layer sau** phải làm lại. Sửa một dòng trong `app.py` rồi build lại:
+~~~sh terminal
+docker build -t iris-api:1.1 .
+~~~
+~~~out
+COPY requirements.txt .                                  CACHED
+RUN pip install --no-cache-dir -r requirements.txt       CACHED
+COPY app.py train.py ./                                  DONE
+RUN python train.py                                      DONE
+~~~
+Bước cài thư viện (lâu nhất) được dùng lại vì đứng **trước** bước copy code.
+| Lệnh | Dùng khi |
+| `docker logs -f iris` | xem log |
+| `docker exec -it iris sh` | vào trong container |
+| `docker stop iris && docker rm iris` | dừng và xoá |
+| `docker images` | xem các image và dung lượng |
+!! Ở đây model được train lúc build cho gọn ví dụ. Dự án thật train ở pipeline riêng rồi đưa file model đã đánh số phiên bản vào image hoặc tải lúc khởi động.
+?? `EXPOSE 8000` có tự mở cổng ra máy ngoài không?
+=> Không, nó chỉ ghi chú. Phải dùng `-p 8000:8000` khi chạy.
+
+=== 8
+@goal Giảm dung lượng và bề mặt tấn công của image
+@goal Tách cấu hình và dữ liệu khỏi image
+## Chọn image nền
+~~~sh terminal
+docker images python --format '{{.Repository}}:{{.Tag}}  {{.Size}}'
+~~~
+~~~out
+python:3.12  1.62GB
+python:3.12-slim  180MB
+~~~
+!fig bars | Dung lượng (đo thật)
+python:3.12 = 1620 ; 1,62 GB
+python:3.12-slim = 180 ; 180 MB
+iris-api (slim + thư viện + model) = 565 ; 565 MB
+!end
+~~~sh terminal
+docker history iris-api:1.0 --format '{{.Size}}  {{.CreatedBy}}'
+~~~
+~~~out
+69.6kB  RUN useradd --create-home appuser
+1.52MB  RUN python train.py
+16.4kB  COPY app.py train.py ./
+298MB   RUN pip install --no-cache-dir -r requirements.txt
+~~~
+Phần nặng nhất là thư viện, nên muốn gọn hơn phải bớt phụ thuộc chứ không phải bớt code.
+## Những việc nên làm
+| Việc | Lý do |
+| `.dockerignore` | không đưa `.git`, `.env`, dữ liệu vào image |
+| `--no-cache-dir` | không giữ cache của pip |
+| multi-stage build | công cụ biên dịch ở lại stage đầu |
+| chạy bằng user thường | bị chiếm cũng không có quyền root |
+| ghim phiên bản | build lại ra cùng kết quả |
+~~~py .dockerignore
+__pycache__/
+*.pyc
+.git
+.env
+model.joblib
+metrics.json
+~~~
+~~~py Dockerfile.multistage
+FROM python:3.12-slim AS build
+COPY requirements.txt .
+RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt
+
+FROM python:3.12-slim
+WORKDIR /app
+COPY --from=build /venv /venv
+ENV PATH=/venv/bin:$PATH
+COPY app.py train.py ./
+RUN python train.py && useradd --create-home appuser
+USER appuser
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "app:create_app()"]
+~~~
+~~~sh terminal
+docker build -f Dockerfile.multistage -t iris-api:ms .
+docker images iris-api --format '{{.Tag}}  {{.Size}}'
+~~~
+~~~out
+ms  574MB
+1.0  565MB
+~~~
+Ở dự án này multi-stage **không làm image nhỏ đi**: các thư viện đã có sẵn bản biên dịch (wheel), không có công cụ build nào để bỏ lại. Nó đáng dùng khi stage đầu phải cài trình biên dịch hoặc gói hệ thống chỉ cần lúc build. Luôn đo trước và sau.
+## Cấu hình và dữ liệu
+~~~sh terminal
+docker run -e MODEL_PATH=/models/model.joblib -v "$PWD/models:/models:ro" -p 8000:8000 iris-api:1.0
+~~~
+Biến môi trường đổi cấu hình mà không build lại; **volume** giữ dữ liệu ngoài container, vì xoá container là mất mọi thứ ghi bên trong.
+!! Đừng đặt khoá bí mật bằng `ARG` hay `ENV` trong Dockerfile: ai có image cũng đọc được qua `docker history`.
+?? Vì sao cùng một image nên chạy được cả ở staging lẫn production?
+=> Để thứ được test chính là thứ được phát hành; khác nhau chỉ ở cấu hình đưa vào lúc chạy.
+
+=== 9
+@goal Chạy API cùng Redis bằng Docker Compose
+@goal Dùng cache và healthcheck đúng cách
+## Nhiều container, một file
+Compose khai báo các service, mạng và thứ tự khởi động. Trong mạng của Compose, service gọi nhau **bằng tên**: API nối tới `redis://redis:6379`.
+!fig flow | Cache phía trước model
+POST /predict
+tìm khoá trong Redis
+trúng: trả luôn || trượt: chạy model, lưu 300 giây
+!end
+~~~py compose.yaml
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    command: ["gunicorn", "-b", "0.0.0.0:8000", "-w", "2", "cache_app:create_cached_app()"]
+    depends_on:
+      redis:
+        condition: service_healthy
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+~~~
+Thêm `redis==8.2.1` vào requirements.txt và copy thêm `cache_app.py` trong Dockerfile:
+~~~py cache_app.py
+import json, os
+import redis
+from flask import jsonify, request
+from app import create_app
+
+def create_cached_app():
+    app = create_app()
+    r = redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
+    inner = app.view_functions["predict"]
+
+    def predict():
+        key = "pred:v1:" + json.dumps(request.get_json(silent=True), sort_keys=True)
+        hit = r.get(key)
+        if hit:
+            return jsonify(json.loads(hit) | {"cached": True})
+        out = inner()
+        if isinstance(out, tuple):          # lỗi 400 thì không cache
+            return out
+        r.setex(key, 300, out.get_data(as_text=True))
+        return out
+
+    app.view_functions["predict"] = predict
+    return app
+~~~
+~~~sh terminal
+docker compose up -d --build
+# gọi /predict hai lần cùng một đầu vào
+docker compose exec redis redis-cli keys '*'
+docker compose down
+~~~
+~~~out
+{"label":"setosa","prob":0.9784}
+{"cached":true,"label":"setosa","prob":0.9784}
+pred:v1:{"features": [5.1, 3.5, 1.4, 0.2]}
+~~~
+Tiền tố `v1` trong khoá là phiên bản model: đổi model thì đổi tiền tố, kết quả cũ không bị trả nhầm.
+$$ t_{\text{trung bình}} = h\,t_{\text{cache}} + (1-h)\,(t_{\text{cache}} + t_{\text{model}}) $$
+> h là tỉ lệ trúng cache. Model rất nhanh như ví dụ này thì cache hầu như không đáng.
+!! `depends_on` không kèm điều kiện healthy chỉ đợi container khởi động, chưa chắc dịch vụ bên trong đã sẵn sàng.
+?? Redis chết thì API này ra sao, nên sửa thế nào?
+=> Hiện tại sẽ lỗi 500. Nên bắt lỗi kết nối và chạy model bình thường: cache là tối ưu, không phải điều kiện để trả lời.
+
+=== 10
+@goal Ghi lại mọi lần thí nghiệm để so sánh và tái lập
+@goal Quản phiên bản model và rollback
+## MLOps là gì
+MLOps là đưa kỷ luật kỹ thuật phần mềm vào ML: thứ cần quản không chỉ có **code**, mà cả **dữ liệu** và **model**.
+!fig cycle | Vòng đời model
+thu và kiểm dữ liệu
+huấn luyện, ghi thí nghiệm
+đánh giá, đăng ký model
+triển khai
+giám sát, phát hiện lệch
+!end
+## Ghi thí nghiệm
+Mỗi lần chạy lưu: cấu hình, số đo, mã băm dữ liệu, commit code.
+~~~py track.py
+import json, hashlib
+from sklearn.datasets import load_wine
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+X, y = load_wine(return_X_y=True)
+data_hash = hashlib.sha256(X.tobytes() + y.tobytes()).hexdigest()[:12]
+with open("runs.jsonl", "w") as f:
+    for name, C, scale in [("a", 1.0, False), ("b", 0.01, True), ("c", 1.0, True)]:
+        clf = LogisticRegression(C=C, max_iter=5000)
+        model = make_pipeline(StandardScaler(), clf) if scale else clf
+        acc = cross_val_score(model, X, y, cv=5).mean()
+        run = {"run": name, "C": C, "scale": scale, "acc": round(float(acc), 4), "data": data_hash}
+        f.write(json.dumps(run) + "\n")
+        print(run)
+~~~
+~~~out
+{'run': 'a', 'C': 1.0, 'scale': False, 'acc': 0.9611, 'data': '3a28849ef236'}
+{'run': 'b', 'C': 0.01, 'scale': True, 'acc': 0.9719, 'data': '3a28849ef236'}
+{'run': 'c', 'C': 1.0, 'scale': True, 'acc': 0.9832, 'data': '3a28849ef236'}
+~~~
+Lần chạy `a` không chuẩn hoá còn kèm cảnh báo chưa hội tụ của scikit-learn: đọc cảnh báo cũng là một phần của việc ghi chép.
+## Model registry
+Registry đánh số từng model và giữ con trỏ "đang chạy production". Rollback là đổi con trỏ, không phải train lại.
+~~~py registry.py
+import hashlib, json, pathlib
+
+REG = pathlib.Path("registry.json")
+load = lambda: json.loads(REG.read_text()) if REG.exists() else {"versions": [], "production": None}
+
+def register(model_bytes, metrics):
+    reg = load()
+    v = len(reg["versions"]) + 1
+    reg["versions"].append({"v": v, "sha": hashlib.sha256(model_bytes).hexdigest()[:12], **metrics})
+    REG.write_text(json.dumps(reg))
+    return v
+
+def promote(v):
+    reg = load()
+    old, reg["production"] = reg["production"], v
+    REG.write_text(json.dumps(reg))
+    print(f"production: {old} -> {v}")
+
+REG.unlink(missing_ok=True)
+v1 = register(b"model-v1", {"acc": 0.955})
+v2 = register(b"model-v2", {"acc": 0.9832})
+promote(v1)
+promote(v2)
+promote(v1)          # rollback: chỉ đổi con trỏ, không train lại
+print(load()["versions"][0])
+~~~
+~~~out
+production: None -> 1
+production: 1 -> 2
+production: 2 -> 1
+{'v': 1, 'sha': '1a1f4502024d', 'acc': 0.955}
+~~~
+!! Công cụ như MLflow, Weights & Biases hay DVC làm những việc này đầy đủ hơn. Hiểu bản tự viết trước để biết chúng đang ghi gì.
+?? Vì sao cần lưu mã băm dữ liệu?
+=> Cùng code mà dữ liệu đổi thì ra model khác; có mã băm mới biết hai số đo có so được với nhau không.
+
+=== 11
+@goal Đặt cổng đánh giá tự động trước khi phát hành
+@goal Phát hành dần và rollback nhanh
+## Pipeline của ML
+CI của ML thêm hai thứ: kiểm **dữ liệu** và kiểm **chất lượng model**.
+!fig flow | Từ commit tới production
+push code hoặc có dữ liệu mới
+test code và kiểm dữ liệu
+huấn luyện
+cổng đánh giá :: rớt thì dừng
+build image, đẩy registry
+canary rồi tăng dần
+!end
+## Cổng đánh giá
+~~~py gate.py
+import sys
+
+prod = {"acc": 0.955, "recall_min_class": 0.93, "p95_ms": 40}
+new  = {"acc": 0.983, "recall_min_class": 0.86, "p95_ms": 42}
+
+checks = {
+    "accuracy không giảm":      new["acc"] >= prod["acc"],
+    "lớp yếu nhất không giảm":  new["recall_min_class"] >= prod["recall_min_class"] - 0.01,
+    "p95 không quá 50 ms":      new["p95_ms"] <= 50,
+}
+for name, ok in checks.items():
+    print("ĐẠT " if ok else "RỚT ", name)
+sys.exit(0 if all(checks.values()) else 1)
+~~~
+~~~out
+ĐẠT  accuracy không giảm
+RỚT  lớp yếu nhất không giảm
+ĐẠT  p95 không quá 50 ms
+~~~
+Accuracy tăng nhưng một lớp tệ đi rõ, nên script thoát mã 1 và pipeline dừng.
+## Cách phát hành
+| Kiểu | Làm thế nào | Được |
+| shadow | model mới chạy song song, không trả cho người dùng | so trên lưu lượng thật, không rủi ro cho người dùng |
+| canary | cho một phần nhỏ người dùng | phát hiện lỗi khi ảnh hưởng còn nhỏ |
+| blue-green | dựng đủ bản mới rồi chuyển hết | rollback tức thì |
+| A/B test | chia nhóm để đo chỉ số kinh doanh | biết bản nào tốt hơn cho người dùng |
+~~~py canary.py
+import hashlib
+
+def route(user_id, percent):
+    bucket = int(hashlib.sha256(user_id.encode()).hexdigest(), 16) % 100
+    return "v2" if bucket < percent else "v1"
+
+users = [f"user{i}" for i in range(10_000)]
+for pct in (1, 10, 50):
+    n = sum(route(u, pct) == "v2" for u in users)
+    print(f"canary {pct:2d}%: {n} người vào v2")
+print("cùng một người luôn cùng nhánh:", len({route("user7", 10) for _ in range(100)}) == 1)
+~~~
+~~~out
+canary  1%: 117 người vào v2
+canary 10%: 991 người vào v2
+canary 50%: 4938 người vào v2
+cùng một người luôn cùng nhánh: True
+~~~
+!! Viết sẵn điều kiện rollback (tỉ lệ lỗi, p95, chỉ số chất lượng) **trước** khi phát hành. Lúc đang sự cố không phải lúc tranh luận ngưỡng.
+?? Vì sao chia nhánh theo mã băm của user_id chứ không random mỗi request?
+=> Để một người luôn thấy cùng một phiên bản và kết quả đo không bị trộn.
+
+=== 12
+@goal Ghi log và đo chỉ số của API
+@goal Phát hiện dữ liệu lệch bằng PSI
+## Ba lớp cần theo dõi
+| Lớp | Chỉ số | Báo động khi |
+| hệ thống | p95 độ trễ, tỉ lệ 5xx, RAM | dịch vụ chậm hoặc lỗi |
+| dữ liệu | tỉ lệ thiếu, phân bố đầu vào | đầu vào khác lúc train |
+| model | phân bố dự đoán, accuracy trên nhãn đến sau | chất lượng tụt |
+## Log có mã request
+Log dạng JSON kèm mã request giúp lần lại đúng một lần gọi.
+~~~py metrics.py
+import json, time, uuid
+import numpy as np
+from flask import Flask, g, jsonify, request
+
+app = Flask(__name__)
+latency, errors = [], 0
+
+@app.before_request
+def start():
+    g.t0, g.rid = time.perf_counter(), request.headers.get("X-Request-ID", uuid.uuid4().hex[:8])
+
+@app.after_request
+def log(resp):
+    global errors
+    ms = (time.perf_counter() - g.t0) * 1000
+    latency.append(ms)
+    errors += resp.status_code >= 500
+    print(json.dumps({"rid": g.rid, "path": request.path, "status": resp.status_code}))
+    return resp
+
+@app.get("/ok")
+def ok():
+    return jsonify(ok=True)
+
+@app.get("/metrics")
+def metrics():
+    return jsonify(count=len(latency), errors=errors, p95_ms=round(float(np.percentile(latency, 95)), 2))
+
+c = app.test_client()
+c.get("/ok", headers={"X-Request-ID": "abc123"})
+c.get("/khong-co", headers={"X-Request-ID": "def456"})
+print(c.get("/metrics", headers={"X-Request-ID": "m1"}).get_json())
+~~~
+~~~out
+{"rid": "abc123", "path": "/ok", "status": 200}
+{"rid": "def456", "path": "/khong-co", "status": 404}
+{"rid": "m1", "path": "/metrics", "status": 200}
+{'count': 2, 'errors': 0, 'p95_ms': 0.1}
+~~~
+> Bản này giữ số liệu trong RAM của một tiến trình. Nhiều worker thì dùng Prometheus hoặc dịch vụ giám sát.
+## Drift
+$$ \mathrm{PSI} = \sum_i (q_i - p_i)\ln\frac{q_i}{p_i} $$
+> p là phân bố lúc train, q là phân bố hiện tại, chia theo từng khoảng giá trị.
+~~~py drift.py
+import numpy as np
+
+def psi(train, now, bins=10):
+    edges = np.quantile(train, np.linspace(0, 1, bins + 1))
+    edges[0], edges[-1] = -np.inf, np.inf
+    p = np.histogram(train, edges)[0] / len(train)
+    q = np.histogram(now, edges)[0] / len(now)
+    p, q = np.clip(p, 1e-6, None), np.clip(q, 1e-6, None)
+    return float(np.sum((q - p) * np.log(q / p)))
+
+rng = np.random.default_rng(0)
+train = rng.normal(0, 1, 10_000)
+for name, shift in [("như cũ", 0.0), ("lệch nhẹ", 0.3), ("lệch mạnh", 1.0)]:
+    print(f"{name:10s} PSI = {psi(train, rng.normal(shift, 1, 2000)):.3f}")
+~~~
+~~~out
+như cũ     PSI = 0.003
+lệch nhẹ   PSI = 0.086
+lệch mạnh  PSI = 0.946
+~~~
+Quy ước hay dùng: dưới 0,1 là ổn, 0,1 đến 0,25 cần xem, trên 0,25 là lệch đáng kể.
+!! PSI cao không chắc model đã tệ, PSI thấp không bảo đảm model vẫn tốt. Vẫn phải lấy mẫu gán nhãn để đo chất lượng thật, và chỉ train lại khi dữ liệu mới đã được kiểm.
+?? Nhãn thật đến sau 30 ngày thì theo dõi gì trong lúc chờ?
+=> Phân bố đầu vào và dự đoán, tỉ lệ độ tin cậy thấp, phản hồi người dùng và một mẫu nhỏ được gán tay sớm.

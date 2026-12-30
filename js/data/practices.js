@@ -111,6 +111,46 @@ const FEATURED_LABS = {
       { title: 'Đề xuất quyết định', desc: 'Một đoạn đầu trang đủ để người duyệt quyết.' },
     ],
   },
+  'ai22/1': {
+    goal: 'Đưa một dự án nhỏ lên GitHub với nhánh, Pull Request và CI chạy test.',
+    diagram: ['Repo\n+ .gitignore', 'Nhánh\ncho từng việc', 'Pull Request\nvà review', 'CI chạy test\nrồi merge'],
+    steps: [
+      { title: 'Khởi tạo repo sạch', desc: 'Viết <code>.gitignore</code> và <code>.env.example</code> trước commit đầu tiên.' },
+      { title: 'Tạo và gỡ xung đột', desc: 'Sửa cùng một dòng trên hai nhánh rồi merge, giải quyết bằng tay.' },
+      { title: 'Thêm workflow CI', desc: 'Tạo <code>.github/workflows/ci.yml</code> chạy <code>pytest</code> khi push và mở PR.' },
+      { title: 'Làm CI đỏ rồi sửa', desc: 'Cố ý làm một test hỏng, đọc log, sửa và chụp lại lịch sử PR.' },
+    ],
+  },
+  'ai22/2': {
+    goal: 'Bọc một model scikit-learn thành API có kiểm tra đầu vào và test.',
+    diagram: ['train.py\nlưu model', 'app.py\n/predict', 'pytest\ncả ca sai', 'Gunicorn\n+ /health'],
+    steps: [
+      { title: 'Huấn luyện và lưu model', desc: 'Ghi kèm <code>metrics.json</code> và ghim phiên bản thư viện.' },
+      { title: 'Viết <code>create_app</code>', desc: 'Nạp model một lần, có <code>/health</code> và <code>/predict</code>.' },
+      { title: 'Test đầu vào sai', desc: 'Thiếu trường, sai kiểu, sai độ dài đều phải ra 400.' },
+      { title: 'Chạy bằng Gunicorn', desc: 'Đổi số worker, đo thời gian phản hồi và RAM rồi ghi lại.' },
+    ],
+  },
+  'ai22/3': {
+    goal: 'Đóng gói API vào Docker và chạy cùng Redis bằng Compose.',
+    diagram: ['Dockerfile\nslim, non-root', 'Build\nxem cache', 'Compose\nAPI + Redis', 'Đo dung lượng\nvà healthy'],
+    steps: [
+      { title: 'Viết Dockerfile', desc: 'Copy requirements trước code, chạy bằng user thường, có HEALTHCHECK.' },
+      { title: 'Đo cache layer', desc: 'Sửa một dòng code, build lại và ghi các bước nào được CACHED.' },
+      { title: 'Thêm Redis', desc: 'Khoá cache có phiên bản model; Redis chết thì API vẫn trả lời.' },
+      { title: 'Kiểm tra', desc: '<code>whoami</code> không phải root, <code>docker history</code> không lộ khoá.' },
+    ],
+  },
+  'ai22/4': {
+    goal: 'Dựng cổng đánh giá, chia canary và phát hiện drift.',
+    diagram: ['Ghi thí nghiệm\n+ mã băm', 'Cổng eval\nmã thoát', 'Canary\ntheo user', 'PSI\nvà rollback'],
+    steps: [
+      { title: 'Ghi ít nhất 3 lần chạy', desc: 'Lưu cấu hình, số đo, mã băm dữ liệu và commit.' },
+      { title: 'Viết <code>gate.py</code>', desc: 'So với model đang chạy, gồm cả lớp yếu nhất; rớt thì thoát mã 1 trong CI.' },
+      { title: 'Chia canary', desc: 'Cùng một người luôn vào cùng nhánh; viết sẵn điều kiện rollback.' },
+      { title: 'Mô phỏng drift', desc: 'Làm lệch đầu vào, tính PSI và ghi quyết định sẽ làm gì ở mỗi mức.' },
+    ],
+  },
   'ai19/1': {
     goal: 'Tự cài phép tích chập bằng NumPy, đối chiếu với PyTorch, rồi fine-tune một backbone nhỏ (ResNet-18 hoặc MobileNet) trên bộ ảnh ít lớp.',
     diagram: ['conv2d NumPy\nvòng lặp', 'So với PyTorch\nsai số', 'Fine-tune\nbackbone nhỏ', 'Xem ảnh sai\nmatrix lỗi'],

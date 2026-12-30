@@ -35,6 +35,33 @@ export function isNumericAnswerCorrect(userRaw, target, tol = 0.05) {
 
 // Các bộ sinh câu hỏi đổi số có kiểm chứng toán học chuẩn
 const NUMERIC_GENERATORS = {
+  gunicorn_workers: (rng) => {
+    const c = pick(rng, [2, 3, 4, 6, 8, 12]);
+    const ans = 2 * c + 1;
+    return {
+      type: 'number',
+      tag: 'Đổi số · Gunicorn',
+      prompt: `Máy có ${c} nhân CPU. Theo gợi ý khởi đầu 2 × số nhân + 1, nên đặt bao nhiêu worker Gunicorn (chưa xét giới hạn RAM)?`,
+      unit: 'worker',
+      answer: ans,
+      tol: 0,
+      explain: `2 × ${c} + 1 = ${ans}. Với model lớn còn phải kiểm tra RAM vì mỗi worker giữ một bản model.`,
+    };
+  },
+  canary_users: (rng) => {
+    const users = pick(rng, [2000, 5000, 20000, 40000, 100000]);
+    const pct = pick(rng, [1, 2, 5, 10, 25]);
+    const ans = (users * pct) / 100;
+    return {
+      type: 'number',
+      tag: 'Đổi số · Canary',
+      prompt: `Hệ thống có ${users} người dùng, mở canary ${pct}%. Kỳ vọng khoảng bao nhiêu người vào phiên bản mới?`,
+      unit: 'người',
+      answer: ans,
+      tol: 0.5,
+      explain: `${users} × ${pct}% = ${ans} người. Chia theo mã băm nên con số thật chỉ xấp xỉ.`,
+    };
+  },
   vram_train: (rng) => {
     const N = pick(rng, [3, 7, 8, 13, 14, 32]);
     const ans = 16 * N;
@@ -1129,6 +1156,7 @@ function moduleNumericKeys(modId) {
     ai19: ['conv_out', 'iou'],
     ai20: ['kappa', 'yolo_x'],
     ai21: ['threshold_p', 'unit_cost'],
+    ai22: ['gunicorn_workers', 'canary_users'],
   };
   return map[modId] || ['vram_train', 'attn_scale'];
 }
