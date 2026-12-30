@@ -10,6 +10,7 @@ import {
   loadState,
   getCurrentUser,
   getLeaderboardRows,
+  getActivitySummary,
   formatDuration,
 } from './storage.js';
 import { iconSvg } from './icons.js';
@@ -897,6 +898,30 @@ export function renderProfileView() {
   const roundsDone = examEntries.length;
   const passedPct = totalLessons ? Math.round((passedCount / totalLessons) * 100) : 0;
   const labsPct = totalLabs ? Math.round((labsDone / totalLabs) * 100) : 0;
+  const act = getActivitySummary(s, 26);
+
+  const heatmapColsHtml = act.weeks.map((col, wIdx) => `
+    <div class="hm-col">
+      <span class="hm-month">${escapeHtml(act.monthLabels[wIdx] || '')}</span>
+      ${col.map((cell) => {
+        if (cell.isFuture) return `<span class="hm-cell future" aria-hidden="true"></span>`;
+        const desc = `${cell.dateLabel} · ${cell.count} hoạt động${cell.isToday ? ' (hôm nay)' : ''}`;
+        return `<button type="button" class="hm-cell lv${cell.level}${cell.isToday ? ' today' : ''}" data-hm-desc="${escapeHtml(desc)}" aria-label="${escapeHtml(desc)}"></button>`;
+      }).join('')}
+    </div>
+  `).join('');
+
+  const maxWeekVal = Math.max(4, ...act.last7Days.map((d) => d.count));
+  const weekBarsHtml = act.last7Days.map((d) => {
+    const h = d.count ? Math.max(12, Math.round((d.count / maxWeekVal) * 100)) : 4;
+    return `
+      <div class="wk-col" title="${escapeHtml(`${d.shortDate} · ${d.count} hoạt động`)}">
+        <span class="wk-val">${d.count || ''}</span>
+        <div class="wk-track"><span class="wk-bar ${d.count ? 'co' : ''}" style="height:${h}%"></span></div>
+        <span class="wk-day">${escapeHtml(d.label)}</span>
+      </div>
+    `;
+  }).join('');
 
   const modRows = MODULES.map((m) => {
     const lTotal = m.lessons.length;
@@ -975,6 +1000,27 @@ export function renderProfileView() {
   });
   ai20kActivity.sort((a, b) => b.savedAt - a.savedAt);
 
+  const badges = [
+    { icon: 'doc', title: 'Bước đầu', desc: 'Mở ≥ 1 bài học', ok: readCount >= 1 },
+    { icon: 'check', title: 'Chắc kiến thức', desc: 'Luyện đạt ≥ 3 bài', ok: passedCount >= 3 },
+    { icon: 'flash', title: 'Chuỗi 3 ngày', desc: 'Học liên tục 3 ngày', ok: act.longestStreak >= 3 },
+    { icon: 'trophy', title: 'Tuần vàng', desc: 'Học liên tục 7 ngày', ok: act.longestStreak >= 7 },
+    { icon: 'cpu', title: 'Thực chiến', desc: 'Xong ≥ 1 bài thực hành', ok: labsDone >= 1 },
+    { icon: 'speed', title: 'Thử lửa', desc: 'Nộp ≥ 1 vòng thi', ok: roundsDone >= 1 },
+    { icon: 'bulb', title: 'AI20K Ready', desc: 'Làm ≥ 1 đề AI20K', ok: dgnlDone + cdDone >= 1 },
+    { icon: 'rocket', title: 'Kiến trúc sư AI', desc: 'Xong ≥ 3 chặng lộ trình', ok: roadDone >= 3 },
+  ];
+  const badgesUnlocked = badges.filter((b) => b.ok).length;
+  const badgesHtml = badges.map((b) => `
+    <div class="hs-badge ${b.ok ? 'mo-khoa' : ''}" title="${escapeHtml(b.desc)}">
+      <span class="hs-badge-ic">${iconSvg(b.icon, 'ic')}</span>
+      <div>
+        <strong>${escapeHtml(b.title)}</strong>
+        <small>${escapeHtml(b.desc)}</small>
+      </div>
+    </div>
+  `).join('');
+
   // Lộ trình RAG + Agent
   const roadmapHtml = ROADMAP_STAGES.map((r) => {
     const ok = !!s.doneRoadmap?.[String(r.step)];
@@ -1039,6 +1085,61 @@ export function renderProfileView() {
           <span class="hs-sub">${roundsDone} vòng đã thi · ${roadDone}/${ROADMAP_STAGES.length} chặng lộ trình</span>
         </div>
       </section>
+
+      <section class="the hs-sec">
+        <div class="hs-sec-dau">
+          <div>
+            <h2>Bản đồ nhiệt học tập</h2>
+            <p class="mo" style="font-size:.9rem"><b>${act.activeDays}</b> ngày đã học · <b>${act.last30Total}</b> hoạt động trong 30 ngày qua · Hôm nay: <b>${act.todayCount}</b></p>
+          </div>
+          <div class="hm-streaks">
+            <span class="nhan ${act.currentStreak > 0 ? 'vang' : ''}">Chuỗi hiện tại: ${act.currentStreak} ngày</span>
+            <span class="nhan ${act.longestStreak > 0 ? 'dung' : ''}">Kỷ lục: ${act.longestStreak} ngày</span>
+          </div>
+        </div>
+        <div class="hm-wrap">
+          <div class="hm-days" aria-hidden="true">
+            <span></span><span>T2</span><span></span><span>T4</span><span></span><span>T6</span><span></span>
+          </div>
+          <div class="hm-scroll" tabindex="0" aria-label="Biểu đồ heatmap 26 tuần gần nhất">
+            <div class="hm-grid">${heatmapColsHtml}</div>
+          </div>
+        </div>
+        <div class="hm-foot">
+          <span class="mo" id="hm-detail">Rê chuột hoặc bấm vào một ô để xem số hoạt động của ngày đó.</span>
+          <div class="hm-legend" aria-hidden="true">
+            <span>Ít</span>
+            <span class="hm-cell lv0"></span>
+            <span class="hm-cell lv1"></span>
+            <span class="hm-cell lv2"></span>
+            <span class="hm-cell lv3"></span>
+            <span class="hm-cell lv4"></span>
+            <span>Nhiều</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="hs-grid-2">
+        <section class="the hs-sec">
+          <div class="hs-sec-dau">
+            <div>
+              <h2>Nhịp học 7 ngày qua</h2>
+              <p class="mo" style="font-size:.9rem">Tổng <b>${act.last7Days.reduce((a, b) => a + b.count, 0)}</b> hoạt động tuần gần nhất</p>
+            </div>
+          </div>
+          <div class="wk-chart">${weekBarsHtml}</div>
+        </section>
+
+        <section class="the hs-sec">
+          <div class="hs-sec-dau">
+            <div>
+              <h2>Huy hiệu thành tựu</h2>
+              <p class="mo" style="font-size:.9rem">Đã mở khoá <b>${badgesUnlocked}/${badges.length}</b> huy hiệu</p>
+            </div>
+          </div>
+          <div class="hs-badges">${badgesHtml}</div>
+        </section>
+      </div>
 
       <section class="the hs-sec">
         <div class="hs-sec-dau">

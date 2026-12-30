@@ -713,6 +713,17 @@ function renderRoute() {
         if (emptyEl) emptyEl.hidden = shown > 0;
       });
     });
+    const hmDetail = document.getElementById('hm-detail');
+    if (hmDetail) {
+      const showHm = (e) => {
+        const cell = e.target.closest('.hm-cell[data-hm-desc]');
+        if (cell) hmDetail.textContent = cell.dataset.hmDesc;
+      };
+      const hmGrid = document.querySelector('.hm-grid');
+      hmGrid?.addEventListener('pointerover', showHm);
+      hmGrid?.addEventListener('focusin', showHm);
+      hmGrid?.addEventListener('click', showHm);
+    }
     animatePageIn(main);
     window.scrollTo({ top: 0 });
     return;

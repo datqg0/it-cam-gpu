@@ -20,7 +20,22 @@ export const PROGRESS_KEYS = [
   'doneRoadmap', // "0": true
   'ai20k', // examId -> { knowledge: {...}, exam: {...} }
   'changedAt', // mốc lần bỏ/đánh dấu hoặc làm lại đề, để đồng bộ không khôi phục thứ đã xoá
+  'activity', // "YYYY-MM-DD": số hoạt động học trong ngày (cho heatmap & streak)
 ];
+
+export function localDateKey(ts = Date.now()) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function bumpActivity(state, weight = 1, ts = Date.now()) {
+  if (!state.activity || typeof state.activity !== 'object') state.activity = {};
+  const k = localDateKey(ts);
+  state.activity[k] = Math.min(500, (Number(state.activity[k]) || 0) + weight);
+}
 
 const progressSavedListeners = new Set();
 
@@ -219,7 +234,10 @@ export function logoutAccount() {
 
 export function markLessonRead(modId, num) {
   const s = loadState();
-  s.readLessons[`${modId}/${num}`] = true;
+  const k = `${modId}/${num}`;
+  const isNew = !s.readLessons[k];
+  s.readLessons[k] = true;
+  if (isNew) bumpActivity(s, 1);
   saveState(s);
 }
 
@@ -233,6 +251,7 @@ export function recordLessonPractice(modId, num, scorePct) {
     passed: prev.passed || scorePct >= 80,
   };
   s.readLessons[k] = true;
+  bumpActivity(s, 2);
   saveState(s);
   return s.passedLessons[k];
 }
@@ -241,7 +260,10 @@ export function toggleLabDone(modId, num) {
   const s = loadState();
   const k = `${modId}/${num}`;
   if (s.doneLabs[k]) delete s.doneLabs[k];
-  else s.doneLabs[k] = true;
+  else {
+    s.doneLabs[k] = true;
+    bumpActivity(s, 2);
+  }
   s.changedAt[`lab/${k}`] = Date.now();
   saveState(s);
   return !!s.doneLabs[k];
@@ -251,7 +273,10 @@ export function toggleRoadmapDone(step) {
   const s = loadState();
   const k = String(step);
   if (s.doneRoadmap[k]) delete s.doneRoadmap[k];
-  else s.doneRoadmap[k] = true;
+  else {
+    s.doneRoadmap[k] = true;
+    bumpActivity(s, 2);
+  }
   s.changedAt[`road/${k}`] = Date.now();
   saveState(s);
   return !!s.doneRoadmap[k];
@@ -268,6 +293,7 @@ export function recordExamResult(modId, round, score100, elapsedSec, passScore) 
     attempts: prev.attempts + 1,
     passed: prev.passed || score100 >= passScore,
   };
+  bumpActivity(s, 3);
   saveState(s);
   return s.examResults[k];
 }
@@ -365,8 +391,128 @@ export function saveAi20kState(examId, mode, data) {
   const s = loadState();
   if (!s.ai20k) s.ai20k = {};
   if (!s.ai20k[examId]) s.ai20k[examId] = {};
+  const prev = s.ai20k[examId][mode] || {};
+  const prevDone = Number(prev.doneCount) || 0;
+  const nextDone = Number(data?.doneCount) || 0;
+  const newlySubmitted = Boolean(data?.submitted && !prev.submitted);
+  if (newlySubmitted) bumpActivity(s, 3);
+  else if (nextDone > prevDone) bumpActivity(s, Math.min(3, nextDone - prevDone));
   s.ai20k[examId][mode] = { ...data, savedAt: Date.now() };
   saveState(s);
+}
+
+export function getActivitySummary(state = loadState(), numWeeks = 26) {
+  const map = {};
+  for (const [k, v] of Object.entries(state.activity || {})) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k)) {
+      const n = Math.max(0, Math.round(Number(v) || 0));
+      if (n > 0) map[k] = n;
+    }
+  }
+  // Bổ sung các mốc thời gian thật cũ hơn (nếu người dùng học trước khi có heatmap)
+  const addRealTs = (ts, weight = 1) => {
+    const n = Number(ts);
+    if (!Number.isFinite(n) || n < 1_600_000_000_000) return;
+    const key = localDateKey(n);
+    if (!map[key]) map[key] = weight;
+  };
+  for (const [k, ts] of Object.entries(state.changedAt || {})) {
+    if (k.startsWith('lab/') || k.startsWith('road/')) addRealTs(ts, 1);
+  }
+  for (const rec of Object.values(state.ai20k || {})) {
+    for (const entry of Object.values(rec || {})) {
+      if (entry?.savedAt) addRealTs(entry.savedAt, entry.submitted ? 2 : 1);
+    }
+  }
+
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const todayKey = localDateKey(today.getTime());
+
+  // Tính chuỗi liên tục hiện tại (nếu hôm nay chưa học thì vẫn tính nếu hôm qua có học)
+  let currentStreak = 0;
+  const cursor = new Date(today);
+  if (!map[todayKey]) cursor.setDate(cursor.getDate() - 1);
+  while (map[localDateKey(cursor.getTime())] > 0) {
+    currentStreak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  // Tính kỷ lục streak dài nhất & tổng ngày hoạt động
+  const sortedKeys = Object.keys(map).filter((k) => map[k] > 0).sort();
+  let longestStreak = 0;
+  let run = 0;
+  let prevDate = null;
+  for (const k of sortedKeys) {
+    const [y, m, d] = k.split('-').map(Number);
+    const cur = new Date(y, m - 1, d, 12, 0, 0, 0);
+    if (prevDate && Math.round((cur - prevDate) / 86_400_000) === 1) run += 1;
+    else run = 1;
+    if (run > longestStreak) longestStreak = run;
+    prevDate = cur;
+  }
+
+  // Tổng hoạt động 30 ngày qua & 7 ngày gần nhất
+  let last30Total = 0;
+  const last7Days = [];
+  for (let i = 29; i >= 0; i -= 1) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const key = localDateKey(d.getTime());
+    const count = map[key] || 0;
+    last30Total += count;
+    if (i < 7) {
+      const dow = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()];
+      last7Days.push({
+        key,
+        label: i === 0 ? 'Nay' : dow,
+        shortDate: `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`,
+        count,
+      });
+    }
+  }
+
+  // Lưới heatmap numWeeks tuần (căn Thứ Hai -> Chủ Nhật, kết thúc tuần hiện tại)
+  const dayFromMon = (today.getDay() + 6) % 7;
+  const endSunday = new Date(today);
+  endSunday.setDate(today.getDate() + (6 - dayFromMon));
+  const startMonday = new Date(endSunday);
+  startMonday.setDate(endSunday.getDate() - (numWeeks * 7 - 1));
+
+  const weeks = [];
+  const monthLabels = [];
+  let lastMonth = -1;
+  const d = new Date(startMonday);
+  for (let w = 0; w < numWeeks; w += 1) {
+    const col = [];
+    let colMonth = d.getMonth();
+    for (let r = 0; r < 7; r += 1) {
+      const key = localDateKey(d.getTime());
+      const isFuture = d > today;
+      const count = isFuture ? 0 : (map[key] || 0);
+      const level = count === 0 ? 0 : count <= 1 ? 1 : count <= 3 ? 2 : count <= 6 ? 3 : 4;
+      const dateLabel = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+      col.push({ key, dateLabel, count, level, isFuture, isToday: key === todayKey });
+      d.setDate(d.getDate() + 1);
+    }
+    const label = colMonth !== lastMonth ? `T${colMonth + 1}` : '';
+    if (colMonth !== lastMonth) lastMonth = colMonth;
+    monthLabels.push(label);
+    weeks.push(col);
+  }
+
+  return {
+    map,
+    currentStreak,
+    longestStreak,
+    activeDays: sortedKeys.length,
+    totalActions: sortedKeys.reduce((acc, k) => acc + map[k], 0),
+    last30Total,
+    todayCount: map[todayKey] || 0,
+    last7Days,
+    weeks,
+    monthLabels,
+  };
 }
 
 export function getAi20kState(examId, mode) {

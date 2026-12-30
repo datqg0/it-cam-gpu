@@ -250,6 +250,13 @@ export function mergeProgress(localProg, cloudProg) {
   merged.doneLabs = { ...(cld.doneLabs || {}), ...(loc.doneLabs || {}) };
   merged.doneRoadmap = { ...(cld.doneRoadmap || {}), ...(loc.doneRoadmap || {}) };
 
+  const actKeys = new Set([...Object.keys(cld.activity || {}), ...Object.keys(loc.activity || {})]);
+  for (const d of actKeys) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    const v = Math.min(500, Math.max(Number(loc.activity?.[d]) || 0, Number(cld.activity?.[d]) || 0));
+    if (v > 0) merged.activity[d] = Math.round(v);
+  }
+
   const locAt = loc.changedAt || {};
   const cldAt = cld.changedAt || {};
   for (const k of new Set([...Object.keys(locAt), ...Object.keys(cldAt)])) {
