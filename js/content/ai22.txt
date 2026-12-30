@@ -2,7 +2,12 @@
 @goal Dùng commit, nhánh và merge để làm việc không sợ hỏng
 @goal Đọc và gỡ được xung đột merge
 ## Ví dụ mở đầu
-Hai người cùng sửa thông báo trong app.py. Khi ghép hai nhánh, Git cần biết nên giữ nội dung nào.
+Nhánh chính và nhánh tính năng cùng sửa hàm health. Một bên đổi `status` thành `healthy`, bên kia thêm trường `version`.
+
+- **Bước 1.** Khi merge báo conflict, mở tệp để nhận ba dòng dấu mốc và hai phần thay đổi. Đọc ý định của mỗi nhánh.
+- **Bước 2.** Giữ thông báo `healthy` cùng trường `version` nếu hợp đồng phép kiểm yêu cầu vậy. Xóa dấu mốc, kiểm diff và chạy test.
+
+**Kết quả.** Chỉ sau khi nội dung hợp lệ mới đánh dấu đã giải xung đột và commit merge.
 
 ## Thuật ngữ và cách áp dụng
 - Commit là một mốc lịch sử.
@@ -77,7 +82,12 @@ git log --oneline --graph
 @goal Đưa code lên GitHub và làm việc qua Pull Request
 @goal Không để khoá bí mật lọt vào repo
 ## Ví dụ mở đầu
-Bạn đã sửa code trên máy và muốn người khác góp ý. Push nhánh lên GitHub rồi mở PR để trao đổi thay đổi đó.
+Bạn có commit sửa README trên nhánh `docs/readme`, đích là `main` trên GitHub.
+
+- **Bước 1.** Kiểm diff chỉ gồm nội dung tài liệu, không chứa tệp bí mật. Push nhánh để tạo bản cùng commit trên remote.
+- **Bước 2.** Mở pull request với base `main`, head `docs/readme`. Ghi ngắn mục đích, cách kiểm và chờ điều kiện duyệt nếu có.
+
+**Kết quả.** Người duyệt thấy đúng phần chênh và có thể kiểm trước khi merge.
 
 ## Thuật ngữ và cách áp dụng
 - Remote là địa chỉ repo từ xa, push đưa commit của nhánh lên.
@@ -125,7 +135,12 @@ Trong terminal, phân biệt tên nhánh và đích push. Trong `config.py`, ki�
 @goal Viết workflow GitHub Actions chạy test mỗi lần push và mở PR
 @goal Đọc được log CI đỏ
 ## Ví dụ mở đầu
-Một người thêm hàm mới và test chạy được trên máy họ. CI dùng môi trường sạch để phát hiện phụ thuộc bị quên.
+Một PR thêm test chạy cục bộ, nhưng GitHub Actions báo thiếu gói khi thu thập test.
+
+- **Bước 1.** Mở log bước cài và bước pytest. Xác định gói bị thiếu có nằm trong manifest phát triển hay chỉ có trên máy cá nhân.
+- **Bước 2.** Cài theo lock hoặc manifest đúng trong workflow, rồi chạy lại từ môi trường sạch. Đọc mã thoát và số test.
+
+**Kết quả.** CI xanh khi cùng phụ thuộc đã được cài và các test thực sự chạy thành công.
 
 ## Thuật ngữ và cách áp dụng
 - Workflow định nghĩa sự kiện, job, môi trường và step.
@@ -189,7 +204,12 @@ accuracy = 0.9667, đã lưu model.joblib
 @goal Bọc một model thành REST API bằng Flask
 @goal Nạp model một lần, không nạp mỗi request
 ## Ví dụ mở đầu
-Bạn muốn trang web gửi ba số và nhận dự đoán JSON qua HTTP. Flask có thể bọc model sẵn có thành endpoint.
+Một API đồ chơi nhận ba giá trị (2,3,5) và model minh họa tính tổng.
+
+- **Bước 1.** Huấn luyện hoặc tạo hiện vật riêng trước khi chạy Flask. Worker nạp hiện vật một lần khi khởi động.
+- **Bước 2.** Route kiểm đủ 3 số, truyền vector theo đúng thứ tự rồi trả kết quả JSON. Với đầu vào này, mô hình minh họa trả 10.
+
+**Kết quả.** Đối chiếu HTTP 200 và giá trị 10. Phân biệt thời gian nạp model với thời gian cho mỗi yêu cầu.
 
 ## Thuật ngữ và cách áp dụng
 - Request là yêu cầu HTTP, route ánh xạ đường dẫn, response mang trạng thái và dữ liệu.
@@ -271,7 +291,12 @@ curl -X POST http://127.0.0.1:8000/predict \
 @goal Trả đúng mã lỗi khi đầu vào sai
 @goal Viết test API không cần mở server
 ## Ví dụ mở đầu
-Một yêu cầu gửi hai đặc trưng khi model cần ba. API nên báo lỗi có ích thay vì trả màn hình lỗi máy chủ.
+API yêu cầu danh sách đúng 3 số. Gửi lần lượt [1,2,3], [1,2] và [1,"x",3].
+
+- **Bước 1.** Ca đầu qua validation và gọi model. Ca thứ hai sai độ dài, ca thứ ba sai kiểu dữ liệu.
+- **Bước 2.** Viết test client gửi từng payload, kiểm status 200, 400, 400 và nội dung lỗi hữu ích.
+
+**Kết quả.** Lỗi đầu vào được trả có chủ đích và kiểm được mà không cần khởi động server thật.
 
 ## Thuật ngữ và cách áp dụng
 - Validation kiểm kiểu, số lượng và giá trị.
@@ -339,7 +364,12 @@ Trong `demo.py`, lần nhập sai đến nhánh 400. Trong `test_app.py`, xác �
 @goal Chạy Flask bằng Gunicorn thay cho server phát triển
 @goal Chọn số worker, timeout và health check
 ## Ví dụ mở đầu
-Dịch vụ nhận đồng thời nhiều yêu cầu khi model nạp vài trăm MB. Tăng worker quá mức có thể làm hết RAM.
+Máy có 2 GB RAM dành cho ứng dụng. Mỗi worker Gunicorn dùng khoảng 450 MB và có 300 MB dự phòng.
+
+- **Bước 1.** Trừ dự phòng, còn khoảng 1700 MB. Chia cho 450 MB và làm tròn xuống, được tối đa 3 worker theo RAM.
+- **Bước 2.** Thử với 2 rồi 3 worker, đo RAM peak, latency và health check ở cùng tải.
+
+**Kết quả.** Giới hạn lý thuyết là 3 theo số đo minh họa. Đừng đặt theo CPU mà bỏ chi phí nạp model.
 
 ## Thuật ngữ và cách áp dụng
 - Gunicorn quản lý các worker WSGI.
@@ -386,7 +416,12 @@ Trong terminal, tìm tham số worker, timeout và cổng. Dùng phản hồi he
 @goal Phân biệt image và container
 @goal Viết Dockerfile tận dụng cache layer
 ## Ví dụ mở đầu
-Code chạy trên máy mình nhưng thiếu phiên bản thư viện trên máy khác. Dockerfile mô tả môi trường đóng gói lặp lại.
+Dockerfile cài gói Python rồi copy mã API. Ta chỉ đổi một dòng trong app.py.
+
+- **Bước 1.** Nếu `requirements.txt` đã copy riêng và giữ nguyên, bước cài gói có cùng đầu vào và dùng lại cache.
+- **Bước 2.** Bước copy mã tạo lớp mới. Build rồi chạy test endpoint trong container để kiểm ảnh mới có sửa đổi.
+
+**Kết quả.** Log cần hiện bước cài được cache và ứng dụng trả hành vi mới.
 
 ## Thuật ngữ và cách áp dụng
 - Image là gói bất biến, container là phiên chạy.
@@ -464,7 +499,12 @@ Bước cài thư viện (lâu nhất) được dùng lại vì đứng **trư�
 @goal Giảm dung lượng và bề mặt tấn công của image
 @goal Tách cấu hình và dữ liệu khỏi image
 ## Ví dụ mở đầu
-Image chứa cả cache tải package và công cụ biên dịch dù runtime chỉ dùng kết quả build. Có thể cắt phần thừa.
+Image build có 500 MB công cụ biên dịch, 150 MB thư viện chạy và 20 MB mã. Runtime không cần công cụ biên dịch.
+
+- **Bước 1.** Dùng giai đoạn build tạo artifact. Giai đoạn runtime chỉ copy mã và artifact cần, cài thư viện chạy.
+- **Bước 2.** Ước lượng phần đi kèm giảm từ 670 xuống 170 MB trước lớp nền và chi phí khác. Kiểm container chạy được.
+
+**Kết quả.** Image nhỏ hơn vì loại phần chỉ dùng lúc build, còn đường chạy phải giữ đủ phụ thuộc.
 
 ## Thuật ngữ và cách áp dụng
 - Multi-stage build tách công đoạn build và chạy. .dockerignore giới hạn dữ liệu đưa vào.
@@ -547,7 +587,12 @@ So hai giai đoạn của Dockerfile.multistage và xem chỉ tệp nào đượ
 @goal Chạy API cùng Redis bằng Docker Compose
 @goal Dùng cache và healthcheck đúng cách
 ## Ví dụ mở đầu
-API cần Redis. Compose mô tả hai dịch vụ và mạng để API tìm cache bằng tên dịch vụ.
+API và Redis là hai service Compose. Gửi hai yêu cầu cùng ba đặc trưng trong hạn TTL 30 giây.
+
+- **Bước 1.** Lượt đầu lấy cache key từ chuỗi đặc trưng chuẩn hóa, chưa có thì gọi model rồi lưu trong Redis.
+- **Bước 2.** Lượt thứ hai dùng cùng key và chưa quá 30 giây nên hit. Đổi một giá trị để kiểm ra key khác.
+
+**Kết quả.** Hai lượt cùng đầu vào trả cùng kết quả. Log hit/miss xác nhận điểm nào bỏ qua model.
 
 ## Thuật ngữ và cách áp dụng
 - Service là tiến trình do Compose quản lý.
@@ -629,7 +674,12 @@ Theo `compose.yaml` từ tên dịch vụ đến URL trong `cache_app.py`. Trong
 @goal Ghi lại mọi lần thí nghiệm để so sánh và tái lập
 @goal Quản phiên bản model và rollback
 ## Ví dụ mở đầu
-Hai lần huấn luyện đều cho tệp model.pkl nhưng thông số và dữ liệu khác nhau. Cần xác định bản nào nên phát hành.
+Hai run cùng tạo `model.pkl`, run A đạt F1 0,82 với dữ liệu v4, run B 0,85 với v5.
+
+- **Bước 1.** Lưu hai ID run riêng, ghi metric, cấu hình, dữ liệu và artifact.
+- **Bước 2.** Đưa B lên registry sau duyệt, gắn nhãn phục vụ tới B. Nếu sự cố, chuyển nhãn về A và kiểm đúng checksum artifact.
+
+**Kết quả.** Nhật ký đủ để truy lại từng mô hình, kể cả khi tên tệp giống nhau.
 
 ## Thuật ngữ và cách áp dụng
 - Experiment tracking lưu tham số, metric và artifact.
@@ -718,7 +768,12 @@ Trong `track.py`, lần metric và tệp gắn run. Trong `registry.py`, phân b
 @goal Đặt cổng đánh giá tự động trước khi phát hành
 @goal Phát hành dần và rollback nhanh
 ## Ví dụ mở đầu
-Model mới có accuracy cao hơn nhưng vượt giới hạn độ trễ. Không nên tự động lên production chỉ vì một điểm tăng.
+Đặt cổng accuracy ≥ 0,90 và p95 ≤ 200 ms. Model mới đạt 0,92 nhưng p95 240 ms.
+
+- **Bước 1.** Kiểm hai phép so: accuracy qua, p95 trượt. Ghi lý do cổng chặn.
+- **Bước 2.** Tối ưu rồi đo lại, ví dụ p95 180 ms. Nếu cả hai đạt, thử canary và theo dõi điều kiện quay lại.
+
+**Kết quả.** Cổng ngăn đưa model chậm lên thật chỉ vì accuracy tăng.
 
 ## Thuật ngữ và cách áp dụng
 - Pipeline đi từ build đến đánh giá và phát hành.
@@ -792,7 +847,12 @@ Trong `gate.py`, đọc điều kiện nào làm job bị chặn. Trong `canary.
 @goal Ghi log và đo chỉ số của API
 @goal Phát hiện dữ liệu lệch bằng PSI
 ## Ví dụ mở đầu
-API vẫn trả 200 nhưng điểm số đầu vào đã đổi hẳn sau một tháng. Theo dõi chỉ mã trạng thái chưa đủ.
+API dự đoán trả 200 cho mọi lượt, nhưng tỷ lệ của một nhóm điểm tăng từ 20% lên 40%.
+
+- **Bước 1.** Dùng request ID liên kết log và phiên bản model. Nhìn dashboard để so lỗi, latency và phân bố từng ngày.
+- **Bước 2.** Tính drift theo cùng cách chia bin, kiểm thay đổi dữ liệu đầu vào trước khi huấn luyện lại.
+
+**Kết quả.** Dịch chuyển được phát hiện dù HTTP vẫn 200. Cần thêm dữ liệu nhãn để đo chất lượng đã đổi chưa.
 
 ## Thuật ngữ và cách áp dụng
 - Log có request ID để ghép sự kiện, metric đo lỗi và độ trễ, drift đo phân bố.

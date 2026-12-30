@@ -2,7 +2,12 @@
 @goal Hiểu vì sao thử vài câu là không đủ
 @goal Ước lượng xác suất bỏ sót lỗi
 ## Ví dụ mở đầu
-Ba câu demo đều hay nhưng một loại câu hỏi hiếm luôn sai. Cảm nhận từ demo không đại diện sản phẩm.
+Một lỗi xuất hiện ở 5% yêu cầu. Thử ngẫu nhiên 10 câu độc lập để xem demo có dễ bỏ sót không.
+
+- **Bước 1.** Xác suất một câu không lộ lỗi là 0,95. Xác suất cả 10 đều không lộ là 0,95¹⁰ ≈ 0,599.
+- **Bước 2.** Thêm ca của nhóm gây lỗi vào bộ đánh giá cố định. Đo riêng tỷ lệ toàn bộ và tỷ lệ nhóm.
+
+**Kết quả.** Có gần 60% cơ hội demo 10 câu không thấy lỗi dù lỗi tồn tại.
 
 ## Thuật ngữ và cách áp dụng
 - Eval biến yêu cầu thành tập ca, đáp án hoặc rubric và tiêu chí đo.
@@ -46,7 +51,12 @@ Trong `miss.py`, xem xác suất bỏ sót lỗi đổi thế nào theo cỡ m�
 @goal Phân loại lỗi trước khi chọn chỉ số
 @goal Ưu tiên theo tần suất và tác hại
 ## Ví dụ mở đầu
-Một nhóm lỗi chiếm 70% khiếu nại. Viết bộ kiểm cho nhóm đó trước có thể giảm nhiều rủi ro nhất.
+Có 100 sự cố gồm 60 truy xuất sai, 25 trả lời thiếu nguồn, 10 chậm và 5 khác.
+
+- **Bước 1.** Sắp theo số đếm giảm dần. Tỷ lệ lũy kế của hai nhóm đầu là (60+25)/100 = 85%.
+- **Bước 2.** Viết bộ kiểm cho hai nhóm phổ biến. Rà 5 ca khác để xem có loại hiếm nhưng hậu quả cao cần cổng riêng.
+
+**Kết quả.** Pareto giúp ưu tiên theo tần suất. Mức nghiêm trọng có thể làm thay đổi thứ tự xử lý.
 
 ## Thuật ngữ và cách áp dụng
 - Taxonomy lỗi chia sự cố theo nguyên nhân hoặc hệ quả.
@@ -90,7 +100,12 @@ Trong `pareto.py`, theo dữ liệu từ số đếm sang tỷ lệ lũy kế. T
 @goal Xây bộ mẫu có phân tầng
 @goal Giữ golden set sạch
 ## Ví dụ mở đầu
-Mười đề đều tiếng Anh dễ trả lời, trong khi sản phẩm có cả người dùng tiếng Việt và câu hỏi nhiều bước.
+Ứng dụng có 70% câu tiếng Anh, 25% tiếng Việt và 5% song ngữ. Muốn bộ 100 câu có ít nhất 20 ca song ngữ.
+
+- **Bước 1.** Lấy 50 Anh, 30 Việt, 20 song ngữ. Mỗi ca ghi câu hỏi, đáp án, nguồn và điều kiện đánh giá.
+- **Bước 2.** Báo điểm từng nhóm. Nếu cần điểm đại diện lưu lượng, nhân điểm các nhóm với 0,70, 0,25 và 0,05.
+
+**Kết quả.** Lấy thêm nhóm hiếm tăng độ phủ. Trọng số báo cáo tách biệt với số lượng mẫu đã chọn.
 
 ## Thuật ngữ và cách áp dụng
 - Golden set cố định ca và tiêu chí.
@@ -137,7 +152,12 @@ tổng: 81.5%
 @goal Phát hiện đề thi lọt vào dữ liệu train
 @goal Nhận ra quá khớp benchmark
 ## Ví dụ mở đầu
-Mô hình thuộc đáp án có trên mạng nhưng kém ở câu mới. Điểm benchmark có thể đã bị nhiễm.
+Bài A có 10 cụm 3 từ, bài B có 8, trong đó chung 6. Tính Jaccard để rà trùng.
+
+- **Bước 1.** Phần hợp có 10+8−6 = 12 cụm. Lấy 6/12 = 0,5.
+- **Bước 2.** Kiểm thủ công 6 cụm chung để phân biệt câu công thức phổ biến với đề và lời giải trùng thật.
+
+**Kết quả.** Điểm 0,5 tạo tín hiệu rà soát. Ca diễn đạt lại có thể cần cách kiểm khác.
 
 ## Thuật ngữ và cách áp dụng
 - Contamination xảy ra khi đề hoặc đáp án lọt vào dữ liệu học.
@@ -178,7 +198,12 @@ Trong `ngram_overlap.py`, đọc n-gram chung và mẫu số. Điểm trùng ch�
 @goal Viết bộ kiểm tất định
 @goal Hiểu pass@k
 ## Ví dụ mở đầu
-Trong năm lời giải cho cùng đề, hai lời chạy đúng test. Ta muốn ước lượng cơ hội có ít nhất một lời đúng trong k lần chọn.
+Sinh 5 lời giải, 2 qua test và 3 trượt. Tính pass@2 khi lấy hai lời ngẫu nhiên không hoàn lại.
+
+- **Bước 1.** Có C(5,2) = 10 cặp, trong đó C(3,2) = 3 cặp toàn lời sai.
+- **Bước 2.** Xác suất có ít nhất một lời đúng là 1 − 3/10 = 0,7.
+
+**Kết quả.** Pass@2 là 70% theo 5 mẫu hiện có, phụ thuộc mức bao phủ của test.
 
 ## Thuật ngữ và cách áp dụng
 - Ưu tiên bộ kiểm thực thi cho kết quả xác định.
@@ -230,7 +255,12 @@ Trong `checks.py`, đọc điều kiện đúng. Trong `pass_at_k.py`, phân bi�
 @goal Viết rubric cho judge
 @goal Khử thiên lệch vị trí và độ dài
 ## Ví dụ mở đầu
-Một giám khảo luôn chọn đáp án đứng trước khi hai câu tốt ngang nhau. Cần kiểm thiên lệch vị trí.
+Ở 20 cặp gần ngang chất lượng, bộ chấm chọn mục đứng trước 16 lần. Ta kiểm bằng cách đổi vị trí.
+
+- **Bước 1.** Đảo A/B nhưng giữ nguyên câu chữ và rubric. So người thắng theo ID câu trả lời, không theo chữ A hay B.
+- **Bước 2.** Nếu 11 trong 20 cặp đổi người thắng chỉ do đảo, ghi tỷ lệ 55% không nhất quán và gửi ca đó cho người duyệt.
+
+**Kết quả.** Kết quả cho thấy bộ chấm nhạy với vị trí trong nhóm kiểm này.
 
 ## Thuật ngữ và cách áp dụng
 - Rubric tách tiêu chí quan sát được và thang điểm.
@@ -279,7 +309,12 @@ hoà | z
 @goal Tính Cohen's kappa và F1
 @goal Quyết định khi nào tin judge
 ## Ví dụ mở đầu
-Hai người chấm đồng ý 90% nhưng cùng chọn nhãn phổ biến ở hầu hết ca. Tỷ lệ thô có thể quá lạc quan.
+Hai người chấm 100 ca. Số ca cùng dương là 20, cùng âm 60, bất đồng mỗi chiều 10.
+
+- **Bước 1.** Đồng thuận quan sát là 0,8. Mỗi người có tỷ lệ dương 0,3 và âm 0,7, nên đồng thuận kỳ vọng 0,3²+0,7² = 0,58.
+- **Bước 2.** Tính κ = (0,8−0,58)/(1−0,58) ≈ 0,524.
+
+**Kết quả.** Đồng thuận sau điều chỉnh thấp hơn 0,8. Báo cả bảng đếm để người đọc thấy tỷ lệ nhãn.
 
 ## Thuật ngữ và cách áp dụng
 - Kappa lấy phần đồng thuận thực trừ phần kỳ vọng do ngẫu nhiên rồi chia phần còn có thể đồng thuận.
@@ -322,7 +357,12 @@ Trong `kappa.py`, xác định đồng thuận quan sát và kỳ vọng. Đọc
 @goal Cập nhật điểm Elo
 @goal Hiểu quan hệ với Bradley–Terry
 ## Ví dụ mở đầu
-A thắng B, B thắng C, nhưng không phải cặp nào đều được chấm đủ lần. Cần điểm tích lũy từ kết quả đối đầu.
+A và B đều có Elo 1500, hệ số K = 32. A thắng một trận.
+
+- **Bước 1.** Do bằng điểm, kỳ vọng thắng của A là 0,5. Điểm thực là 1, phần vượt kỳ vọng 0,5.
+- **Bước 2.** Cộng 32×0,5 = 16 cho A, trừ 16 cho B.
+
+**Kết quả.** Điểm mới 1516 và 1484. Một trận chỉ tạo cập nhật nhỏ và chưa đủ xếp hạng đáng tin.
 
 ## Thuật ngữ và cách áp dụng
 - Elo chuyển chênh điểm thành xác suất thắng rồi cộng K nhân phần kết quả vượt kỳ vọng.
@@ -363,7 +403,12 @@ Trong `elo.py`, theo một trận qua điểm kỳ vọng và phần điều ch�
 @goal Tách lỗi truy xuất và lỗi sinh
 @goal Đọc ma trận chẩn đoán
 ## Ví dụ mở đầu
-Ứng dụng RAG trả lời sai vì không thấy tài liệu đúng, hoặc thấy rồi diễn giải sai. Cách sửa phụ thuộc tầng hỏng.
+Trên 30 câu, retriever tìm bằng chứng cho 18. Khi cung cấp bằng chứng chuẩn cho cả 30, generator trả đúng 27.
+
+- **Bước 1.** Recall truy xuất là 18/30 = 60%. Khả năng sinh có nguồn chuẩn đạt 27/30 = 90%.
+- **Bước 2.** Đọc 12 ca thiếu nguồn để tìm lỗi chunk hoặc truy vấn. Đọc 3 ca sai dù đủ nguồn để sửa cách sinh.
+
+**Kết quả.** Hai con số xác định hai hạng mục cải thiện. Kết quả thật đầu cuối cần đánh giá riêng.
 
 ## Thuật ngữ và cách áp dụng
 - Đo recall truy xuất trên bằng chứng chuẩn rồi đo khả năng trả lời khi cung cấp bằng chứng đúng.
@@ -404,7 +449,12 @@ Trong `split.py`, tìm các trường hợp có hoặc không có bằng chứng
 @goal Chấm agent theo kết quả, chi phí, quỹ đạo
 @goal Chạy nhiều lần để đo độ ổn định
 ## Ví dụ mở đầu
-Agent đưa đáp án đúng nhưng gọi công cụ nhiều lần vô ích. Đánh giá cần xem cả đường đi.
+Agent đặt lịch đúng, nhưng gọi API 12 lần và vượt ngân sách 5 lượt. Một agent khác đúng sau 4 lượt.
+
+- **Bước 1.** Ghi thành công tác vụ cho cả hai. Ghi số tool call và vi phạm ngân sách riêng.
+- **Bước 2.** Nếu gate yêu cầu đúng và không quá 5 lượt, chỉ agent thứ hai qua. So thêm lỗi lặp và độ trễ.
+
+**Kết quả.** Không dùng điểm đúng sai đơn lẻ để che chi phí đường thực thi.
 
 ## Thuật ngữ và cách áp dụng
 - Đo kết quả, quy trình và chi phí.
@@ -448,7 +498,12 @@ Trong `agent_eval.py`, đọc từng trục chấm riêng rồi mới xem điể
 @goal Tính khoảng tin cậy bootstrap
 @goal Quyết định A/B có kỷ luật
 ## Ví dụ mở đầu
-Hai bản có chênh một điểm phần trăm trên cùng 200 câu. Chênh nhỏ có thể dao động theo cách lấy mẫu.
+Trên bốn ca, chênh đúng sai B−A là (+1, 0, 0, −1). Muốn bootstrap chênh trung bình.
+
+- **Bước 1.** Trung bình gốc bằng 0. Lấy lại bốn ID có hoàn lại, ví dụ (1,1,2,4), tính (1+1+0−1)/4 = 0,25.
+- **Bước 2.** Lặp nhiều lần. Mỗi ID mang cả kết quả A và B để giữ ghép cặp. Lấy hai phân vị cho khoảng bất định.
+
+**Kết quả.** Với bốn ca, khoảng sẽ rộng. Kết quả 0,25 của một lượt bootstrap không phải mức cải thiện tổng.
 
 ## Thuật ngữ và cách áp dụng
 - Bootstrap lấy lại các ca có hoàn lại, giữ cặp kết quả của hai bản, rồi tính lại chênh nhiều lần.
@@ -492,7 +547,12 @@ Trong `bootstrap.py`, tìm chỉ số ca được lấy lại và xem hai bản 
 @goal Chặn hồi quy trước khi merge
 @goal Tổ chức tầng eval theo chi phí
 ## Ví dụ mở đầu
-Đổi một dòng prompt giúp câu đơn giản nhưng làm sai hóa đơn. Cổng hồi quy cần khóa các ca quan trọng.
+Bản mới tăng điểm tổng từ 82 lên 86 nhưng có một ca trả thiếu cảnh báo bắt buộc.
+
+- **Bước 1.** Đặt điều kiện điểm tổng ít nhất 82 và không có vi phạm bắt buộc. Kiểm hai điều kiện riêng.
+- **Bước 2.** Điểm tổng qua, điều kiện an toàn trượt. Lưu ID câu vi phạm vào báo cáo và bộ hồi quy.
+
+**Kết quả.** Gate tạm chặn bản mới. Sửa ca bắt buộc rồi chạy lại cùng bộ kiểm trước khi phát hành.
 
 ## Thuật ngữ và cách áp dụng
 - Eval gate dùng bộ trường hợp, ngưỡng và quy tắc ổn định.

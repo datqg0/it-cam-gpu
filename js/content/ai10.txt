@@ -2,7 +2,12 @@
 @goal Chọn workflow hay agent có lý do
 @goal Ước lượng độ tin cậy theo số bước
 ## Ví dụ mở đầu
-Tra đơn chỉ cần một chuỗi cố định, nhưng xử lý đơn thiếu dữ liệu có thể phải hỏi lại hoặc chọn nhánh.
+Tra trạng thái đơn gồm xác thực, tra mã và hiển thị. Mỗi bước thành công 98% trong số lượt đi tới bước đó.
+
+- **Bước 1.** Khi cả ba đều cần đúng, nhân 0,98³ ≈ 0,941. Đây là tích các xác suất có điều kiện đã nêu.
+- **Bước 2.** Dùng workflow cố định cho ca có mã. Với ca thiếu mã, hỏi lại một lần rồi dừng nếu chưa có dữ liệu.
+
+**Kết quả.** Khoảng 94,1% lượt có mã qua đủ ba bước trong mô hình này. Nhánh hỏi lại có tỷ lệ riêng.
 
 ## Thuật ngữ và cách áp dụng
 - Workflow dùng bước đã định nghĩa, agent có thể chọn bước tiếp theo theo kết quả.
@@ -50,7 +55,12 @@ Trong `chain.py`, theo cách ước lượng xác suất qua từng bước. So 
 @goal Ép đầu ra đúng cú pháp
 @goal Hiểu mask logits theo trạng thái
 ## Ví dụ mở đầu
-Ứng dụng cần nhận JSON có trường mã đơn và trạng thái. Một câu trả lời lịch sự không giúp chương trình đọc được trường.
+Đầu ra phải là JSON có `order_id` dạng số nguyên và `status` thuộc hai giá trị `pending` hoặc `done`.
+
+- **Bước 1.** Parse hai mẫu có status lần lượt `done` và `shipped`. Cả hai có thể đúng cú pháp JSON.
+- **Bước 2.** Kiểm schema, chỉ mẫu `done` qua. Sau đó kiểm order_id thực sự tồn tại và thuộc người đang hỏi.
+
+**Kết quả.** Ba tầng kiểm cú pháp, schema và quyền trả lời ba câu hỏi khác nhau.
 
 ## Thuật ngữ và cách áp dụng
 - Constrained decoding giới hạn token theo cú pháp, schema mô tả kiểu và trường.
@@ -109,7 +119,12 @@ Trong `constrained.py` và `validate.py`, tách kiểm cú pháp khỏi kiểm d
 @goal Viết mô tả công cụ rõ ràng
 @goal Tránh hai công cụ chồng nghĩa
 ## Ví dụ mở đầu
-Công cụ tra số lượng nhận mã sản phẩm, không nhận tên tự do. Schema phải nói rõ điều này cho cả mô hình và backend.
+Công cụ tồn kho yêu cầu `sku` dạng chuỗi. Model gửi trường khác tên, rồi một lần gửi đúng nhưng dịch vụ hết thời gian.
+
+- **Bước 1.** Ca đầu bị lỗi schema trước khi gọi mạng. Trả thông báo thiếu `sku` để model có thể sửa đầu vào.
+- **Bước 2.** Ca timeout đã có đối số hợp lệ. Dùng số lần thử lại có giới hạn nếu thao tác chỉ đọc.
+
+**Kết quả.** Đổi tham số giúp ca đầu, không giải quyết ca timeout. Tách mã lỗi giúp tránh lặp sai.
 
 ## Thuật ngữ và cách áp dụng
 - Tool schema nêu tên, mục đích và đối số.
@@ -171,7 +186,12 @@ print(search_orders("ORD-12345"))
 @goal Viết vòng lặp ReAct
 @goal Đặt điều kiện dừng nhiều lớp
 ## Ví dụ mở đầu
-Trợ lý tra chuyến bay nhưng kết quả trống. Nó cần điều chỉnh câu hỏi hoặc dừng, thay vì lặp cùng một truy vấn.
+Trợ lý cần tra chuyến tàu Hà Nội–Huế, tối đa hai lần tra. Lần đầu API trả danh sách rỗng.
+
+- **Bước 1.** Ghi quan sát rỗng vào trạng thái. Kiểm ngày, nếu ngày hợp lệ thì dùng lượt còn lại với khung giờ khác được phép.
+- **Bước 2.** Nếu lượt thứ hai cũng rỗng, dừng theo ngân sách. Trả rằng chưa tìm thấy chuyến và xin lựa chọn khác.
+
+**Kết quả.** Người dùng nhận giải thích sau hai lượt, không có vòng lặp gọi công cụ vô hạn.
 
 ## Thuật ngữ và cách áp dụng
 - Vòng agent có quan sát, chọn hành động, nhận kết quả và cập nhật trạng thái.
@@ -228,7 +248,12 @@ Trong `react.py`, lần trạng thái sau một lời gọi. Tìm điều kiện
 @goal Tách lập kế hoạch khỏi thực thi
 @goal Dùng phản hồi để sửa hướng
 ## Ví dụ mở đầu
-Một quy trình tìm ba tài liệu rồi viết tóm tắt. Tài liệu thứ hai không đọc được, nên cần sửa riêng bước ấy.
+Kế hoạch là đọc báo cáo tháng 1, tháng 2, tháng 3 rồi tổng hợp. Bước tháng 2 vô tình dùng sai đường dẫn.
+
+- **Bước 1.** Giữ kết quả tháng 1. Dùng thông báo thiếu tệp tháng 2 để tra tên tệp dựa trên danh mục đã cấp.
+- **Bước 2.** Sửa đúng bước thất bại, rồi đọc tháng 3 và chỉ tổng hợp khi đủ ba nguồn.
+
+**Kết quả.** Kế hoạch thay đổi ở một bước. Nhật ký chỉ ra lý do sửa và những phần đã giữ.
 
 ## Thuật ngữ và cách áp dụng
 - Plan-and-Execute chia mục tiêu thành bước và chạy theo kế hoạch.
@@ -276,7 +301,12 @@ Trong `reflexion.py`, đọc kết quả lần đầu và phản hồi đưa và
 @goal Mô hình hoá agent thành đồ thị trạng thái
 @goal Khôi phục mà không làm lại hành động
 ## Ví dụ mở đầu
-Job có hai bước và bị ngắt sau bước đầu. Khi chạy tiếp, không được tạo lại bản ghi đã tạo.
+Job tạo phiếu P17 rồi gửi nhắc. Tiến trình dừng sau khi tạo phiếu, trước khi gửi.
+
+- **Bước 1.** Ghi khóa `P17:tao-phieu` và ID kết quả ở lần thực thi đầu. Khi khôi phục, tra khóa trước khi thực hiện.
+- **Bước 2.** Bỏ bước đã có kết quả. Tiếp tục bước gửi với khóa riêng nếu việc gửi được phép.
+
+**Kết quả.** Còn một phiếu P17 và một lần gửi. Nếu tiến trình chết trước khi ghi kết quả, dịch vụ đích cũng cần hỗ trợ khóa chống lặp.
 
 ## Thuật ngữ và cách áp dụng
 - State graph lưu trạng thái và cạnh chuyển.
@@ -326,7 +356,12 @@ Trong `checkpoint.py`, theo dữ liệu được ghi và nhánh bỏ qua bước
 @goal Quản lý cửa sổ ngữ cảnh
 @goal Thiết kế bộ nhớ dài hạn
 ## Ví dụ mở đầu
-Một cuộc chat dài chứa ngân sách khách hàng ở đầu và nhiều lời chào ở giữa. Khi nén, cần giữ ngân sách.
+Một đoạn chat dài có ngân sách 20 triệu và hạn 30/6. Sau đó có nhiều lượt trao đổi xã giao.
+
+- **Bước 1.** Chọn hai dữ kiện bắt buộc, ghi cả đơn vị, ngày và lượt nguồn. Gộp phần xã giao thành một câu hoặc bỏ.
+- **Bước 2.** Tra lại tóm tắt bằng câu “ngân sách và hạn là gì?”. Kiểm kết quả còn 20 triệu và 30/6.
+
+**Kết quả.** Tóm tắt nhỏ hơn mà vẫn hỗ trợ quyết định. Quy tắc giữ dữ kiện quan trọng cần cụ thể.
 
 ## Thuật ngữ và cách áp dụng
 - Bộ nhớ ngắn hạn nằm trong ngữ cảnh hiện tại.
@@ -377,7 +412,12 @@ Trong `compact.py`, đối chiếu nội dung trước và sau nén. Kiểm xem 
 @goal Hiểu client, server và ba loại năng lực
 @goal Biết MCP giải quyết bài toán gì
 ## Ví dụ mở đầu
-Ba ứng dụng đều cần dùng hai dịch vụ nội bộ. Viết sáu kết nối riêng sẽ khó giữ đồng bộ.
+Ba ứng dụng mỗi cái cần công cụ tra tài liệu và tra lịch. Đếm giao diện tích hợp trực tiếp rồi xét giao thức chung.
+
+- **Bước 1.** Cách riêng cần 3×2 = 6 cặp giao diện. Với MCP, ba ứng dụng dùng client chuẩn và hai công cụ công bố giao diện chuẩn.
+- **Bước 2.** Khi gọi lịch, xem tên công cụ, đối số và mã yêu cầu. Host vẫn kiểm người dùng có quyền đọc lịch.
+
+**Kết quả.** Giao thức chung giảm phần tích hợp riêng. Số giao diện kỹ thuật không đại diện cho quyền truy cập dữ liệu.
 
 ## Thuật ngữ và cách áp dụng
 - MCP chuẩn hóa cách client khám phá và gọi công cụ từ server.
@@ -420,7 +460,12 @@ Trong `nm.py`, so số kết nối khi dùng giao diện chung. Đọc `call.jso
 @goal So sánh supervisor và handoff
 @goal Tính chi phí token
 ## Ví dụ mở đầu
-Một người phụ trách có thể tự xử lý, hoặc giao một bước cho chuyên gia khác. Phương án phối hợp tăng chi phí trao đổi.
+Một lượt model tốn 100 token. Một agent tự xử lý 3 lượt, cách phối hợp dùng 3 agent mỗi agent 2 lượt.
+
+- **Bước 1.** Tính 3×100 = 300 token cho cách đơn. Tính 3×2×100 = 600 token cho cách phối hợp.
+- **Bước 2.** Chạy cả hai trên cùng một tập, ghi thành công, bàn giao sai và token trên mỗi tác vụ thành công.
+
+**Kết quả.** Cách phối hợp tốn gấp đôi token trước các khoản phụ. Chỉ mở rộng nếu lợi ích đo được bù chi phí.
 
 ## Thuật ngữ và cách áp dụng
 - Supervisor chia việc, mạng ngang chuyển quyền giữa các vai trò.
@@ -463,7 +508,12 @@ Trong `cost.py`, đổi số agent và số lượt để đọc chi phí thay �
 @goal Liệt kê lớp cô lập cần có
 @goal Áp dụng quyền tối thiểu
 ## Ví dụ mở đầu
-Một đoạn mã phân tích bảng có thể treo hoặc xin mở tệp ngoài thư mục làm việc. Hệ thống cần giới hạn tài nguyên và phạm vi tệp.
+Đoạn mã phân tích dữ liệu cần đọc duy nhất tệp doanh số trong thư mục công việc và có giới hạn 2 giây.
+
+- **Bước 1.** Cấp quyền đọc tệp cần thiết và đặt timeout. Không cấp quyền ghi đè tệp nguồn hay đọc thư mục khác.
+- **Bước 2.** Chạy ca đọc hợp lệ rồi ca mô phỏng chạy quá giới hạn. Kiểm tiến trình được dừng và báo đúng lý do.
+
+**Kết quả.** Cả phạm vi tệp và thời gian đều có kiểm soát. Một loại giới hạn không thay cho loại kia.
 
 ## Thuật ngữ và cách áp dụng
 - Sandbox cô lập quyền, thời gian và tài nguyên.
@@ -519,7 +569,12 @@ Trong `timeout.py`, nhận biết kết quả khi hết thời gian. Trong `safe
 @goal Phân loại hành động theo rủi ro
 @goal Thiết kế màn hình duyệt
 ## Ví dụ mở đầu
-Đọc hóa đơn và gửi tiền là hai hành động có hậu quả khác nhau. Chỉ hành động sau cần cổng phê duyệt mạnh hơn.
+Trợ lý muốn đọc đơn 42 và đề xuất hoàn 300.000 đồng cho đơn đó.
+
+- **Bước 1.** Kiểm quyền đọc đơn trước khi hiện dữ liệu. Hoàn tiền có tác động, cần trình người duyệt số tiền, đơn và lý do.
+- **Bước 2.** Nếu người duyệt từ chối, ghi quyết định và dừng. Nếu đồng ý, kiểm lại số tiền và đối tượng trước khi thực hiện.
+
+**Kết quả.** Tra cứu và thực thi tài chính có hai đường quyết định riêng, dù cùng mã đơn.
 
 ## Thuật ngữ và cách áp dụng
 - Chia hành động theo mức ảnh hưởng và khả năng hoàn tác.
@@ -567,7 +622,12 @@ Trong `policy.py`, lần mức rủi ro qua các nhánh cho phép, yêu cầu du
 @goal Ghi trace đủ để tái hiện
 @goal Phát hiện vòng lặp
 ## Ví dụ mở đầu
-Một agent gọi lại cùng công cụ năm lần với cùng tham số. Trace giúp thấy vòng lặp mà câu trả lời cuối không giải thích được.
+Trace có ba lời gọi `lookup` với mã A, rồi một lời gọi với mã B. Ngưỡng cảnh báo lặp là 3 lời liên tiếp giống nhau.
+
+- **Bước 1.** Chuẩn hóa khóa thành tên công cụ và đối số. Ba lời đầu cùng khóa, nên bộ đếm đạt 3.
+- **Bước 2.** Lời thứ tư khác khóa, nên bộ đếm của chuỗi liên tiếp trở về 1. Đọc trạng thái lỗi trước khi quyết định dừng.
+
+**Kết quả.** Phát hiện đúng đoạn lặp ở A. Trace còn giúp phân biệt lỗi mạng tạm thời với vòng lặp quyết định.
 
 ## Thuật ngữ và cách áp dụng
 - Trace gom một phiên, span ghi một bước.

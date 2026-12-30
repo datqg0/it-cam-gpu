@@ -2,7 +2,12 @@
 @goal Vẽ pipeline index và truy vấn
 @goal Định vị lỗi thuộc tầng nào
 ## Ví dụ mở đầu
-Nhân viên hỏi “còn mấy ngày phép”. Hệ thống cần tìm chính sách áp dụng trước khi soạn câu trả lời.
+Trong 100 câu hỏi phép năm, truy xuất tìm được đoạn đúng cho 80 câu. Bộ sinh trả đúng 60 trong số 80 câu đó.
+
+- **Bước 1.** Recall theo ca của truy xuất là 80/100. Tỷ lệ đúng khi có bằng chứng là 60/80 = 75%.
+- **Bước 2.** Nếu quy ước phải có nguồn chính xác, đạt đầu cuối 60/100. Rà riêng 20 câu không có đoạn và 20 câu đã có đoạn nhưng trả sai.
+
+**Kết quả.** Có hai điểm nghẽn cùng làm mất 20 câu. Kế hoạch sửa mỗi điểm cần tập lỗi riêng.
 
 ## Thuật ngữ và cách áp dụng
 - RAG có đường lập chỉ mục và đường trả lời.
@@ -51,7 +56,12 @@ Trong `funnel.py`, đọc số mẫu còn qua từng tầng. Tìm tầng mất n
 @goal Xử lý bảng và bố cục khi parse
 @goal Chia chunk theo cấu trúc
 ## Ví dụ mở đầu
-Quy định nghỉ phép ghi điều kiện và ngoại lệ ở hai đoạn liền nhau. Cắt máy móc có thể chia đôi thông tin cần thiết.
+Đoạn chính sách nói “12 ngày phép”, dòng kế nói “nhân viên thử việc áp dụng quy định riêng”.
+
+- **Bước 1.** Gắn cả hai dòng với tiêu đề chính sách phép năm. Cắt theo mục và giữ ngoại lệ trong cùng đoạn hoặc phần chồng.
+- **Bước 2.** Hỏi “thử việc có 12 ngày phép không?”. Đọc chunk được trả, kiểm nó chứa cả mệnh đề chung lẫn ngoại lệ.
+
+**Kết quả.** Một chunk có đủ hai ý cho phép trả lời có điều kiện. Chỉ giữ dòng đầu có thể tạo câu trả lời sai.
 
 ## Thuật ngữ và cách áp dụng
 - Parse lấy bố cục có nghĩa, chunk là đoạn được lập chỉ mục.
@@ -103,7 +113,12 @@ Trong `chunk.py`, đọc đoạn thu được và vị trí cắt. Xem một tru
 @goal Viết công thức BM25 và hiểu từng phần
 @goal Biết khi nào từ khoá thắng embedding
 ## Ví dụ mở đầu
-Câu hỏi có mã phụ tùng “ZX-42”. Truy xuất theo từ chính xác có thể tìm đúng tài liệu nhanh hơn độ gần ngữ nghĩa.
+Truy vấn “lỗi ZX-42” gặp hai tài liệu cùng độ dài. A chứa ZX-42 hai lần, B không chứa mã.
+
+- **Bước 1.** Phần tần suất của mã ở B bằng 0. Với k₁ = 1,2, A có hệ số 2×2,2/(2+1,2) = 1,375.
+- **Bước 2.** Nhân hệ số với IDF của mã rồi cộng phần của từ “lỗi”. Nếu hai tài liệu khớp “lỗi” như nhau, A thắng theo mã.
+
+**Kết quả.** Hai lần xuất hiện tăng điểm theo mức bão hòa. Mã đặc thù là lý do truy xuất từ khóa hữu ích.
 
 ## Thuật ngữ và cách áp dụng
 - BM25 cộng đóng góp của các từ truy vấn.
@@ -155,7 +170,12 @@ Trong `bm25.py`, theo một từ qua IDF và trọng số tần suất. Đọc t
 @goal Hiểu HNSW tìm gần đúng
 @goal Tính bộ nhớ của PQ và SQ
 ## Ví dụ mở đầu
-Một kho có một triệu vector 768 chiều. Tìm chính xác từng vector có thể đắt ở cả bộ nhớ lẫn độ trễ.
+Kho có một triệu vector 768 chiều, kiểu FP32. So lưu thô với 1 byte mỗi chiều.
+
+- **Bước 1.** Kiểu FP32 cần 1.000.000×768×4 = 3,072 GB. Cách 1 byte mỗi chiều cần 0,768 GB.
+- **Bước 2.** Tính giảm 2,304 GB phần lưu trữ thô. Đo recall@k với hai chỉ mục trên cùng các truy vấn.
+
+**Kết quả.** Mức giảm bốn lần đánh đổi với sai số lượng tử. Đừng bỏ metadata và cấu trúc chỉ mục khỏi dự toán chạy thật.
 
 ## Thuật ngữ và cách áp dụng
 - ANN tìm láng giềng gần đúng để đổi recall lấy tốc độ.
@@ -202,7 +222,12 @@ Trong `memory_index.py`, kiểm các thừa số số vector, chiều và byte. 
 @goal Kết hợp BM25 và vector bằng RRF
 @goal Hiểu vai trò hằng số k
 ## Ví dụ mở đầu
-BM25 cho điểm 12, còn cosine cho 0,8. Cộng hai số ngay sẽ làm điểm BM25 lấn át do khác thang.
+BM25 xếp A hạng 1, B hạng 2. Bộ dense xếp B hạng 1, C hạng 2. Chọn hằng RRF bằng 60.
+
+- **Bước 1.** A có điểm 1/61, C có 1/62. B xuất hiện hai bảng nên nhận 1/62 + 1/61.
+- **Bước 2.** So tổng, B khoảng 0,0325, A 0,0164 và C 0,0161.
+
+**Kết quả.** Thứ tự hợp nhất là B, A, C. Không cần quy đổi điểm gốc của hai bộ tìm về cùng thang.
 
 ## Thuật ngữ và cách áp dụng
 - RRF chuyển mỗi hạng r thành 1/(k+r) rồi cộng theo tài liệu.
@@ -252,7 +277,12 @@ Trong `rrf.py`, theo một tài liệu qua cả hai danh sách. So điểm theo 
 @goal So sánh bi-encoder và cross-encoder
 @goal Chọn số ứng viên rerank
 ## Ví dụ mở đầu
-Tìm nhanh 100 đoạn rồi chỉ đọc kỹ 20 đoạn tốt nhất có thể vừa nhanh vừa chính xác.
+Một bi-encoder lấy 100 ứng viên. Cross-encoder tốn 2 ms mỗi cặp khi chạy nối tiếp. Ngân sách xếp lại 40 ms.
+
+- **Bước 1.** Lấy 40/2 = 20 cặp có thể đọc kỹ. Đo truy xuất để biết có bao nhiêu câu đã mất bằng chứng khi cắt ở 20.
+- **Bước 2.** Xếp lại 20 cặp rồi lấy top 5 làm ngữ cảnh. So độ đúng và độ trễ với xếp lại cả 100.
+
+**Kết quả.** 20 ứng viên vừa ngân sách minh họa. Nếu recall@20 quá thấp, cần tăng ngân sách hoặc cải thiện tầng lấy ứng viên.
 
 ## Thuật ngữ và cách áp dụng
 - Bi-encoder tạo vector độc lập để lấy ứng viên.
@@ -300,7 +330,12 @@ Trong `rerank_cost.py`, nhân chi phí mỗi cặp với số ứng viên và đ
 @goal Thêm ngữ cảnh cho chunk mồ côi
 @goal Sinh metadata để lọc
 ## Ví dụ mở đầu
-Đoạn “áp dụng từ ngày 01/01” đứng riêng không cho biết đang nói đến chính sách nào.
+Hai tài liệu khác nhau đều có đoạn “áp dụng từ ngày 01/01”. Một là chính sách nghỉ phép, một là bảng phí.
+
+- **Bước 1.** Gắn tên chính sách và phiên bản vào văn bản lập chỉ mục. Lưu loại tài liệu và ngày hiệu lực trong metadata.
+- **Bước 2.** Với câu hỏi nghỉ phép, lọc loại chính sách rồi kiểm phiên bản hiện hành. Giữ ID nguồn cho trích dẫn.
+
+**Kết quả.** Hai đoạn có thể phân biệt được khi được gắn bối cảnh. Bộ lọc loại bỏ bảng phí theo phạm vi câu hỏi.
 
 ## Thuật ngữ và cách áp dụng
 - Contextual retrieval bổ sung ngữ cảnh như tiêu đề và chủ đề vào đoạn.
@@ -344,7 +379,12 @@ Trong `chunk_meta.json`, tìm nguồn và thuộc tính. Trong `meta_filter.py`,
 @goal Viết lại câu hỏi hội thoại thành câu độc lập
 @goal Dùng multi-query và HyDE đúng lúc
 ## Ví dụ mở đầu
-Người dùng gõ “gia hạn thế nào” mà không nói gia hạn giấy tờ gì. Cách diễn đạt truy vấn làm thay đổi ứng viên.
+Người dùng hỏi “gia hạn thế nào?” trong luồng đang xem thẻ thư viện. Tìm theo hai cách hỏi.
+
+- **Bước 1.** Đặt truy vấn A “gia hạn thẻ thư viện”, B “thời hạn và thủ tục kéo dài thẻ”. A trả tài liệu 1,2. B trả 2,3.
+- **Bước 2.** Hợp và bỏ trùng được 1,2,3. Đọc nguồn để xác nhận thủ tục và thời hạn, kể cả khi truy vấn giả định có thông tin sai.
+
+**Kết quả.** Có ba tài liệu ứng viên. Chỉ dùng nội dung nguồn đã kiểm trong câu trả lời.
 
 ## Thuật ngữ và cách áp dụng
 - Multi-query đưa nhiều cách hỏi vào bộ tìm.
@@ -384,7 +424,12 @@ Trong `multi_query.py`, theo dõi việc hợp nhất kết quả và bỏ trùn
 @goal Hiểu MaxSim của ColBERT
 @goal Biết đánh đổi lưu trữ
 ## Ví dụ mở đầu
-Một đoạn khớp từ “bảo hành” và đoạn khác khớp mã sản phẩm. Ta muốn giữ chi tiết khớp ở cấp token.
+Hai token truy vấn so với ba token trong một tài liệu, cho hàng điểm (0,2, 0,9, 0,1) và (0,6, 0,1, 0,4).
+
+- **Bước 1.** Lấy max riêng trên từng hàng, được 0,9 và 0,6.
+- **Bước 2.** Cộng hai giá trị để được MaxSim 1,5. Nếu lấy nhầm max theo cột, trục token truy vấn không còn đúng.
+
+**Kết quả.** Mỗi token truy vấn có cơ hội khớp với vị trí khác trong tài liệu.
 
 ## Thuật ngữ và cách áp dụng
 - Late interaction lưu nhiều vector mỗi tài liệu.
@@ -427,7 +472,12 @@ Trong `maxsim.py`, kiểm trục dùng max trước khi sum. Một điểm cao �
 @goal Biết câu hỏi nào cần đồ thị
 @goal Duyệt đa bước trên quan hệ
 ## Ví dụ mở đầu
-Câu hỏi “ai quản lý công ty mẹ của X” cần tìm X, quan hệ công ty mẹ rồi quan hệ quản lý.
+Hỏi “ai phụ trách công ty mẹ của X?”. Dữ liệu ghi X thuộc Y, và Lan phụ trách Y.
+
+- **Bước 1.** Định vị nút X rồi đi theo cạnh “công ty mẹ” đến Y.
+- **Bước 2.** Từ Y đi theo cạnh “người phụ trách” đến Lan. Kiểm cả hai cạnh có nguồn còn hiệu lực.
+
+**Kết quả.** Đáp án Lan cần bằng chứng từ hai hop. Câu trả lời nên chỉ rõ quan hệ trung gian qua Y.
 
 ## Thuật ngữ và cách áp dụng
 - GraphRAG lập nút thực thể và cạnh quan hệ.
@@ -478,7 +528,12 @@ Trong `graph_hop.py`, ghi lại nút thăm ở mỗi bước. Đọc đường �
 @goal Lọc quyền trước khi truy xuất
 @goal Đồng bộ thêm, sửa, xoá
 ## Ví dụ mở đầu
-Hai nhân viên hỏi cùng cụm từ, một người được xem tài liệu nhân sự còn người kia không.
+An thuộc nhóm HR, Bình không thuộc. Đoạn k1 yêu cầu HR, k2 là chính sách công khai.
+
+- **Bước 1.** Áp ACL cho An, ứng viên hợp lệ gồm k1, k2. Với Bình giữ k2.
+- **Bước 2.** Xếp hạng trên tập hợp lệ và kiểm danh sách đưa vào prompt của Bình không chứa k1.
+
+**Kết quả.** Cùng truy vấn có hai tập kết quả. Kiểm quyền tại đường cấp dữ liệu bảo vệ cả trích dẫn và phần sinh.
 
 ## Thuật ngữ và cách áp dụng
 - ACL là danh sách hoặc luật cấp quyền.
@@ -524,7 +579,12 @@ Trong `acl.py`, so kết quả của hai người dùng. Tài liệu bị lọc 
 @goal Tính Recall@K, MRR, NDCG
 @goal Đo faithfulness
 ## Ví dụ mở đầu
-Truy xuất tìm đúng quy chế nhưng câu trả lời vẫn bịa ngày hiệu lực. Đó là hai bài toán đánh giá khác nhau.
+Ba câu hỏi có bằng chứng chuẩn. Top 3 đưa đúng bằng chứng vào hai ca. Một câu trả lời gồm hai khẳng định, chỉ một được tài liệu hỗ trợ.
+
+- **Bước 1.** Recall@3 theo câu là 2/3 ≈ 66,7%. Tính theo ca có nguồn đúng, giữ cùng k.
+- **Bước 2.** Với câu có hai khẳng định, điểm hỗ trợ giản lược là 1/2. Kiểm riêng từng khẳng định thay vì cho cả câu một điểm chứng cứ.
+
+**Kết quả.** Hai phép đo tách lỗi tìm và lỗi sinh. Có nguồn đúng vẫn có thể dẫn đến câu trả lời bịa thêm chi tiết.
 
 ## Thuật ngữ và cách áp dụng
 - Recall@k hỏi bằng chứng đúng có vào top k hay không.

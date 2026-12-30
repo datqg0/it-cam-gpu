@@ -2,7 +2,12 @@
 @goal Chốt một bài toán hẹp, đo được
 @goal Viết SLO và dựng golden set 100 câu
 ## Ví dụ mở đầu
-Chọn trợ lý trả lời nội quy thư viện. Người dùng cần câu có nguồn và dịch vụ phải đáp trong thời hạn đã hứa.
+Chọn trợ lý thư viện. Đề mục tiêu trả lời có nguồn cho ít nhất 90/100 ca có đáp án, p95 không quá 2 giây.
+
+- **Bước 1.** Soạn ca có nội quy rõ, ca thiếu nguồn và ca thiếu quyền. Ghi kỳ vọng trước khi chạy hệ thống.
+- **Bước 2.** Chạy kiểm tra cấu trúc golden set rồi đo tỷ lệ có nguồn trên đúng nhóm có đáp án. Báo riêng phản hồi khi thiếu nguồn.
+
+**Kết quả.** Có SLO và bộ ca làm mốc để các bản sau so cùng điều kiện.
 
 ## Thuật ngữ và cách áp dụng
 - SLO là mục tiêu có thể đo.
@@ -58,7 +63,12 @@ Trong `golden_check.py`, đọc quy tắc kiểm từng ca. Dùng lỗi trả v�
 @goal Dựng Hybrid RAG + reranker
 @goal Có một lệnh chạy eval cho ra bảng số
 ## Ví dụ mở đầu
-Trợ lý tìm đúng quy định mượn sách nhưng trả số ngày sai. Đo riêng truy xuất và sinh câu trả lời.
+Baseline RAG trả lời 10 câu thư viện. 8 câu có đoạn nguồn trong top 3, 6 trong 8 trả đúng.
+
+- **Bước 1.** Recall@3 là 8/10. Khi có nguồn, độ đúng là 6/8 = 75%.
+- **Bước 2.** Đọc hai ca không có nguồn để sửa truy xuất, rồi đọc hai ca có nguồn nhưng sai để sửa sinh.
+
+**Kết quả.** Đúng đầu cuối có nguồn là 6/10. Hai tập lỗi nên được xử lý riêng.
 
 ## Thuật ngữ và cách áp dụng
 - Baseline là hệ thống đơn giản dùng để so.
@@ -102,7 +112,12 @@ Trong `mini_eval.py`, lần hai phép đo theo từng ca. Khi chỉ một phép 
 @goal Viết vòng agent có giới hạn
 @goal Lưu checkpoint để chạy tiếp
 ## Ví dụ mở đầu
-Trợ lý chỉ cần tra danh mục và trạng thái sách, nên chưa cần quyền chỉnh danh mục hoặc gửi tin.
+Đồ án có tool tra mã sách và tra trạng thái mượn. Người dùng hỏi còn cuốn X không, ID ban đầu chưa biết.
+
+- **Bước 1.** Gọi tra mã sách, nhận ID B42. Dùng B42 gọi tra trạng thái, nhận “còn 2 bản”.
+- **Bước 2.** Dừng sau khi đủ dữ kiện, trả thông tin và nguồn. Nếu ID không tìm thấy sau lượt giới hạn, hỏi tên chính xác hơn.
+
+**Kết quả.** Hai lời gọi có đầu vào đầu ra cụ thể, không cần quyền chỉnh danh mục.
 
 ## Thuật ngữ và cách áp dụng
 - Tool là hàm có đầu vào và đầu ra xác định.
@@ -160,7 +175,12 @@ Trong `agent_loop.py`, lần lời gọi và cập nhật trạng thái qua mộ
 @goal Fine-tune model nhỏ cho router/trích xuất
 @goal Chứng minh tốt hơn baseline prompt
 ## Ví dụ mở đầu
-Bộ định tuyến gán nhầm câu về tài khoản thành câu tìm sách. Có thể tinh chỉnh cho nhóm lỗi nếu dữ liệu đã đủ.
+Router phân loại “tài khoản” và “tìm sách”. Trong tập kiểm, nó gán 10 ca “tài khoản” gồm 8 đúng, bỏ sót thêm 4 ca thật.
+
+- **Bước 1.** Precision lớp tài khoản là 8/10 = 0,8, recall là 8/12 ≈ 0,667.
+- **Bước 2.** F1 = 2×0,8×0,667/(0,8+0,667) ≈ 0,727. Nếu đổi adapter, đo lại trên cùng tập và kiểm VRAM.
+
+**Kết quả.** F1 kết hợp hai lỗi nhưng vẫn đọc được số ca bỏ sót. Có căn cứ chọn dữ liệu tinh chỉnh cho nhánh yếu.
 
 ## Thuật ngữ và cách áp dụng
 - QLoRA dùng nền lượng tử hóa và adapter học được.
@@ -215,7 +235,12 @@ Trong `qlora_vram.py`, tách nền, adapter và chi phí phụ. Trong `router_f1
 @goal So các mức lượng tử bằng số
 @goal Load test và đọc p95
 ## Ví dụ mở đầu
-Một số câu nhanh, nhưng 5% câu cuối rất chậm. Chỉ báo trung bình không cho thấy người dùng chờ lâu nhất.
+Đo 20 câu cùng tải. Sau khi sắp thời gian tăng dần, câu thứ 19 mất 1,8 giây, câu thứ 20 mất 3,2 giây.
+
+- **Bước 1.** Theo nearest-rank, thứ hạng p95 là ⌈0,95×20⌉ = 19. Đọc p95 bằng 1,8 giây.
+- **Bước 2.** Bật cache, đo lại cùng câu và tải, ghi hit rate, p95, max và trace của ca chậm giữ nguyên.
+
+**Kết quả.** p95 có thể đạt 2 giây trong ví dụ, trong khi vẫn còn ca chậm 3,2 giây đáng rà.
 
 ## Thuật ngữ và cách áp dụng
 - Phân vị p95 là mức khoảng 95% lượt không vượt qua.
@@ -260,7 +285,12 @@ Trong `percentile.py`, đọc vị trí phân vị trên mẫu sắp xếp. So t
 @goal Thêm guardrails và giám sát
 @goal Bảo vệ đồ án bằng bằng chứng
 ## Ví dụ mở đầu
-Demo cần cho thấy một câu được trả đúng và một câu thiếu bằng chứng được xử lý rõ ràng. Hai ca giúp người chấm thấy cả năng lực lẫn giới hạn.
+Demo có ca thời hạn mượn hỗ trợ đầy đủ nguồn và ca không tìm được nội quy về tài liệu đặc biệt.
+
+- **Bước 1.** Chạy cả hai, lưu ID nguồn ở ca đầu và lời báo thiếu căn cứ ở ca sau. Điền scorecard bằng số đo đã chạy.
+- **Bước 2.** Ví dụ rubric 40 điểm chất lượng, 30 vận hành, 30 trình bày. Nếu đạt 35, 24, 27 thì tổng 86, kiểm thêm điều kiện bắt buộc.
+
+**Kết quả.** Báo 86 điểm cùng bằng chứng và giới hạn của demo. Một ca thiếu nguồn được xử lý tốt cần có mặt trong báo cáo.
 
 ## Thuật ngữ và cách áp dụng
 - Scorecard gom tiêu chí, trọng số, bằng chứng và việc còn thiếu.

@@ -2,7 +2,12 @@
 @goal Vẽ kiến trúc tham chiếu
 @goal Biết trách nhiệm từng khối
 ## Ví dụ mở đầu
-Dịch vụ có ngân sách 1 giây mỗi câu. Nếu tra dữ liệu hết 600 ms, các tầng sau chỉ còn một phần ngân sách.
+Ngân sách một câu là 1000 ms. Đo tra dữ liệu 350 ms, prefill 250 ms và sinh 300 ms nối tiếp ở một lượt.
+
+- **Bước 1.** Cộng thời gian cùng lượt được 900 ms, còn 100 ms dự phòng.
+- **Bước 2.** Một lượt khác tra dữ liệu tăng 150 ms, tổng thành 1050 ms. Dùng trace xem biến động đến từ bước nào.
+
+**Kết quả.** Tra dữ liệu cần được khoanh trước, rồi đo p95 toàn đường ở tải thật thay vì cộng p95 rời.
 
 ## Thuật ngữ và cách áp dụng
 - Latency budget chia giới hạn thời gian cho các bước.
@@ -50,7 +55,12 @@ Trong `budget.py`, đối chiếu các thành phần với ngưỡng tổng. Tì
 @goal Version prompt như code
 @goal Rollback trong vài giây
 ## Ví dụ mở đầu
-Đổi tokenizer mà không đổi trọng số có thể làm câu trả lời khác. Version mô hình cần bao gồm cả các thành phần đi kèm.
+Phiên bản v2 đổi trọng số W2 nhưng vẫn dùng tokenizer T1 và prompt P3.
+
+- **Bước 1.** Ghi registry thành một bộ (W2, T1, P3) với ID bất biến và kết quả kiểm tương ứng.
+- **Bước 2.** Khi rollback, dùng nguyên bộ đã phục vụ v1, ví dụ (W1, T1, P2). Chạy ca xác thực sau đổi.
+
+**Kết quả.** Một mã phiên bản giúp lấy đúng cả prompt và tokenizer đi kèm trọng số.
 
 ## Thuật ngữ và cách áp dụng
 - Registry ghi định danh phiên bản, trọng số, tokenizer, cấu hình và thông tin đánh giá.
@@ -95,7 +105,12 @@ Trong `registry.py`, xem một bản được nhận dạng bằng gì và cách
 @goal Retry có exponential backoff và jitter
 @goal Fallback khi nhà cung cấp lỗi
 ## Ví dụ mở đầu
-Nhà cung cấp tạm lỗi. Thử lại ngay hàng nghìn yêu cầu có thể làm sự cố nặng thêm.
+Deadline cho request là 600 ms. Lượt gọi đầu lỗi sau 180 ms, backoff tiếp theo là 100 ms.
+
+- **Bước 1.** Sau chờ còn 600−180−100 = 320 ms. Chỉ thử lại nếu việc gọi an toàn và có cơ hội xong trong phần còn lại.
+- **Bước 2.** Nếu provider dự phòng cần khoảng 250 ms và đạt chính sách, chọn đường đó. Ghi số lượt và thời gian.
+
+**Kết quả.** Deadline chung ngăn vòng thử kéo dài. Không hợp lý khi cấp lại 600 ms cho từng lượt.
 
 ## Thuật ngữ và cách áp dụng
 - Retry lặp lỗi tạm thời với backoff và jitter.
@@ -149,7 +164,12 @@ Trong `fallback.py`, lần nhánh lỗi nào được thử lại và nhánh nà
 @goal Định tuyến theo độ khó
 @goal Tính tiết kiệm và rủi ro
 ## Ví dụ mở đầu
-Câu “xin chào” có thể dùng mô hình nhỏ, còn câu phân tích nhiều tài liệu có thể cần mô hình lớn hơn.
+70 trong 100 câu hỏi đơn có thể dùng model nhỏ giá 1 điểm, 30 câu cần model lớn giá 4 điểm.
+
+- **Bước 1.** Đưa 70 câu đơn sang model nhỏ và còn lại sang model lớn, được 70×1 + 30×4 = 190 điểm.
+- **Bước 2.** So với 400 nếu dùng model lớn hết. Test riêng các câu gắn nhãn sai để xác định tỷ lệ chuyển dự phòng.
+
+**Kết quả.** Tiết kiệm 210 điểm theo phân luồng lý tưởng. Chất lượng của router ảnh hưởng lợi ích thực.
 
 ## Thuật ngữ và cách áp dụng
 - Routing dùng quy tắc hoặc bộ phân loại để chọn mô hình.
@@ -193,7 +213,12 @@ Trong `routing.py`, đọc điều kiện và tuyến được chọn ở từng
 @goal Cache theo ngữ nghĩa có ngưỡng an toàn
 @goal Vô hiệu cache khi dữ liệu đổi
 ## Ví dụ mở đầu
-Hai người hỏi “giờ mở cửa” theo hai cách. Cache có thể dùng lại đáp án, nhưng thời điểm và chi nhánh phải khớp.
+Hai câu hỏi giờ mở cửa có cosine 0,97, cao hơn ngưỡng 0,95. Một câu hỏi cơ sở A, câu kia cơ sở B.
+
+- **Bước 1.** Kiểm khóa phạm vi chi nhánh trước khi dùng match ngữ nghĩa. Hai chi nhánh khác nên không dùng lại.
+- **Bước 2.** Nếu cơ sở trùng, đối chiếu hạn dùng và phiên bản giờ mở cửa trước khi trả cache.
+
+**Kết quả.** Điểm giống cao chưa đủ điều kiện dùng cache. Khóa theo dữ liệu chi nhánh giữ đúng nội dung.
 
 ## Thuật ngữ và cách áp dụng
 - Semantic cache dùng độ giống vector để tìm câu gần nhau.
@@ -237,7 +262,12 @@ Trong `semantic_cache.py`, so độ giống với ngưỡng. Đọc vì sao mộ
 @goal Cài token bucket
 @goal Chia công bằng giữa tenant
 ## Ví dụ mở đầu
-Khách hàng gửi 20 yêu cầu một lúc rồi im. Hệ thống muốn cho phép bùng ngắn nhưng giữ tốc độ trung bình.
+Bucket tối đa 5 token, nạp 2 token/giây. Lúc đầu đầy, mỗi yêu cầu hết 1 token.
+
+- **Bước 1.** Nếu 7 yêu cầu đến cùng lúc, cho qua 5 và chặn 2 còn lại.
+- **Bước 2.** Sau 1 giây nạp lại 2 token, nên có thể nhận tối đa 2 lượt mới.
+
+**Kết quả.** Bucket cho bùng ban đầu 5 lượt, rồi điều tiết tốc độ dài hạn.
 
 ## Thuật ngữ và cách áp dụng
 - Token bucket có sức chứa và tốc độ nạp.
@@ -285,7 +315,12 @@ Trong `token_bucket.py`, lần lượng token trước và sau yêu cầu. Đọ
 @goal Thiết kế trace nhiều span
 @goal Tìm bước chậm
 ## Ví dụ mở đầu
-Một lượt kéo dài 2 giây. Trace có thể cho thấy 1,5 giây nằm ở truy xuất thay vì mô hình.
+Một trace có truy xuất từ 0–300 ms và tải hồ sơ từ 0–200 ms song song, rồi model sinh đến 900 ms.
+
+- **Bước 1.** Hai phần đầu hoàn tất khi nhánh chậm xong ở 300 ms, không mất 500 ms.
+- **Bước 2.** Phần sinh kéo dài 900−300 = 600 ms. Tổng trace là 900 ms.
+
+**Kết quả.** Nhìn quan hệ song song trước khi cộng thời gian. Tối ưu nhánh 200 ms ít ảnh hưởng đường găng ở ca này.
 
 ## Thuật ngữ và cách áp dụng
 - Trace đại diện trọn một yêu cầu, span là khoảng của một công đoạn.
@@ -328,7 +363,12 @@ Trong `trace.py`, tìm quan hệ cha con và thời gian mỗi bước. Không c
 @goal Phát hiện drift bằng thống kê
 @goal Thu phản hồi có ích
 ## Ví dụ mở đầu
-Yêu cầu tiếng Việt chiếm 10% tuần trước và giờ lên 40%. Cần xem phân bố mới khác mốc ra sao.
+Tập mốc có hai nhóm 80% và 20%. Hiện tại hai nhóm 60% và 40%. Tính PSI với cùng bin.
+
+- **Bước 1.** Nhóm một đóng góp (0,6−0,8)ln(0,6/0,8) ≈ 0,0575.
+- **Bước 2.** Nhóm hai đóng góp (0,4−0,2)ln(0,4/0,2) ≈ 0,1386. Cộng được 0,196.
+
+**Kết quả.** Số đo báo phân bố đổi. Kiểm thêm chất lượng theo hai nhóm để quyết định hành động.
 
 ## Thuật ngữ và cách áp dụng
 - Drift là dịch chuyển của dữ liệu hoặc quan hệ dự đoán.
@@ -374,7 +414,12 @@ Trong `psi.py`, kiểm hai kỳ dùng cùng biên bin và cách xử lý ô 0. C
 @goal Phân biệt shadow và canary
 @goal Đặt tiêu chí tự rollback
 ## Ví dụ mở đầu
-Mô hình mới đã qua test. Ta chạy song song để so trước, rồi thử cho một tỷ lệ nhỏ người dùng.
+Bản mới nhận shadow 1000 lượt mà người dùng vẫn thấy bản cũ. Sau đó canary chuyển 5% của 2000 lượt.
+
+- **Bước 1.** Shadow dùng để so kết quả mà không tác động hiển thị. Canary dự kiến phục vụ 100 lượt thật.
+- **Bước 2.** Nếu canary lỗi 4 ca trên 100, tỷ lệ 4%. Với ngưỡng dừng 2%, đưa lưu lượng về bản cũ.
+
+**Kết quả.** Shadow và canary trả lời hai câu hỏi khác nhau. Canary có ảnh hưởng người dùng nên cần mốc quay lại.
 
 ## Thuật ngữ và cách áp dụng
 - Shadow nhận bản sao yêu cầu mà không trả kết quả cho người dùng.
@@ -419,7 +464,12 @@ Trong `canary.py`, đọc cách chọn nhóm ổn định và điều kiện nâ
 @goal Tính chi phí theo nhóm người dùng
 @goal Chọn đòn bẩy cho từng nhóm
 ## Ví dụ mở đầu
-Một nhóm nhỏ yêu cầu văn bản dài tiêu phần lớn tiền token. Chi phí trung bình theo người dùng che mất nhóm ấy.
+90 người dùng ngắn tốn 1 đơn vị/người. 10 người dùng dài tốn 8 đơn vị/người.
+
+- **Bước 1.** Tính hai tổng là 90 và 80, tổng 170. Trung bình cả nhóm là 1,7/người.
+- **Bước 2.** Nhóm dài chiếm 10% người nhưng 80/170 ≈ 47% chi phí. Đo kết quả hữu ích ở nhóm này trước khi đặt giới hạn.
+
+**Kết quả.** Số trung bình che chênh lệch giữa nhóm. Cần đọc số đếm và chi phí cùng nhau.
 
 ## Thuật ngữ và cách áp dụng
 - Cohort là nhóm người dùng hoặc lưu lượng có đặc điểm chung.
@@ -461,7 +511,12 @@ Trong `cohort.py`, đọc cả tổng tiền và tỷ lệ đóng góp. Đối c
 @goal Lập runbook cho OOM và API sập
 @goal Ưu tiên khôi phục trước
 ## Ví dụ mở đầu
-Sau nhiều lỗi liên tục, tiếp tục gọi dịch vụ sẽ tăng hàng đợi. Tạm ngắt rồi thăm dò lại có thể giảm áp lực.
+Circuit breaker mở sau 3 lỗi liên tiếp, nghỉ 10 giây rồi cho một lượt thử.
+
+- **Bước 1.** Sau lỗi thứ 3, yêu cầu mới nhận phản hồi dự phòng thay vì tiếp tục gọi dịch vụ lỗi.
+- **Bước 2.** Sau 10 giây, chuyển hé mở và gửi một lượt. Nếu thành công, đóng lại. Nếu thất bại, mở lại.
+
+**Kết quả.** Trạng thái hé mở kiểm phục hồi có giới hạn, tránh đổ toàn hàng đợi vào dịch vụ vừa hồi.
 
 ## Thuật ngữ và cách áp dụng
 - Circuit breaker chuyển từ đóng sang mở khi vượt ngưỡng lỗi.
@@ -513,7 +568,12 @@ Trong `breaker.py`, lần từng trạng thái khi gặp lỗi và chờ. Đọc
 @goal Biến lỗi production thành ca kiểm thử
 @goal Giữ bộ golden không trùng lặp
 ## Ví dụ mở đầu
-Một khách báo bot trả nhầm chính sách. Sau khi sửa, lưu ca này vào bộ đánh giá để lỗi không quay lại.
+Khách nói bot báo đổi hàng trong 30 ngày, quy định nguồn là 14 ngày.
+
+- **Bước 1.** Ghi câu hỏi đã bỏ chi tiết cá nhân, nguồn và kết quả mong muốn “14 ngày” kèm điều kiện hiệu lực.
+- **Bước 2.** Thêm ca vào golden set, chạy bản cũ và bản sửa trên cùng nguồn. Bản cũ phải tái hiện lỗi để ca có giá trị.
+
+**Kết quả.** Sau sửa, ca kiểm giúp phát hiện lỗi quay lại trong lần thay prompt hoặc chỉ mục.
 
 ## Thuật ngữ và cách áp dụng
 - Biến phản hồi thành ca gồm đầu vào, kỳ vọng, phạm vi và nhãn lỗi.

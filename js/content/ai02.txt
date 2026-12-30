@@ -2,7 +2,12 @@
 @goal Hiểu vì sao phương sai tín hiệu nổ hoặc tắt theo độ sâu
 @goal Áp dụng đúng khởi tạo Xavier và He
 ## Ví dụ mở đầu
-Cho cùng một dữ liệu đi qua 30 lớp. Nếu phương sai nhân đôi ở mỗi lớp, tín hiệu nhanh chóng tăng vượt kiểm soát.
+Một lớp ReLU nhận 64 đầu vào độc lập với trung bình 0, phương sai 1. Ta muốn độ lớn tín hiệu sau kích hoạt không tụt nhanh.
+
+- **Bước 1.** Nếu trọng số có phương sai 1/64, tổng trước ReLU có phương sai xấp xỉ 1. Với phân bố đối xứng, ReLU giữ khoảng một nửa kỳ vọng bình phương.
+- **Bước 2.** He chọn phương sai 2/64 = 0,03125. Khi đó tổng trước kích hoạt có phương sai xấp xỉ 2 và kỳ vọng bình phương sau ReLU trở lại khoảng 1.
+
+**Kết quả.** Hệ số 2 bù phần tín hiệu bị cắt trong giả định này. Phương sai sau ReLU còn phụ thuộc trung bình mới của đầu ra.
 
 ## Thuật ngữ và cách áp dụng
 - Phương sai đo mức phân tán.
@@ -56,7 +61,12 @@ Trong `init.py`, đọc cách tạo trọng số rồi truyền qua các lớp. 
 @goal Chỉ ra mỗi loại norm lấy thống kê theo chiều nào
 @goal Giải thích vì sao LLM chọn RMSNorm
 ## Ví dụ mở đầu
-Một batch gồm hai câu, mỗi token có bốn đặc trưng. Ta có thể chuẩn hóa theo chiều batch hoặc riêng trong từng token.
+Một token có vector (1, 3). Bỏ qua epsilon và đặt hệ số học được bằng 1 để so LayerNorm với RMSNorm.
+
+- **Bước 1.** LayerNorm trừ trung bình 2 để được (−1, 1), rồi chia độ lệch chuẩn 1. Đầu ra là (−1, 1).
+- **Bước 2.** RMSNorm tính căn của (1² + 3²)/2, bằng √5. Chia vector gốc cho √5 để được gần (0,447, 1,342).
+
+**Kết quả.** Cả hai kiểm soát độ lớn. RMSNorm giữ thành phần trung bình khác 0 vì nó không thực hiện phép trừ trung bình.
 
 ## Thuật ngữ và cách áp dụng
 - BatchNorm dùng thống kê theo batch, LayerNorm lấy trung bình và phương sai trên đặc trưng của từng mẫu.
@@ -105,7 +115,12 @@ Trong `rmsnorm.py`, xem chiều xuất hiện trong mean và nơi thêm epsilon.
 @goal Vẽ được hai kiểu block và đường gradient
 @goal Giải thích vì sao Pre-Norm dễ huấn luyện mạng sâu
 ## Ví dụ mở đầu
-Ở mạng 48 lớp, ta muốn tín hiệu gradient đến được lớp đầu mà không bị bóp qua 48 lần chuẩn hóa.
+Lấy x = (3, 5) và một nhánh biến đổi có F = 0. So đầu ra của một khối Pre-Norm và Post-Norm dùng LayerNorm.
+
+- **Bước 1.** Pre-Norm tính x + F(Norm(x)). Vì nhánh F bằng 0, cả đầu ra vẫn là (3, 5).
+- **Bước 2.** Post-Norm tính Norm(x + F(x)). Chuẩn hóa (3, 5) bằng cách trừ 4 và chia 1, được (−1, 1) khi bỏ qua epsilon.
+
+**Kết quả.** Đường tắt Pre-Norm duy trì tín hiệu gốc trong ca này. Post-Norm vẫn thay đổi tín hiệu dù nhánh biến đổi không đóng góp.
 
 ## Thuật ngữ và cách áp dụng
 - Residual là nhánh cộng đầu vào cũ.
@@ -168,7 +183,12 @@ Trong `prenorm.py`, tìm vị trí chuẩn hóa trong từng khối. So chuẩn 
 @goal Viết công thức ReLU, GELU, SiLU, SwiGLU
 @goal Tính đúng kích thước ẩn của SwiGLU
 ## Ví dụ mở đầu
-Một lớp nhận giá trị −2, 0 và 2. Ta muốn điều chỉnh mức giữ lại của mỗi giá trị thay vì chỉ cắt mọi số âm.
+Một chiều của nhánh giá trị bằng 3 và điểm thô của nhánh cổng bằng 2. Tính đầu ra trung gian của SwiGLU.
+
+- **Bước 1.** Sigmoid(2) = 1/(1+e⁻²) ≈ 0,881. SiLU(2) nhân giá trị 2 với hệ số này, được khoảng 1,762.
+- **Bước 2.** Nhân kết quả nhánh cổng với nhánh giá trị 3. Giá trị trước phép chiếu cuối xấp xỉ 5,285.
+
+**Kết quả.** Nhánh cổng SwiGLU dùng SiLU, nên có thể khuếch đại tín hiệu trong bài này. Cổng không bị giới hạn trong đoạn 0 đến 1 như sigmoid riêng.
 
 ## Thuật ngữ và cách áp dụng
 - Sigmoid biến một số thành hệ số từ 0 đến 1.
@@ -221,7 +241,12 @@ Trong `swiglu.py`, theo dõi hai phép chiếu trước phép nhân từng phầ
 @goal Hiểu inverted dropout giữ nguyên kỳ vọng
 @goal Dùng DropPath và label smoothing đúng chỗ
 ## Ví dụ mở đầu
-Mô hình làm rất tốt bài đã thấy nhưng kém trên dữ liệu mới. Có thể thử làm tín hiệu huấn luyện bớt cứng nhắc.
+Một activation bằng 6 và xác suất dropout là 0,25. Ta muốn mức trung bình khi huấn luyện vẫn bằng 6.
+
+- **Bước 1.** Xác suất giữ là 0,75. Nếu giữ, chia 6 cho 0,75 được 8. Nếu bỏ, ghi 0.
+- **Bước 2.** Tính trung bình theo xác suất, 0,75×8 + 0,25×0 = 6. Khi suy luận dùng giá trị 6 mà không lấy mặt nạ.
+
+**Kết quả.** Một lượt train riêng có thể cho 0 hoặc 8. Việc nhân hệ số giúp kỳ vọng của nhiều lượt khớp với suy luận.
 
 ## Thuật ngữ và cách áp dụng
 - Dropout bỏ ngẫu nhiên từng phần tử rồi chia cho xác suất giữ.
@@ -278,7 +303,12 @@ Trong `regularize.py`, đọc cách thay đổi đầu vào hoặc nhãn ở t�
 @goal Phân biệt các định dạng số thực theo số bit mũ và mantissa
 @goal Biết vì sao BF16 an toàn hơn FP16
 ## Ví dụ mở đầu
-Số rất nhỏ có thể biến thành 0 khi đổi kiểu, trong khi số lớn có thể thành vô cực.
+Hai giá trị 10⁵ và 1,0001 cần lưu trên GPU. So hai kiểu FP16 và BF16 ở giới hạn lớn và độ mịn gần 1.
+
+- **Bước 1.** FP16 hữu hạn lớn nhất là 65.504, nên 10⁵ bị tràn. BF16 có miền số mũ đủ rộng để biểu diễn một giá trị gần 10⁵.
+- **Bước 2.** Gần 1, cả hai kiểu đều không phân biệt được 1,0001 với 1. FP16 có bước khoảng 0,000977, BF16 khoảng 0,0078125.
+
+**Kết quả.** BF16 giúp giảm tràn với số lớn nhưng ít mức biểu diễn gần 1 hơn FP16. Hai tính chất đến từ hai nhóm bit khác nhau.
 
 ## Thuật ngữ và cách áp dụng
 - Bit dấu quyết định âm dương, bit số mũ quyết định khoảng biểu diễn, bit phần trị quyết định độ mịn.
@@ -331,7 +361,12 @@ Trong `formats.py`, đọc thông tin giới hạn và độ chính xác của t
 @goal Hiểu phần nào chạy FP16, phần nào giữ FP32
 @goal Mô tả được dynamic loss scaling
 ## Ví dụ mở đầu
-Một gradient quá nhỏ để lưu ở FP16 có thể bị làm tròn về 0 trước khi bộ tối ưu dùng nó.
+Một gradient thật có độ lớn 10⁻⁸ và gần như mất khi lưu FP16. Giả sử scale S = 1024 và phép tính vẫn hữu hạn.
+
+- **Bước 1.** Nhân loss với S trước backward, nên gradient cũng nhân 1024 thành 1,024×10⁻⁵, đủ lớn để còn biểu diễn ở FP16 trên hệ thống hỗ trợ subnormal.
+- **Bước 2.** Unscale gradient trước khi clip hoặc cập nhật. Chia giá trị đã scale cho 1024 để khôi phục gần 10⁻⁸.
+
+**Kết quả.** Scale làm tín hiệu đi qua backward với ít underflow hơn. Nếu gradient scale tràn, bỏ lần cập nhật thay vì dùng số vô hạn.
 
 ## Thuật ngữ và cách áp dụng
 - Mixed precision trộn kiểu số theo phép toán.
@@ -386,7 +421,12 @@ Trong `loss_scaling.py`, lần từ gradient gốc đến bản đã scale và u
 @goal Tính effective batch size và chuẩn hoá loss đúng
 @goal Viết công thức clip theo chuẩn toàn cục
 ## Ví dụ mở đầu
-GPU chỉ chứa 4 mẫu một lần nhưng ta muốn ước lượng gradient từ 16 mẫu cho mỗi lần cập nhật.
+Hai microbatch bằng cỡ cho gradient trung bình lần lượt (3, 1) và (1, 3). Muốn cập nhật một lần với ngưỡng chuẩn 1.
+
+- **Bước 1.** Chia loss mỗi lượt cho 2. Sau cộng dồn, gradient bằng ((3+1)/2, (1+3)/2) = (2, 2).
+- **Bước 2.** Chuẩn L2 là √8 ≈ 2,828. Vì vượt 1, nhân cả hai phần tử với 1/√8 để giữ nguyên hướng.
+
+**Kết quả.** Gradient sau clip gần (0,707, 0,707), có chuẩn 1. Chỉ gọi optimizer.step sau khi hoàn tất cộng dồn và clip.
 
 ## Thuật ngữ và cách áp dụng
 - Tính 4 microbatch rồi cộng gradient trước optimizer.step.
@@ -431,7 +471,12 @@ Trong `accumulate.py`, đếm số lần backward rồi tìm nơi clip và cập
 @goal Hiểu activation chiếm VRAM khi train như thế nào
 @goal Tính đánh đổi của checkpointing
 ## Ví dụ mở đầu
-Một mạng giữ quá nhiều giá trị trung gian để tính gradient và hết VRAM. Ta có thể bỏ bớt một phần rồi tính lại.
+Bốn khối liên tiếp tạo bốn activation a₁…a₄. Giả sử mỗi activation cần 100 MB, bỏ qua vùng làm việc tạm.
+
+- **Bước 1.** Cách giữ hết lưu cả bốn đầu ra trong forward, tổng 400 MB. Nếu giữ các mốc a₂ và a₄, lượng giữ lại ở các mốc là 200 MB.
+- **Bước 2.** Khi backward cần a₃, chạy lại khối 3 từ a₂. Tương tự, a₁ được tính lại từ đầu vào đã giữ.
+
+**Kết quả.** Ví dụ tiết kiệm 200 MB activation lưu lâu, đổi lại thêm phép tính. Bộ nhớ cực đại thực còn phụ thuộc dữ liệu tạm khi tính lại.
 
 ## Thuật ngữ và cách áp dụng
 - Activation là kết quả trung gian của forward.
@@ -482,7 +527,12 @@ Trong `checkpoint.py`, xác định đoạn được bọc checkpoint. Đọc k�
 @goal Khoanh vùng nguồn NaN có hệ thống
 @goal Nhận biết dead neuron và gradient tắt
 ## Ví dụ mở đầu
-Loss thành NaN ở bước 40. Giá trị hỏng có thể xuất hiện trong một lớp trước khi lên đến loss.
+Ba điểm kiểm tra báo lần lượt đầu vào hữu hạn, đầu ra lớp 1 hữu hạn, đầu ra lớp 2 có NaN. Sau đó loss cũng NaN.
+
+- **Bước 1.** Khoanh vùng lớp 2 trước. Nếu lớp này có phép log(x), xem x ở ngay trước log, rồi thử nhỏ với x = −1 để xác nhận log thực không xác định.
+- **Bước 2.** Đối chiếu hành vi mong muốn. Nếu x là xác suất, tìm vì sao nó âm ở nguồn. Sau sửa chạy lại cùng mẫu và kiểm cả gradient.
+
+**Kết quả.** Loss NaN là hậu quả ở cuối đường tính. Điểm kiểm đầu tiên hỏng giúp tìm phép toán cần sửa.
 
 ## Thuật ngữ và cách áp dụng
 - Kiểm tra dữ liệu trước, sau đó theo dõi forward, loss và gradient.
@@ -536,7 +586,12 @@ Trong `find_nan.py`, đọc hàm gắn vào các lớp và điều kiện báo l
 @goal Đọc được underfit, overfit và lỗi dữ liệu từ đồ thị
 @goal Thiết kế ablation chỉ đổi một biến
 ## Ví dụ mở đầu
-Loss train tiếp tục giảm nhưng loss val tăng. Thêm ba thay đổi cùng lúc sẽ làm ta khó biết thay đổi nào giúp.
+Ba lần đo trên cùng tập val cho baseline 0,42, 0,43, 0,41 và bật dropout cho 0,38, 0,39, 0,40.
+
+- **Bước 1.** Tính trung bình baseline bằng 0,42 và nhánh dropout bằng 0,39. Chênh trung bình là 0,03 loss theo hướng cải thiện.
+- **Bước 2.** Đối chiếu cấu hình và seed giữa hai nhóm. Nếu cùng lúc đổi batch hoặc dữ liệu, tạo thêm lượt so riêng dropout để tránh nhập nhằng.
+
+**Kết quả.** Kết quả minh họa ủng hộ dropout trong ba lượt đo. Ghi cả độ dao động và số lượt khi báo cáo.
 
 ## Thuật ngữ và cách áp dụng
 - Validation là tập riêng dùng để theo dõi khả năng tổng quát hóa.
@@ -581,7 +636,12 @@ Trong `ablation.py`, so đúng những dòng chỉ khác một lựa chọn. Đ�
 @goal Liệt kê các nguồn ngẫu nhiên và khoá chúng
 @goal Lưu đủ thông tin để chạy lại
 ## Ví dụ mở đầu
-Hai người dùng cùng mã nhưng shuffle khác nhau và báo hai kết quả. Ta cần cách biết họ thực sự chạy gì.
+Dùng seed 7 cho hai lượt chạy trên cùng danh sách 10 mẫu. Lượt hai vô tình thêm một phép rút số trước khi shuffle.
+
+- **Bước 1.** Thiết lập seed khởi tạo cùng trạng thái. Lượt hai tiêu thụ thêm một giá trị nên bộ sinh ở trạng thái khác khi bắt đầu shuffle.
+- **Bước 2.** Đặt lại thứ tự lời gọi hoặc dùng bộ sinh riêng cho data loader. Ghi seed, split, phiên bản thư viện và config đi kèm run.
+
+**Kết quả.** Cùng số seed chỉ đảm bảo bắt đầu giống. Kết quả lặp lại còn phụ thuộc nơi và thứ tự dùng bộ sinh.
 
 ## Thuật ngữ và cách áp dụng
 - Seed là trạng thái khởi tạo bộ sinh số giả ngẫu nhiên.

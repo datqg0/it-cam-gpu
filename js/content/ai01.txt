@@ -3,7 +3,12 @@
 @goal Áp dụng quy tắc broadcasting và nhận ra lỗi broadcast ngầm
 @goal Nhẩm nhanh dung lượng bộ nhớ của tensor và của một mô hình
 ## Ví dụ mở đầu
-Ba dự đoán 1, 2, 3 trùng với ba nhãn nhưng chương trình lại báo MSE bằng 1,3333. Hãy kiểm kích thước hai mảng trước khi kết luận mô hình sai.
+Ba dự đoán và ba nhãn đều là 1, 2, 3. Dự đoán xếp thành cột (3, 1), còn nhãn là vector (3,). Ta muốn tính MSE, tức trung bình bình phương sai số.
+
+- **Bước 1.** Căn kích thước từ phải sang. Vector nhãn được coi là (1, 3), nên phép trừ ghép mỗi dự đoán với cả ba nhãn. Ba hàng sai số lần lượt là (0, −1, −2), (1, 0, −1) và (2, 1, 0).
+- **Bước 2.** Bình phương chín số rồi cộng được 12. `pred.squeeze(-1)` bỏ trục cuối dài 1, nên sau đó chỉ còn ba cặp tương ứng và cả ba hiệu đều bằng 0.
+
+**Kết quả.** Cách đầu in MSE = 12/9 ≈ 1,3333. Sau khi sửa shape, MSE = 0. Loss cao ban đầu đến từ việc ghép sai cặp.
 
 ## Thuật ngữ và cách áp dụng
 - Shape là độ dài từng trục, dtype là kiểu số.
@@ -94,7 +99,12 @@ Trong `broadcast.py`, theo dõi shape trước và sau squeeze. Sau khi bỏ tr�
 @goal Phân biệt chuẩn L1, L2, L∞ và biết khi nào dùng cosine
 @goal Giải thích vì sao vector ngẫu nhiên nhiều chiều gần như vuông góc
 ## Ví dụ mở đầu
-Hai truy vấn có vector (3, 4) và (4, 3). Ta muốn biết chúng có cùng hướng dù mỗi tọa độ khác nhau.
+Giả sử hai văn bản được biểu diễn bằng a = (3, 4) và b = (4, 3). Hãy đo chúng cùng hướng đến mức nào.
+
+- **Bước 1.** Tích vô hướng là tổng tích từng tọa độ, tức 3×4 + 4×3 = 24. Chuẩn L2 của mỗi vector là căn của 3² + 4², bằng 5.
+- **Bước 2.** Chia tích vô hướng cho tích độ dài để được cosine 24/(5×5) = 0,96. Nếu nhân riêng b với 2 thì tử số và mẫu số đều tăng gấp đôi.
+
+**Kết quả.** Hai vector gần cùng hướng. Cosine giữ nguyên khi chỉ đổi độ dài của b, còn tích vô hướng tăng từ 24 lên 48.
 
 ## Thuật ngữ và cách áp dụng
 - Nhân từng cặp tọa độ rồi cộng để được dot product 24.
@@ -167,7 +177,12 @@ Trong `cosine.py`, đọc bước chia từng hàng cho chuẩn rồi mới đ�
 @goal Biết xấp xỉ hạng thấp tốt nhất và đo phần năng lượng giữ lại
 @goal Tính được số tham số LoRA tiết kiệm
 ## Ví dụ mở đầu
-Một phép biến đổi kéo trục ngang gấp 5 và trục dọc gấp 1. Nếu chỉ giữ được một hướng, ta ưu tiên trục nào?
+Một ma trận kéo trục ngang gấp 5 và trục dọc gấp 1. Ta muốn giữ một hướng duy nhất để nén ma trận.
+
+- **Bước 1.** SVD cho hai giá trị suy biến 5 và 1. Giữ hướng có giá trị 5, rồi thay phần theo hướng còn lại bằng 0.
+- **Bước 2.** Tổng năng lượng theo chuẩn Frobenius bình phương là 5² + 1² = 26. Bản hạng 1 giữ 25, bỏ 1. Sai số Frobenius của bản nén là căn của 1.
+
+**Kết quả.** Bản hạng 1 giữ 25/26 ≈ 96,15% năng lượng. Tỷ lệ giữ năng lượng mô tả sai số ma trận, nên vẫn cần đo chất lượng nhiệm vụ nếu nén mô hình.
 
 ## Thuật ngữ và cách áp dụng
 - SVD tách ma trận thành đổi hệ trục, co giãn, rồi đổi hệ trục lần nữa.
@@ -235,7 +250,12 @@ Trong `svd.py`, xác định W, dãy S và phần cắt S[:r]. Tìm vị trí n�
 @goal Phân biệt JVP (forward mode) và VJP (reverse mode)
 @goal Suy ra gradient của lớp Linear mà không cần học thuộc
 ## Ví dụ mở đầu
-Một lớp nhận hai số và trả ba số. Ta cần biết mỗi đầu ra nhạy ra sao với từng đầu vào.
+Dùng hai đầu vào x₁, x₂ để tạo y₁ = 2x₁ + x₂, y₂ = x₂ và y₃ = x₁ + x₂. Chỉ cần đạo hàm của L = y₁ + 3y₃.
+
+- **Bước 1.** Jacobian có ba hàng (2, 1), (0, 1), (1, 1). Mỗi hàng liệt kê hai đạo hàm theo x₁ và x₂ của một đầu ra.
+- **Bước 2.** VJP dùng trọng số (1, 0, 3) để cộng các hàng. Theo x₁ được 2 + 3×1 = 5. Theo x₂ được 1 + 3×1 = 4.
+
+**Kết quả.** Gradient là (5, 4), dài bằng số đầu vào. Kiểm lại bằng cách thay y vào L để được 5x₁ + 4x₂.
 
 ## Thuật ngữ và cách áp dụng
 - Jacobian có một hàng mỗi đầu ra và một cột mỗi đầu vào.
@@ -299,7 +319,12 @@ Trong `vjp.py`, lần từ phép tính đầu ra đến lời gọi lấy gradie
 @goal Tự viết autograd vô hướng khoảng 30 dòng
 @goal Biết vì sao phải cộng dồn gradient và đi theo thứ tự topo
 ## Ví dụ mở đầu
-Tính y = x·x + x tại x = 3. Nếu x thay đổi, cả ba lần xuất hiện của x đều góp phần vào đạo hàm.
+Xét y = x·x + x với x = 3. Cùng một x được dùng ba lần nên cần theo dõi từng đường đóng góp.
+
+- **Bước 1.** Forward tính z = x·x = 9 rồi y = z + x = 12. Bắt đầu backward với đạo hàm của y theo chính y bằng 1.
+- **Bước 2.** Phép cộng chuyển 1 về z và 1 về x. Từ z, hai đầu vào của phép nhân đều là x, mỗi phía đóng góp 3. Cộng mọi phần vào cùng một biến x.
+
+**Kết quả.** Gradient là 1 + 3 + 3 = 7. Nếu gán đè thay cho cộng dồn, kết quả sẽ mất đóng góp từ một nhánh.
 
 ## Thuật ngữ và cách áp dụng
 - Đồ thị tính toán ghi lại phép toán và đầu vào của nó.
@@ -383,7 +408,12 @@ Trong `micro_autograd.py`, đọc thứ tự duyệt ngược và các lệnh c�
 @goal Tính softmax và log-softmax không bị tràn số
 @goal Nhớ gradient gọn của softmax + cross-entropy
 ## Ví dụ mở đầu
-Hai lớp nhận xác suất 0,9 và 0,1 cho nhãn đúng trong hai lần dự đoán. Lần tự tin sai phải chịu phạt nhiều hơn.
+Một bộ phân loại cho xác suất nhãn đúng là 0,9 ở ảnh A và 0,1 ở ảnh B. Hai ảnh sẽ đóng góp loss bao nhiêu?
+
+- **Bước 1.** Với nhãn đúng duy nhất, cross-entropy là âm log tự nhiên của xác suất nhãn đó. Áp dụng riêng cho A và B.
+- **Bước 2.** Tính −ln(0,9) ≈ 0,105 và −ln(0,1) ≈ 2,303. Nếu có logits lớn như (1000, 999), trừ 1000 trước khi tính softmax để lấy mũ của (0, −1).
+
+**Kết quả.** Ảnh B đóng góp loss lớn hơn vì mô hình đánh giá nhãn đúng rất thấp. Dịch toàn bộ logits cùng một lượng giữ nguyên xác suất softmax.
 
 ## Thuật ngữ và cách áp dụng
 - Cross-entropy lấy âm log của xác suất gán cho nhãn đúng.
@@ -443,7 +473,12 @@ Trong `stable_ce.py`, so cách lấy mũ trực tiếp với phép tính đã d�
 @goal Giải thích zigzag trên bài toán điều kiện kém
 @goal Viết cập nhật Momentum và Nesterov
 ## Ví dụ mở đầu
-Hãy tối ưu một hàm có lòng chảo dài và hẹp. Bước theo gradient có thể liên tục đổi hướng qua hai vách.
+Thử tối ưu L(x) = x² từ x = 4 với learning rate 0,1. Ta tính hai bước gradient descent bằng tay.
+
+- **Bước 1.** Gradient là 2x. Bước đầu, x mới = 4 − 0,1×8 = 3,2. Loss giảm từ 16 xuống 10,24.
+- **Bước 2.** Tính gradient lại tại x = 3,2 để được 6,4, rồi cập nhật x = 2,56. Với momentum, trạng thái vận tốc còn mang một phần hướng bước trước.
+
+**Kết quả.** Sau hai bước, loss ≈ 6,55. Việc tính lại gradient tại vị trí mới giúp phân biệt bước chuẩn với biến thể Nesterov nhìn trước.
 
 ## Thuật ngữ và cách áp dụng
 - Gradient chỉ hướng tăng nhanh nhất nên ta đi ngược nó.
@@ -504,7 +539,12 @@ Trong `momentum.py`, tìm nơi cập nhật vận tốc trước khi cập nhậ
 @goal Giải thích khác biệt giữa AdamW và Adam + L2
 @goal Biết nhóm tham số nào không nên weight decay
 ## Ví dụ mở đầu
-Một tham số thường có gradient cỡ 100, tham số kia chỉ cỡ 0,01. Dùng một hệ số bước cho cả hai dễ gây mất cân bằng.
+Một trọng số θ = 2 có gradient bằng 0. Đặt learning rate 0,1 và weight decay 0,05, các moment bắt đầu bằng 0.
+
+- **Bước 1.** Do gradient và trạng thái ban đầu bằng 0, bước cập nhật theo Adam không làm đổi θ.
+- **Bước 2.** AdamW vẫn co trọng số theo hệ số 1 − 0,1×0,05 = 0,995. Nhân hệ số này với θ hiện tại.
+
+**Kết quả.** Trọng số mới bằng 1,99. Ví dụ cô lập tác dụng của weight decay khỏi cập nhật theo gradient.
 
 ## Thuật ngữ và cách áp dụng
 - Adam giữ trung bình trượt m của gradient và v của bình phương gradient.
@@ -572,7 +612,12 @@ Trong `adamw.py`, phân biệt dòng cập nhật theo gradient với dòng co t
 @goal Viết công thức warmup + cosine và WSD
 @goal Chọn lịch phù hợp khi chưa biết trước tổng số bước
 ## Ví dụ mở đầu
-Bạn định huấn luyện 100 bước. Những bước đầu hệ thống còn chưa ổn định, những bước cuối cần tinh chỉnh nhẹ.
+Một lịch 100 bước tăng tuyến tính trong bước 0–10 đến 0,001. Từ bước 10–100, lịch cosine giảm về 0.
+
+- **Bước 1.** Tại bước 5, tiến độ warmup là 5/10 nên learning rate bằng 0,0005. Tại bước 10 đạt 0,001.
+- **Bước 2.** Tại bước 55, tiến độ phần giảm là (55−10)/90 = 0,5. Vì cos(π/2) = 0, giá trị còn một nửa của mức đỉnh.
+
+**Kết quả.** Bước 5 và 55 cùng bằng 0,0005 nhưng nằm ở hai giai đoạn khác nhau. WSD sẽ thêm đoạn giữ mức đỉnh trước khi giảm.
 
 ## Thuật ngữ và cách áp dụng
 - Warmup tăng learning rate dần đến mức đích.
@@ -628,7 +673,12 @@ Trong `schedule.py`, đánh dấu ranh giới warmup và điểm cuối. Đọc 
 @goal Ước lượng trị riêng lớn nhất mà không dựng Hessian
 @goal Hiểu giả thuyết cực tiểu phẳng và giới hạn của nó
 ## Ví dụ mở đầu
-Gần đáy một thung lũng, dịch sang ngang một chút có thể làm loss tăng mạnh hơn dịch dọc.
+Xét L(x, y) = x² + 9y² tại gốc tọa độ. Dịch 0,1 đơn vị theo x hoặc theo y để so độ cong.
+
+- **Bước 1.** Theo x, loss tăng 0,1² = 0,01. Theo y, loss tăng 9×0,1² = 0,09. Gradient tại gốc đều bằng 0.
+- **Bước 2.** Hessian là ma trận chéo có hai giá trị 2 và 18. Thay hướng dịch vào số hạng bậc hai để thấy hệ số 1/2 chuyển chúng về 1 và 9.
+
+**Kết quả.** Trục y cong gấp 9 lần trục x trong ví dụ. Hướng cong lớn có thể giới hạn cỡ bước ổn định.
 
 ## Thuật ngữ và cách áp dụng
 - Hessian gom các đạo hàm bậc hai.
@@ -689,7 +739,12 @@ Trong `power_iteration.py`, tìm bước nhân Hessian với vector rồi chuẩ
 @goal Thấy weight decay như prior Gauss trong MAP
 @goal Đo hiệu chuẩn bằng ECE và sửa bằng temperature scaling
 ## Ví dụ mở đầu
-Trong 100 dự báo được gán mức tin cậy 80%, ta muốn khoảng 80 dự báo đúng.
+Trong 100 lượt được mô hình dự báo ở mức tin cậy 80%, chỉ có 65 dự báo đúng. Nhóm này có hiệu chuẩn tốt không?
+
+- **Bước 1.** Tần suất đúng quan sát được là 65/100 = 65%. Chênh với tin cậy là 80% − 65% = 15 điểm phần trăm.
+- **Bước 2.** Nếu nhóm chiếm 100 trong 500 lượt, phần đóng góp của nó vào ECE là (100/500)×0,15 = 0,03. Còn phải cộng phần của các nhóm khác.
+
+**Kết quả.** Trong nhóm này mô hình quá tự tin. ECE chưa thể kết luận toàn bộ chỉ từ một khoảng tin cậy.
 
 ## Thuật ngữ và cách áp dụng
 - Bayes lấy likelihood nhân prior rồi chia hệ số chuẩn hóa để ra posterior.
@@ -752,7 +807,12 @@ Trong `calibration.py`, xác định nơi chia nhóm theo độ tin cậy và so
 @goal Chọn bước h hợp lý
 @goal Đánh giá bằng sai số tương đối
 ## Ví dụ mở đầu
-Với f(x) = x² tại x = 3, công thức đạo hàm cho 6. Ta có thể kiểm độc lập bằng hai lần tính hàm.
+Cần kiểm đạo hàm của f(x) = x² tại x = 3. Chọn h = 0,01 để tính sai phân trung tâm.
+
+- **Bước 1.** Tính f(3,01) = 9,0601 và f(2,99) = 8,9401. Lấy hiệu bằng 0,1200.
+- **Bước 2.** Chia hiệu cho 2h = 0,02, được 6. Đạo hàm giải tích 2x tại x = 3 cũng cho 6.
+
+**Kết quả.** Hai kết quả khớp trong ví dụ. Khi kiểm hàm phức tạp, thử vài h vì làm tròn số thực có thể làm h quá nhỏ kém chính xác.
 
 ## Thuật ngữ và cách áp dụng
 - Sai phân trung tâm lấy f(3+h) trừ f(3−h), rồi chia 2h.
