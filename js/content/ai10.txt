@@ -1,6 +1,13 @@
 === 1
 @goal Chọn workflow hay agent có lý do
 @goal Ước lượng độ tin cậy theo số bước
+## Ví dụ mở đầu
+Tra đơn chỉ cần một chuỗi cố định, nhưng xử lý đơn thiếu dữ liệu có thể phải hỏi lại hoặc chọn nhánh.
+
+## Thuật ngữ và cách áp dụng
+- Workflow dùng bước đã định nghĩa, agent có thể chọn bước tiếp theo theo kết quả.
+- Nếu nhiều bước đều phải đúng, xác suất toàn luồng phụ thuộc tích các xác suất có điều kiện.
+
 ## Hai cách điều khiển
 !fig compare | Ai quyết định bước tiếp theo?
 # Workflow
@@ -36,9 +43,19 @@ Bắt đầu bằng một lời gọi LLM. Chưa đủ thì chuỗi cố định
 ?? Việc "trích 5 trường từ hoá đơn" nên dùng gì?
 => Workflow: các bước cố định.
 
+## Đọc code và kết quả
+Trong `chain.py`, theo cách ước lượng xác suất qua từng bước. So số bước tăng với độ tin cậy kết quả cuối.
+
 === 2
 @goal Ép đầu ra đúng cú pháp
 @goal Hiểu mask logits theo trạng thái
+## Ví dụ mở đầu
+Ứng dụng cần nhận JSON có trường mã đơn và trạng thái. Một câu trả lời lịch sự không giúp chương trình đọc được trường.
+
+## Thuật ngữ và cách áp dụng
+- Constrained decoding giới hạn token theo cú pháp, schema mô tả kiểu và trường.
+- Sau khi parse, kiểm ngữ nghĩa như mã đơn tồn tại trong hệ thống.
+
 ## Ý tưởng
 Ở mỗi bước sinh, đặt $-\infty$ cho mọi token làm đầu ra **không còn hợp lệ**:
 $$ p(t) \propto \begin{cases} e^{z_t} & t\in V_{\text{hợp lệ}}(s) \\ 0 & \text{ngược lại}\end{cases} $$
@@ -85,9 +102,19 @@ ok | sai giá trị | hỏng cú pháp
 ?? Vì sao vẫn cần validate khi đã ràng buộc giải mã?
 => Ràng buộc nghiệp vụ (số dương, mã tồn tại) không nằm trong ngữ pháp.
 
+## Đọc code và kết quả
+Trong `constrained.py` và `validate.py`, tách kiểm cú pháp khỏi kiểm dữ liệu. Đọc từng trường hợp bị từ chối để biết lỗi ở lớp nào.
+
 === 3
 @goal Viết mô tả công cụ rõ ràng
 @goal Tránh hai công cụ chồng nghĩa
+## Ví dụ mở đầu
+Công cụ tra số lượng nhận mã sản phẩm, không nhận tên tự do. Schema phải nói rõ điều này cho cả mô hình và backend.
+
+## Thuật ngữ và cách áp dụng
+- Tool schema nêu tên, mục đích và đối số.
+- Tách lỗi do tham số khỏi lỗi dịch vụ để quyết định yêu cầu nhập lại hay thử lại.
+
 ## Schema là giao diện cho model
 Model chỉ biết công cụ qua **tên, mô tả, tham số**.
 ~~~json tool.json
@@ -137,9 +164,19 @@ print(search_orders("ORD-12345"))
 ?? Vì sao thông báo lỗi nên nói cách sửa?
 => Model đọc nó và tự sửa lời gọi ở bước sau.
 
+## Đọc code và kết quả
+Đọc `tool.json` rồi theo nhánh lỗi trong `tool_error.py`. Xem thông tin nào được trả giúp sửa tham số mà không lộ chi tiết nội bộ.
+
 === 4
 @goal Viết vòng lặp ReAct
 @goal Đặt điều kiện dừng nhiều lớp
+## Ví dụ mở đầu
+Trợ lý tra chuyến bay nhưng kết quả trống. Nó cần điều chỉnh câu hỏi hoặc dừng, thay vì lặp cùng một truy vấn.
+
+## Thuật ngữ và cách áp dụng
+- Vòng agent có quan sát, chọn hành động, nhận kết quả và cập nhật trạng thái.
+- Giới hạn số bước và dừng khi đã đủ bằng chứng hoặc hết ngân sách.
+
 ## Nghĩ – làm – quan sát
 !fig cycle | Vòng ReAct
 suy nghĩ: cần gì tiếp?
@@ -184,9 +221,20 @@ Kết quả là 5
 ?? Hết số bước thì nên trả về gì?
 => Trạng thái thật: làm được gì, còn thiếu gì; không bịa là đã xong.
 
+## Đọc code và kết quả
+Trong `react.py`, lần trạng thái sau một lời gọi. Tìm điều kiện kết thúc khi thành công và khi hết số bước.
+
 === 5
 @goal Tách lập kế hoạch khỏi thực thi
 @goal Dùng phản hồi để sửa hướng
+## Ví dụ mở đầu
+Một quy trình tìm ba tài liệu rồi viết tóm tắt. Tài liệu thứ hai không đọc được, nên cần sửa riêng bước ấy.
+
+## Thuật ngữ và cách áp dụng
+- Plan-and-Execute chia mục tiêu thành bước và chạy theo kế hoạch.
+- Reflexion dùng phản hồi từ kết quả để sửa lần thử.
+- Giữ điều kiện dừng và ghi thay đổi.
+
 ## Plan-and-Execute
 !fig flow | Lập kế hoạch trước, chỉnh khi cần
 planner: chia việc thành các bước
@@ -221,9 +269,20 @@ Phản hồi có ích nhất khi đến từ **tín hiệu ngoài**: test, trìn
 ?? Khi nào không cần planner?
 => Việc ngắn, một hai bước: kế hoạch chỉ tốn thêm lượt gọi.
 
+## Đọc code và kết quả
+Trong `reflexion.py`, đọc kết quả lần đầu và phản hồi đưa vào lần sau. Xem bước nào thật sự đổi trước khi so kết quả.
+
 === 6
 @goal Mô hình hoá agent thành đồ thị trạng thái
 @goal Khôi phục mà không làm lại hành động
+## Ví dụ mở đầu
+Job có hai bước và bị ngắt sau bước đầu. Khi chạy tiếp, không được tạo lại bản ghi đã tạo.
+
+## Thuật ngữ và cách áp dụng
+- State graph lưu trạng thái và cạnh chuyển.
+- Checkpoint ghi mốc phục hồi.
+- Idempotency dùng khóa ổn định để chạy lại thao tác mà không lặp hiệu ứng.
+
 ## State graph
 Mỗi nút đọc và ghi một **state** chung; cạnh quyết định đi đâu.
 !fig flow | Đồ thị xử lý yêu cầu hoàn tiền
@@ -260,9 +319,20 @@ số lần hoàn: 1
 ?? Nên lưu checkpoint trước hay sau hành động nguy hiểm?
 => Cả hai: trước để biết định làm gì (kèm khoá), sau để biết đã xong.
 
+## Đọc code và kết quả
+Trong `checkpoint.py`, theo dữ liệu được ghi và nhánh bỏ qua bước đã xong. Đọc đầu ra xem tác vụ tiếp tục từ đâu.
+
 === 7
 @goal Quản lý cửa sổ ngữ cảnh
 @goal Thiết kế bộ nhớ dài hạn
+## Ví dụ mở đầu
+Một cuộc chat dài chứa ngân sách khách hàng ở đầu và nhiều lời chào ở giữa. Khi nén, cần giữ ngân sách.
+
+## Thuật ngữ và cách áp dụng
+- Bộ nhớ ngắn hạn nằm trong ngữ cảnh hiện tại.
+- Bộ nhớ dài hạn được lưu và truy xuất riêng.
+- Tóm tắt có thể mất chi tiết, nên giữ các sự kiện và nguồn quan trọng.
+
 ## Hai loại nhớ
 !fig compare | Trong phiên và giữa các phiên
 # Ngắn hạn
@@ -300,9 +370,20 @@ $$ \text{chi phí} \approx \sum_{t=1}^{n} \text{độ dài ngữ cảnh}_t \;\Ri
 ?? Tóm tắt làm mất gì?
 => Chi tiết chính xác (số, tên, ràng buộc). Ghi những thứ đó riêng.
 
+## Đọc code và kết quả
+Trong `compact.py`, đối chiếu nội dung trước và sau nén. Kiểm xem trường quyết định hành động còn hiện diện.
+
 === 8
 @goal Hiểu client, server và ba loại năng lực
 @goal Biết MCP giải quyết bài toán gì
+## Ví dụ mở đầu
+Ba ứng dụng đều cần dùng hai dịch vụ nội bộ. Viết sáu kết nối riêng sẽ khó giữ đồng bộ.
+
+## Thuật ngữ và cách áp dụng
+- MCP chuẩn hóa cách client khám phá và gọi công cụ từ server.
+- Host quản lý phiên và quyền.
+- Tách interface giao tiếp khỏi việc cấp quyền thực tế.
+
 ## Bài toán N × M
 $M$ ứng dụng nối $N$ công cụ cần $M\times N$ bộ kết nối. Một giao thức chung cần $M+N$.
 ~~~py nm.py
@@ -332,9 +413,19 @@ MCP server :: tools, resources, prompts
 ?? Client biết server có công cụ nào bằng cách nào?
 => Gọi `tools/list` sau khi bắt tay khởi tạo.
 
+## Đọc code và kết quả
+Trong `nm.py`, so số kết nối khi dùng giao diện chung. Đọc `call.json` để phân biệt tên công cụ, đối số và mã yêu cầu.
+
 === 9
 @goal So sánh supervisor và handoff
 @goal Tính chi phí token
+## Ví dụ mở đầu
+Một người phụ trách có thể tự xử lý, hoặc giao một bước cho chuyên gia khác. Phương án phối hợp tăng chi phí trao đổi.
+
+## Thuật ngữ và cách áp dụng
+- Supervisor chia việc, mạng ngang chuyển quyền giữa các vai trò.
+- Ước lượng số lượt nhân chi phí mỗi lượt và tính cả lỗi do bàn giao sai.
+
 ## Hai mẫu
 !fig compare | Ai giữ cuộc trò chuyện
 # Supervisor
@@ -365,9 +456,20 @@ Khi các phần phụ thuộc nhau chặt, một agent thường tốt hơn vì 
 ?? Lợi ích lớn nhất của worker song song?
 => Giảm thời gian chờ và cô lập ngữ cảnh, đổi lại tốn token hơn.
 
+## Đọc code và kết quả
+Trong `cost.py`, đổi số agent và số lượt để đọc chi phí thay đổi. So với đường cơ sở một agent trên cùng nhiệm vụ.
+
 === 10
 @goal Liệt kê lớp cô lập cần có
 @goal Áp dụng quyền tối thiểu
+## Ví dụ mở đầu
+Một đoạn mã phân tích bảng có thể treo hoặc xin mở tệp ngoài thư mục làm việc. Hệ thống cần giới hạn tài nguyên và phạm vi tệp.
+
+## Thuật ngữ và cách áp dụng
+- Sandbox cô lập quyền, thời gian và tài nguyên.
+- Chuẩn hóa đường dẫn rồi kiểm nó thuộc thư mục được cấp.
+- Coi mã sinh ra là dữ liệu chưa tin cậy.
+
 ## Coi code sinh ra là không tin cậy
 !fig flow | Nhiều lớp, lớp này hỏng còn lớp khác
 container hoặc microVM dùng một lần
@@ -410,9 +512,19 @@ sub/b.csv        cho phép
 ?? Vì sao chặn mạng quan trọng?
 => Không có đường ra thì dữ liệu khó bị tuồn ra ngoài dù code độc.
 
+## Đọc code và kết quả
+Trong `timeout.py`, nhận biết kết quả khi hết thời gian. Trong `safe_path.py`, kiểm phép so thư mục gốc thực chất thay vì so chuỗi bề mặt.
+
 === 11
 @goal Phân loại hành động theo rủi ro
 @goal Thiết kế màn hình duyệt
+## Ví dụ mở đầu
+Đọc hóa đơn và gửi tiền là hai hành động có hậu quả khác nhau. Chỉ hành động sau cần cổng phê duyệt mạnh hơn.
+
+## Thuật ngữ và cách áp dụng
+- Chia hành động theo mức ảnh hưởng và khả năng hoàn tác.
+- Kiểm chính sách ngoài mô hình, cho người duyệt thấy đối tượng và tác động trước khi đồng ý.
+
 ## Mức rủi ro
 !fig matrix | Cần duyệt (1) theo mức ảnh hưởng và khả năng hoàn tác
 @cols hoàn_tác_được|không_hoàn_tác
@@ -448,9 +560,19 @@ discount     → hỏi người
 ?? Vì sao luật duyệt nên nằm trong code chứ không trong prompt?
 => Prompt có thể bị bỏ qua hoặc bị chèn lệnh; code thì không.
 
+## Đọc code và kết quả
+Trong `policy.py`, lần mức rủi ro qua các nhánh cho phép, yêu cầu duyệt hoặc từ chối. Kiểm giá trị mặc định của trường hợp chưa biết.
+
 === 12
 @goal Ghi trace đủ để tái hiện
 @goal Phát hiện vòng lặp
+## Ví dụ mở đầu
+Một agent gọi lại cùng công cụ năm lần với cùng tham số. Trace giúp thấy vòng lặp mà câu trả lời cuối không giải thích được.
+
+## Thuật ngữ và cách áp dụng
+- Trace gom một phiên, span ghi một bước.
+- Giữ mã liên kết và đếm các hành động lặp, đồng thời phân biệt lặp vô ích với gửi lại do lỗi tạm.
+
 ## Trace
 Mỗi bước là một **span**: đầu vào, đầu ra, công cụ, token, thời gian, lỗi.
 !fig gantt | Một phiên: hai lần gọi công cụ giống hệt là dấu hiệu lặp
@@ -480,3 +602,6 @@ nghi lặp: ('search', 'giá A') 4 lần
 !! Trace chứa dữ liệu nhạy cảm: che PII trước khi lưu.
 ?? Hai lời gọi khác khoảng trắng có nên coi là giống?
 => Nên chuẩn hoá tham số trước khi so, như ví dụ.
+
+## Đọc code và kết quả
+Trong `loop_detect.py`, đọc khóa dùng để nhận dạng lời gọi lặp. Xem kết quả phát hiện và điều kiện ngưỡng dừng.

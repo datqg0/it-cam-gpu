@@ -368,7 +368,7 @@ export function renderLessonView(modId, num) {
     `<a href="javascript:void(0)" data-scroll-to="${sec.id}" class="${idx === 0 ? 'dang' : ''}">${escapeHtml(sec.heading)}</a>`
   ).join('');
 
-  const sectionsHtml = sections.map((sec) => {
+  const [openingHtml = '', ...sectionsHtml] = sections.map((sec) => {
     if (sec.html !== undefined) return `<section id="${sec.id}"><h2>${escapeHtml(sec.heading)}</h2>${sec.html}</section>`;
     const bodyHtml = (sec.body || []).map((p) => `<p>${p}</p>`).join('');
     const bulletsHtml = sec.bullets
@@ -383,7 +383,7 @@ export function renderLessonView(modId, num) {
     const codeHtml = sec.code ? renderCodeBlock(sec.code) : '';
 
     return `<section id="${sec.id}"><h2>${escapeHtml(sec.heading)}</h2>${bodyHtml}${bulletsHtml}${formulaHtml}${tableHtml}${codeHtml}</section>`;
-  }).join('');
+  });
 
   const extHtml = (extensions || []).map((e) => `
     <details>
@@ -429,12 +429,14 @@ export function renderLessonView(modId, num) {
           </div>
         </div>
 
+        ${openingHtml}
+
         <div class="hop-ket-qua">
           <h3>Học xong bạn sẽ</h3>
           <ul>${outcomes.map((o) => `<li><span>${escapeHtml(o)}</span></li>`).join('')}</ul>
         </div>
 
-        ${sectionsHtml}
+        ${sectionsHtml.join('')}
 
         <div class="keu-goi-luyen">
           <div>

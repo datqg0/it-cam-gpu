@@ -1,6 +1,13 @@
 === 1
 @goal Hiểu vòng đời dữ liệu của một dự án AI
 @goal Biết khi nào sửa dữ liệu đáng hơn đổi model
+## Ví dụ mở đầu
+Model đạt 95% nhưng hay sai vào ban đêm. Thêm ảnh ban đêm đáng thử hơn tăng dữ liệu chung.
+
+## Thuật ngữ và cách áp dụng
+- Data-centric AI cải thiện dữ liệu theo lát cắt và chu kỳ lỗi.
+- Đi từ thu thập, gán nhãn, kiểm, phát hành đến phản hồi.
+
 ## Vòng đời
 !fig cycle | Dữ liệu không làm một lần rồi thôi
 xác định bài toán
@@ -35,9 +42,20 @@ Lát "ban đêm" lỗi cao và ít dữ liệu train: thu thêm ở đó thườ
 ?? Vì sao accuracy chung 90% vẫn có thể là sản phẩm không dùng được?
 => Một lát quan trọng (ví dụ ban đêm) có thể sai rất nhiều mà bị số chung che đi.
 
+## Đọc code và kết quả
+Trong `slices.py`, so kích thước và điểm của từng nhóm. Chọn nhóm cần xem nhãn dựa trên lỗi và tác động thực tế.
+
 === 2
 @goal Chọn mẫu đại diện cho môi trường thật
 @goal Chia train, validation, test không rò rỉ
+## Ví dụ mở đầu
+Một bệnh nhân có nhiều ảnh. Nếu chia từng ảnh ngẫu nhiên, cùng bệnh nhân có thể xuất hiện ở train và test.
+
+## Thuật ngữ và cách áp dụng
+- Lấy mẫu phân tầng giữ tỷ trọng nhóm.
+- Chia theo group giữ các bản liên quan cùng một tập.
+- Chọn đơn vị nhóm theo cách sẽ dùng sản phẩm.
+
 ## Bắt đầu từ nơi sẽ dùng
 Liệt kê điều kiện thật: thiết bị, ánh sáng, người dùng, mùa, vùng. Mỗi chiều là một cột metadata, lưu **ngay lúc thu**.
 ## Lấy mẫu phân tầng
@@ -87,9 +105,19 @@ cam06 → train
 ?? Dữ liệu y tế có nhiều ảnh mỗi bệnh nhân thì chia theo gì?
 => Theo bệnh nhân, để không có người nào xuất hiện ở cả hai tập.
 
+## Đọc code và kết quả
+Trong `stratify.py`, đọc số mẫu theo tầng. Trong `group_split.py`, kiểm giao ID nhóm giữa hai tập bằng rỗng.
+
 === 3
 @goal Thiết kế bộ lớp rõ ràng, không chồng lấn
 @goal Viết guideline để hai người gán ra cùng kết quả
+## Ví dụ mở đầu
+Hai người gán nhãn chưa thống nhất về việc xếp xe tải nhỏ vào lớp nào. Cần sửa hướng dẫn cho ca ranh giới.
+
+## Thuật ngữ và cách áp dụng
+- Taxonomy là bộ nhãn và quan hệ.
+- Guideline nêu điều kiện, ví dụ đúng, đối ví dụ và cách xử lý mơ hồ.
+
 ## Taxonomy
 Bộ lớp tốt: mỗi vật thuộc **đúng một** lớp, có lớp cho phần còn lại, và mức chi tiết đủ cho quyết định nghiệp vụ.
 !fig flow | Ví dụ cây lớp phương tiện
@@ -125,9 +153,20 @@ Mỗi lớp nên có ảnh ví dụ đúng và **sai**. Guideline có phiên b�
 ?? Người gán hỏi một ca chưa có trong guideline thì làm gì?
 => Chốt quy ước, ghi vào guideline kèm ảnh, báo cả nhóm và rà lại các ảnh đã gán theo cách khác.
 
+## Đọc code và kết quả
+Đọc `guideline.yaml` như một hợp đồng. Trong `lint_rules.py`, xem điều kiện máy kiểm và giữ người duyệt cho điểm về ngữ nghĩa.
+
 === 4
 @goal Chọn đúng kiểu nhãn cho bài toán
 @goal Chuyển đổi giữa định dạng COCO và YOLO
+## Ví dụ mở đầu
+Hộp ảnh viết từ góc trái và độ rộng, nhưng công cụ đích muốn tọa độ tâm chuẩn hóa. Cần đổi đúng hệ.
+
+## Thuật ngữ và cách áp dụng
+- Xác định gốc, thứ tự trục và đơn vị.
+- Lấy tâm bằng tọa độ đầu cộng nửa chiều dài, rồi chia cho chiều ảnh.
+- Video có thể nội suy giữa keyframe.
+
 ## Các kiểu nhãn
 | Kiểu | Dùng cho | Công sức tương đối |
 | nhãn ảnh | phân loại | thấp |
@@ -181,9 +220,20 @@ kiểm không đổi ID sau che khuất
 ?? Vật chuyển động cong thì nội suy tuyến tính sai ở đâu, sửa thế nào?
 => Sai ở giữa hai mốc; thêm keyframe tại chỗ đổi hướng.
 
+## Đọc code và kết quả
+Trong `convert.py`, kiểm từ điểm góc sang tâm rồi chuyển ngược để đối chiếu. Trong `interpolate.py`, đối chiếu khung giữa với hai mốc.
+
 === 5
 @goal Tính Cohen's κ và hiểu vì sao hơn tỉ lệ trùng
 @goal Đo đồng thuận cho hộp và mask
+## Ví dụ mở đầu
+Hai người đồng ý trên 90% điểm vì hầu hết điểm đều thuộc lớp nền. Độ đồng thuận thô có thể bỏ qua ca khó.
+
+## Thuật ngữ và cách áp dụng
+- Kappa điều chỉnh đồng thuận kỳ vọng.
+- Với hộp hay mask, IoU đo kích thước phần giao so với hợp.
+- Tách sai lớp và lệch vị trí.
+
 ## Trùng nhau chưa đủ
 Nếu 90% ảnh là "bình thường", hai người đoán bừa cũng trùng rất nhiều. Kappa trừ đi phần trùng do may rủi:
 $$ \kappa = \frac{p_o - p_e}{1 - p_e}, \qquad p_e = \sum_k p_{A,k}\,p_{B,k} $$
@@ -225,9 +275,19 @@ Nhiều người hơn hai hoặc có ô trống thì dùng Fleiss' kappa hoặc 
 ?? $p_o = p_e$ thì kappa bằng bao nhiêu và nghĩa là gì?
 => Bằng 0: đồng thuận không hơn ngẫu nhiên.
 
+## Đọc code và kết quả
+Trong `kappa.py`, đọc bảng đếm, phần đồng thuận thật và phần kỳ vọng. Kiểm thêm theo lớp khi có mất cân bằng.
+
 === 6
 @goal Dùng gold set để đo người gán
 @goal Quyết định Release, Hold hay Rework bằng số liệu
+## Ví dụ mở đầu
+Một nhóm giao 1.000 ảnh. Kiểm 20 ảnh đều đúng không đủ để khẳng định tỷ lệ lỗi rất thấp.
+
+## Thuật ngữ và cách áp dụng
+- Gold set là mẫu chuẩn kiểm người hoặc quy trình.
+- Lấy mẫu kiểm chất lượng rồi ước lượng tỷ lệ cùng khoảng Wilson, rộng hơn khi lấy ít.
+
 ## Gold set
 Một tập nhỏ đã được người giỏi gán và đối chiếu kỹ. Trộn lẫn vào việc hằng ngày để đo chất lượng mà người gán không biết ảnh nào.
 ## Kiểm mẫu
@@ -267,9 +327,19 @@ lỗi có hệ thống → Rework || chưa đủ chắc → Hold, kiểm thêm
 ?? Kiểm 30 mẫu không thấy lỗi, có kết luận lỗi bằng 0 không?
 => Không; với n = 30 cận trên 95% vẫn khoảng 11%.
 
+## Đọc code và kết quả
+Trong `wilson.py`, giữ số lỗi bằng 0 rồi so hai cỡ mẫu. Đọc cận trên của tỷ lệ lỗi, không chỉ tỷ lệ quan sát.
+
 === 7
 @goal Viết các luật kiểm nhãn chạy tự động
 @goal Đưa cổng chất lượng vào pipeline
+## Ví dụ mở đầu
+Máy biết hộp bị vẽ ra ngoài ảnh, nhưng cần người biết hộp đó có đúng vật thể.
+
+## Thuật ngữ và cách áp dụng
+- Auto-QC kiểm định dạng, phạm vi và tính nhất quán.
+- Người duyệt kiểm nghĩa và xử lý bất đồng, sau đó dùng lỗi điển hình để sửa guideline.
+
 ## Máy kiểm luật, người kiểm nghĩa
 Lỗi có quy tắc rõ (hộp ra ngoài ảnh, lớp không tồn tại, trùng lặp) để máy bắt. Việc đúng sai về ý nghĩa vẫn cần người.
 ~~~py autoqc.py
@@ -317,9 +387,19 @@ $$ \text{tỉ lệ cảnh báo} = \frac{\text{ảnh còn cảnh báo, kể cả 
 ?? Vì sao ảnh chưa được xem vẫn tính vào tỉ lệ cảnh báo?
 => Để không thể "qua cổng" chỉ vì thiếu ngân sách review.
 
+## Đọc code và kết quả
+Trong `autoqc.py`, lần điều kiện nào bắt lỗi kỹ thuật. Đối chiếu mã thoát trong `exit-codes.txt` để biết job nên báo gì.
+
 === 8
 @goal Dùng model để gán nháp và đo lợi ích thật
 @goal Tránh automation bias khi review
+## Ví dụ mở đầu
+Mô hình gợi ý nhãn từ đầu giúp nhanh hơn, nhưng người gán dễ giữ nhãn sai vì tin gợi ý.
+
+## Thuật ngữ và cách áp dụng
+- Pre-label đưa dự đoán làm bản nháp.
+- Dùng phần ca gán độc lập để đo automation bias, so thời gian và sai sót.
+
 ## Pre-label
 Model (detector, SAM) đề xuất, người duyệt sửa. Lợi khi sửa nhanh hơn vẽ mới.
 $$ t = t_{\text{xem}} + p_{\text{sửa}}\, t_{\text{sửa}} + p_{\text{thiếu}}\, t_{\text{vẽ}} $$
@@ -354,9 +434,20 @@ Người duyệt dễ bấm "đồng ý" cho gợi ý trông hợp lý, nhất l
 ?? Vì sao cần lưu nguồn gốc nhãn?
 => Để lọc, kiểm lại hoặc gỡ riêng phần do một phiên bản model tạo ra khi nó sai.
 
+## Đọc code và kết quả
+Trong `prelabel.py`, đọc cách chia ca và so hai nhánh. Nâng năng suất chỉ có ý nghĩa khi chất lượng đạt tiêu chí.
+
 === 9
 @goal Tìm mẫu nghi nhãn sai
 @goal Chọn mẫu đáng gán nhất bằng active learning
+## Ví dụ mở đầu
+Một mẫu trong tập được gán “mèo” nhưng các dự đoán nhất quán nghiêng về “chó”. Nên gửi mẫu ấy cho người kiểm.
+
+## Thuật ngữ và cách áp dụng
+- Label error là nhãn đề xuất sai.
+- Active learning ưu tiên ca có giá trị học, dùng entropy hoặc đa dạng như tín hiệu.
+- Đừng coi độ tự tin là nhãn chuẩn.
+
 ## Nhãn sai
 Dự đoán ngoài mẫu (cross-validation) mà rất tự tin **khác** nhãn thì đáng xem lại.
 $$ \text{nghi ngờ}_i = 1 - \hat p_i(y_i) $$
@@ -398,9 +489,20 @@ Chỉ chọn theo độ khó sẽ lấy về nhiều ảnh gần giống nhau ho
 ?? Tập test có nên lấy từ các mẫu active learning chọn không?
 => Không; chúng thiên về ca khó, test phải đại diện cho phân bố thật.
 
+## Đọc code và kết quả
+Trong `label_errors.py`, lần điều kiện gắn cờ. Trong `entropy.py`, đối chiếu ca có xác suất sát nhau với ca rất tự tin.
+
 === 10
 @goal Biết dữ liệu tổng hợp giúp và hại ở đâu
 @goal Đo domain gap giữa nguồn và đích
+## Ví dụ mở đầu
+Ảnh tổng hợp bổ sung ca mưa, nhưng màu và nhiễu khác camera thật. Khoảng cách này có thể làm model kém khi triển khai.
+
+## Thuật ngữ và cách áp dụng
+- Synthetic data sinh mẫu có kiểm soát.
+- Domain gap là chênh giữa phân bố sinh và thật.
+- Đo trên tập thật và theo từng điều kiện.
+
 ## Ba nguồn bổ sung
 | Nguồn | Hợp khi | Rủi ro |
 | augmentation | thiếu biến thiên ánh sáng, góc | tạo ảnh phi thực tế |
@@ -436,9 +538,19 @@ cùng cấu hình, nhiều seed → so khoảng dao động
 ?? Chênh 0,5 điểm mAP giữa A và B trong khi hai seed chênh 1 điểm thì kết luận gì?
 => Chưa kết luận được; khác biệt nằm trong nhiễu.
 
+## Đọc code và kết quả
+Trong `domain_gap.py`, so các nguồn trên cùng tập kiểm. Theo dõi phần cải thiện ở ca hiếm và phần sụt ở ca thường.
+
 === 11
 @goal Viết data contract cho một nguồn dữ liệu
 @goal Phát hiện drift bằng PSI
+## Ví dụ mở đầu
+Một cột trước đây tính tiền theo đồng, nay theo nghìn đồng. Schema số vẫn hợp lệ nhưng phân bố thay đổi.
+
+## Thuật ngữ và cách áp dụng
+- Data contract quy định kiểu, đơn vị và điều kiện hợp lệ.
+- Drift so phân bố qua thời gian, cần cùng bin khi dùng PSI.
+
 ## Data contract
 Thoả thuận giữa bên tạo và bên dùng dữ liệu: trường nào, kiểu gì, khoảng giá trị, độ tươi, ai chịu trách nhiệm.
 ~~~yaml contract.yaml
@@ -493,9 +605,19 @@ Sáu chiều chất lượng hay kiểm: đủ, đúng, nhất quán, kịp th�
 ?? Bản ghi vi phạm contract nên xoá hay cách ly?
 => Cách ly kèm lý do, để sửa nguồn và xử lý lại được.
 
+## Đọc code và kết quả
+Đọc `contract.yaml`, xem `validate.py` bắt lỗi nào. Sau đó đọc `psi.py` để biết dịch chuyển phân bố nào cần kiểm nguồn.
+
 === 12
 @goal Đóng gói dataset có phiên bản và truy vết được
 @goal Bàn giao kèm tài liệu và ràng buộc sử dụng
+## Ví dụ mở đầu
+Sửa một nhóm ảnh sai nhãn đòi hỏi biết bản dữ liệu và model nào từng dùng chúng.
+
+## Thuật ngữ và cách áp dụng
+- Manifest ghi tệp và hash theo phiên bản.
+- Lineage nối nguồn, xử lý, tập và mô hình; datasheet ghi điều kiện bàn giao.
+
 ## Phiên bản
 Dataset đã phát hành là **bất biến**. Sửa nhãn thì ra phiên bản mới, không ghi đè.
 ~~~py manifest.py
@@ -545,3 +667,6 @@ xoá mẫu 002 ảnh hưởng: ['v1', 'v2']
 !! Người nhận chạy lại được bằng một lệnh và ra đúng số liệu trong báo cáo thì mới gọi là bàn giao xong.
 ?? Vì sao không sửa trực tiếp nhãn trong phiên bản đã phát hành?
 => Mất khả năng tái lập: model cũ sẽ không còn khớp với dữ liệu đã train nó.
+
+## Đọc code và kết quả
+Trong `manifest.py`, nhận biết thay đổi nội dung dù tên giữ nguyên. Trong `affected.py`, lần các bản bị ảnh hưởng từ một nguồn.

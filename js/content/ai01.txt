@@ -2,6 +2,14 @@
 @goal Đọc được shape và đoán đúng shape kết quả trước khi chạy code
 @goal Áp dụng quy tắc broadcasting và nhận ra lỗi broadcast ngầm
 @goal Nhẩm nhanh dung lượng bộ nhớ của tensor và của một mô hình
+## Ví dụ mở đầu
+Ba dự đoán 1, 2, 3 trùng với ba nhãn nhưng chương trình lại báo MSE bằng 1,3333. Hãy kiểm kích thước hai mảng trước khi kết luận mô hình sai.
+
+## Thuật ngữ và cách áp dụng
+- Shape là độ dài từng trục, dtype là kiểu số.
+- Đếm phần tử bằng cách nhân các chiều, rồi nhân số byte mỗi phần tử.
+- Khi trừ, căn các chiều từ phải sang trái: (3, 1) và (1, 3) tạo ra (3, 3).
+
 ## Tensor là gì
 Tensor là một mảng số nhiều chiều. **Shape** cho biết mỗi chiều dài bao nhiêu, **dtype** cho biết mỗi phần tử chiếm mấy byte. Trong LLM, hidden state thường có shape $(B, T, D)$: batch, độ dài chuỗi, số chiều ẩn.
 !fig flow | Số chiều tăng dần: mỗi chiều mới là một lớp "xếp chồng"
@@ -78,10 +86,22 @@ Full train AdamW 7B: 112 GB
 ?? Model 3B chỉ suy luận ở INT4 cần khoảng bao nhiêu GB trọng số?
 => $3 \times 10^9 \times 0{,}5 = 1{,}5$ GB (chưa tính KV cache).
 
+## Đọc code và kết quả
+Trong `broadcast.py`, theo dõi shape trước và sau squeeze. Sau khi bỏ trục dài 1, MSE phải về 0. Trong `memory.py`, đối chiếu 14 GB với 112 GB để nhận ra phần chênh đến từ trạng thái huấn luyện.
+
 === 2
 @goal Hiểu tích vô hướng vừa là phép tính vừa là phép đo hình học
 @goal Phân biệt chuẩn L1, L2, L∞ và biết khi nào dùng cosine
 @goal Giải thích vì sao vector ngẫu nhiên nhiều chiều gần như vuông góc
+## Ví dụ mở đầu
+Hai truy vấn có vector (3, 4) và (4, 3). Ta muốn biết chúng có cùng hướng dù mỗi tọa độ khác nhau.
+
+## Thuật ngữ và cách áp dụng
+- Nhân từng cặp tọa độ rồi cộng để được dot product 24.
+- Chuẩn L2 của mỗi vector là căn của 9 + 16, tức 5.
+- Chia 24 cho 25 được cosine 0,96.
+- Embedding là vector đại diện cho một đối tượng.
+
 ## Hai cách nhìn một phép tính
 Embedding biến chữ thành điểm trong không gian nhiều chiều. "Gần nghĩa" được đo bằng tích vô hướng:
 $$ \mathbf a \cdot \mathbf b = \sum_{i=1}^{d} a_i b_i = \lVert\mathbf a\rVert \, \lVert\mathbf b\rVert \cos\theta $$
@@ -139,10 +159,22 @@ d= 1024  std(cos)=0.0307  1/sqrt(d)=0.0312
 ?? Vì sao vector DB hay chuẩn hoá embedding trước khi lưu?
 => Khi độ dài bằng 1 thì cosine chính là dot product: rẻ hơn và dùng được chỉ mục inner product.
 
+## Đọc code và kết quả
+Trong `cosine.py`, đọc bước chia từng hàng cho chuẩn rồi mới đọc phép nhân và cộng. So cột độ lệch chuẩn với 1/√d để nhận ra tác động của số chiều.
+
 === 3
 @goal Hiểu SVD như ba phép biến đổi: xoay, co giãn, xoay
 @goal Biết xấp xỉ hạng thấp tốt nhất và đo phần năng lượng giữ lại
 @goal Tính được số tham số LoRA tiết kiệm
+## Ví dụ mở đầu
+Một phép biến đổi kéo trục ngang gấp 5 và trục dọc gấp 1. Nếu chỉ giữ được một hướng, ta ưu tiên trục nào?
+
+## Thuật ngữ và cách áp dụng
+- SVD tách ma trận thành đổi hệ trục, co giãn, rồi đổi hệ trục lần nữa.
+- Hạng r là số hướng giữ lại.
+- Với hai giá trị suy biến 5 và 1, giữ hướng đầu giữ 25/(25 + 1) năng lượng.
+- LoRA dùng hạng nhỏ cho phần cập nhật.
+
 ## Mọi ma trận đều là xoay – co giãn – xoay
 $$ \mathbf W_{m\times n} = \mathbf U \, \boldsymbol\Sigma \, \mathbf V^\top = \sum_{i=1}^{\min(m,n)} \sigma_i \, \mathbf u_i \mathbf v_i^\top $$
 > $\mathbf U, \mathbf V$ trực giao; $\sigma_1 \ge \sigma_2 \ge \dots \ge 0$ là các giá trị suy biến.
@@ -195,10 +227,21 @@ LoRA r = 8 = 65536 ; 65.536 (0,39%)
 ?? σ = (4, 2, 1). Giữ r = 1 thì được bao nhiêu phần năng lượng?
 => $16/(16+4+1) = 16/21 \approx 76{,}2\%$.
 
+## Đọc code và kết quả
+Trong `svd.py`, xác định W, dãy S và phần cắt S[:r]. Tìm vị trí năng lượng gần 1 và đối chiếu với chỗ σ20, σ21 cách xa nhau.
+
 === 4
 @goal Viết đúng shape của gradient và Jacobian
 @goal Phân biệt JVP (forward mode) và VJP (reverse mode)
 @goal Suy ra gradient của lớp Linear mà không cần học thuộc
+## Ví dụ mở đầu
+Một lớp nhận hai số và trả ba số. Ta cần biết mỗi đầu ra nhạy ra sao với từng đầu vào.
+
+## Thuật ngữ và cách áp dụng
+- Jacobian có một hàng mỗi đầu ra và một cột mỗi đầu vào.
+- JVP nhân Jacobian với một hướng thay đổi ở đầu vào.
+- VJP nhân từ phía đầu ra để gom độ nhạy thành gradient ở đầu vào.
+
 ## Gradient và Jacobian
 Với $f:\mathbb R^n \to \mathbb R$, gradient là vector cùng shape với đầu vào. Với $f:\mathbb R^n\to\mathbb R^m$, đạo hàm là ma trận Jacobian:
 $$ \mathbf J = \frac{\partial \mathbf y}{\partial \mathbf x} \in \mathbb R^{m\times n}, \qquad J_{ij} = \frac{\partial y_i}{\partial x_j} $$
@@ -248,10 +291,22 @@ lệch lớn nhất < 1e-8: True
 ?? Reverse mode trả giá bằng gì?
 => Bộ nhớ: phải giữ activation của forward cho tới khi backward dùng xong.
 
+## Đọc code và kết quả
+Trong `vjp.py`, lần từ phép tính đầu ra đến lời gọi lấy gradient. Đối chiếu kích thước của vector kết quả với kích thước đầu vào, rồi so hai cách tính.
+
 === 5
 @goal Vẽ được đồ thị tính toán của một biểu thức
 @goal Tự viết autograd vô hướng khoảng 30 dòng
 @goal Biết vì sao phải cộng dồn gradient và đi theo thứ tự topo
+## Ví dụ mở đầu
+Tính y = x·x + x tại x = 3. Nếu x thay đổi, cả ba lần xuất hiện của x đều góp phần vào đạo hàm.
+
+## Thuật ngữ và cách áp dụng
+- Đồ thị tính toán ghi lại phép toán và đầu vào của nó.
+- Đi ngược từ y với gradient 1.
+- Nhánh bình phương đóng góp 3 + 3, nhánh cộng trực tiếp đóng góp 1.
+- Tổng gradient là 7.
+
 ## Đồ thị tính toán
 Mỗi phép toán là một nút. Forward đi từ lá lên gốc và ghi lại giá trị; backward đi ngược và nhân đạo hàm cục bộ.
 Ví dụ $L = (a\cdot b + c)^2$ với $a=2$, $b=-3$, $c=10$:
@@ -320,10 +375,22 @@ da, db, dc = -24.0 16.0 8.0
 ?? Với y = x + x, gradient dy/dx bằng mấy, và nếu dùng gán "=" thì ra mấy?
 => Đúng là 2. Dùng gán thì nhánh sau đè nhánh trước, ra 1.
 
+## Đọc code và kết quả
+Trong `micro_autograd.py`, đọc thứ tự duyệt ngược và các lệnh cộng dồn gradient. So kết quả với đạo hàm tính tay của biểu thức trong chương trình.
+
 === 6
 @goal Liên hệ cross-entropy, entropy và KL divergence
 @goal Tính softmax và log-softmax không bị tràn số
 @goal Nhớ gradient gọn của softmax + cross-entropy
+## Ví dụ mở đầu
+Hai lớp nhận xác suất 0,9 và 0,1 cho nhãn đúng trong hai lần dự đoán. Lần tự tin sai phải chịu phạt nhiều hơn.
+
+## Thuật ngữ và cách áp dụng
+- Cross-entropy lấy âm log của xác suất gán cho nhãn đúng.
+- Softmax đổi điểm thô thành xác suất bằng lấy mũ và chia tổng.
+- Trừ điểm lớn nhất trước khi lấy mũ để tránh tràn.
+- KL đo chênh lệch giữa hai phân bố theo một chiều.
+
 ## Đo độ "bất ngờ"
 Sự kiện xác suất $p$ mang lượng bất ngờ $-\log p$. Entropy là bất ngờ trung bình; cross-entropy là bất ngờ khi dùng phân bố $q$ để đoán dữ liệu sinh từ $p$.
 $$ H(p) = -\sum_i p_i\log p_i, \quad H(p,q) = -\sum_i p_i\log q_i, \quad \mathrm{KL}(p\,\Vert\,q) = H(p,q) - H(p) \ge 0 $$
@@ -368,10 +435,21 @@ Gradient chính là "dự đoán trừ sự thật", luôn nằm trong $[-1, 1]$
 ?? Model đoán đều trên 50.000 token thì loss ban đầu khoảng bao nhiêu?
 => $\ln 50000 \approx 10{,}8$. Loss bước đầu lệch xa số này là dấu hiệu lỗi khởi tạo hoặc nhãn.
 
+## Đọc code và kết quả
+Trong `stable_ce.py`, so cách lấy mũ trực tiếp với phép tính đã dịch logits. Đọc số hữu hạn ở nhánh ổn định và xem vì sao NaN không phải dấu hiệu dữ liệu sai.
+
 === 7
 @goal Hiểu vì sao learning rate quá lớn gây phân kỳ
 @goal Giải thích zigzag trên bài toán điều kiện kém
 @goal Viết cập nhật Momentum và Nesterov
+## Ví dụ mở đầu
+Hãy tối ưu một hàm có lòng chảo dài và hẹp. Bước theo gradient có thể liên tục đổi hướng qua hai vách.
+
+## Thuật ngữ và cách áp dụng
+- Gradient chỉ hướng tăng nhanh nhất nên ta đi ngược nó.
+- Learning rate là độ lớn hệ số bước.
+- Momentum trộn hướng cũ và mới, còn Nesterov dùng thông tin gradient tại vị trí nhìn trước.
+
 ## Đi xuống dốc
 $$ \boldsymbol\theta_{t+1} = \boldsymbol\theta_t - \eta\,\nabla L(\boldsymbol\theta_t) $$
 Gần cực tiểu, loss xấp xỉ một "cái bát". Với bát một chiều $L = \frac{\lambda}{2}x^2$ thì $x_{t+1} = (1-\eta\lambda)x_t$, nên:
@@ -418,10 +496,21 @@ Nesterov : 1.73e-04
 ?? λ lớn nhất bằng 50 thì learning rate tối đa của GD thuần là bao nhiêu?
 => $2/50 = 0{,}04$.
 
+## Đọc code và kết quả
+Trong `momentum.py`, tìm nơi cập nhật vận tốc trước khi cập nhật vị trí. So loss hoặc vị trí các phương pháp tại cùng số bước, vì chạy lâu hơn có thể làm thay đổi kết luận.
+
 === 8
 @goal Viết đủ công thức Adam gồm bias correction
 @goal Giải thích khác biệt giữa AdamW và Adam + L2
 @goal Biết nhóm tham số nào không nên weight decay
+## Ví dụ mở đầu
+Một tham số thường có gradient cỡ 100, tham số kia chỉ cỡ 0,01. Dùng một hệ số bước cho cả hai dễ gây mất cân bằng.
+
+## Thuật ngữ và cách áp dụng
+- Adam giữ trung bình trượt m của gradient và v của bình phương gradient.
+- Hiệu chỉnh độ lệch lúc khởi tạo, rồi chia m cho căn v cộng epsilon.
+- AdamW áp dụng weight decay riêng lên trọng số.
+
 ## Mỗi tham số một bước riêng
 Adam giữ trung bình trượt của gradient $m$ (hướng) và của bình phương gradient $v$ (độ lớn):
 $$ \begin{aligned} m_t &= \beta_1 m_{t-1} + (1-\beta_1)\,g_t \\ v_t &= \beta_2 v_{t-1} + (1-\beta_2)\,g_t^2 \\ \hat m_t &= \frac{m_t}{1-\beta_1^t}, \quad \hat v_t = \frac{v_t}{1-\beta_2^t} \\ \theta_t &= \theta_{t-1} - \eta\,\frac{\hat m_t}{\sqrt{\hat v_t}+\epsilon} \end{aligned} $$
@@ -475,10 +564,22 @@ AdamW   [4.85 4.85]
 ?? Vì sao bước đầu tiên của Adam có độ lớn gần đúng bằng η?
 => $\hat m_1 = g$ và $\hat v_1 = g^2$ nên $\hat m_1/\sqrt{\hat v_1} = \pm 1$.
 
+## Đọc code và kết quả
+Trong `adamw.py`, phân biệt dòng cập nhật theo gradient với dòng co trọng số. So hành vi của các giá trị in ra khi đưa phần phạt vào gradient hoặc tách nó ra.
+
 === 9
 @goal Biết vai trò của warmup và decay
 @goal Viết công thức warmup + cosine và WSD
 @goal Chọn lịch phù hợp khi chưa biết trước tổng số bước
+## Ví dụ mở đầu
+Bạn định huấn luyện 100 bước. Những bước đầu hệ thống còn chưa ổn định, những bước cuối cần tinh chỉnh nhẹ.
+
+## Thuật ngữ và cách áp dụng
+- Warmup tăng learning rate dần đến mức đích.
+- Cosine giảm từ mức đích về mức cuối theo tiến độ.
+- WSD thêm một giai đoạn giữ nguyên trước khi giảm.
+- Đổi số bước sang tỷ lệ trong từng giai đoạn trước khi thay vào công thức.
+
 ## Vì sao không giữ learning rate cố định
 - **Warmup**: lúc đầu $v_t$ của Adam ước lượng còn nhiễu và trọng số ngẫu nhiên, bước lớn dễ nổ.
 - **Decay**: cuối quá trình cần bước nhỏ để lắng xuống đáy thay vì dao động quanh nó.
@@ -519,10 +620,21 @@ bước 1000: lr = 3.00e-05
 ?? Ở giữa giai đoạn cosine (p = 0,5), η bằng bao nhiêu?
 => $\cos(\pi/2)=0$ nên $\eta = (\eta_{\max}+\eta_{\min})/2$.
 
+## Đọc code và kết quả
+Trong `schedule.py`, đánh dấu ranh giới warmup và điểm cuối. Đọc các giá trị ở đầu, giữa và cuối để kiểm lịch tăng, giữ hoặc giảm như dự định.
+
 === 10
 @goal Đọc được trị riêng của Hessian như độ cong
 @goal Ước lượng trị riêng lớn nhất mà không dựng Hessian
 @goal Hiểu giả thuyết cực tiểu phẳng và giới hạn của nó
+## Ví dụ mở đầu
+Gần đáy một thung lũng, dịch sang ngang một chút có thể làm loss tăng mạnh hơn dịch dọc.
+
+## Thuật ngữ và cách áp dụng
+- Hessian gom các đạo hàm bậc hai.
+- Trong xấp xỉ quanh điểm đang đứng, phần tuyến tính đến từ gradient, phần bậc hai đến từ Hessian.
+- Trị riêng lớn mô tả một hướng có độ cong lớn.
+
 ## Xấp xỉ bậc hai
 $$ L(\boldsymbol\theta+\boldsymbol\delta) \approx L(\boldsymbol\theta) + \nabla L^\top\boldsymbol\delta + \tfrac12\,\boldsymbol\delta^\top \mathbf H\,\boldsymbol\delta, \qquad H_{ij} = \frac{\partial^2 L}{\partial\theta_i\partial\theta_j} $$
 Trị riêng $\lambda_i$ của $\mathbf H$ là độ cong theo hướng riêng tương ứng.
@@ -569,10 +681,21 @@ Liên hệ với bài 7: $\lambda_{\max}$ quyết định learning rate tối đ
 ?? Tại điểm dừng, Hessian có trị riêng 3 và −1. Đó là gì?
 => Điểm yên ngựa: đi theo hướng ứng với −1 thì loss còn giảm.
 
+## Đọc code và kết quả
+Trong `power_iteration.py`, tìm bước nhân Hessian với vector rồi chuẩn hóa vector. Đối chiếu ước lượng trị riêng sau các vòng với kết quả tham chiếu.
+
 === 11
 @goal Áp dụng định lý Bayes và tránh bỏ quên tỉ lệ nền
 @goal Thấy weight decay như prior Gauss trong MAP
 @goal Đo hiệu chuẩn bằng ECE và sửa bằng temperature scaling
+## Ví dụ mở đầu
+Trong 100 dự báo được gán mức tin cậy 80%, ta muốn khoảng 80 dự báo đúng.
+
+## Thuật ngữ và cách áp dụng
+- Bayes lấy likelihood nhân prior rồi chia hệ số chuẩn hóa để ra posterior.
+- MLE tối đa likelihood, MAP còn xét prior.
+- Hiệu chuẩn so tần suất đúng với độ tin cậy theo từng nhóm dự báo.
+
 ## Bayes
 $$ \underbrace{p(\theta\mid D)}_{\text{posterior}} = \frac{\overbrace{p(D\mid\theta)}^{\text{likelihood}}\;\overbrace{p(\theta)}^{\text{prior}}}{p(D)} $$
 Ví dụ tung đồng xu được 7 ngửa 3 sấp, prior $\mathrm{Beta}(2,2)$ cho posterior $\mathrm{Beta}(9,5)$:
@@ -621,10 +744,20 @@ T=4.0: ECE=0.0566
 ?? Bệnh hiếm 1%, xét nghiệm nhạy 99%, dương tính giả 5%. Dương tính thì xác suất có bệnh?
 => $\dfrac{0{,}99\times0{,}01}{0{,}99\times0{,}01+0{,}05\times0{,}99} = \dfrac{1}{6} \approx 16{,}7\%$.
 
+## Đọc code và kết quả
+Trong `calibration.py`, xác định nơi chia nhóm theo độ tin cậy và so hai tỷ lệ. Đọc ECE như trung bình có trọng số của chênh lệch trong các nhóm.
+
 === 12
 @goal Dùng sai phân trung tâm để kiểm gradient
 @goal Chọn bước h hợp lý
 @goal Đánh giá bằng sai số tương đối
+## Ví dụ mở đầu
+Với f(x) = x² tại x = 3, công thức đạo hàm cho 6. Ta có thể kiểm độc lập bằng hai lần tính hàm.
+
+## Thuật ngữ và cách áp dụng
+- Sai phân trung tâm lấy f(3+h) trừ f(3−h), rồi chia 2h.
+- Nếu h quá lớn, xấp xỉ còn thô. Nếu h quá nhỏ, phép trừ hai số gần bằng nhau có thể làm mất chữ số có nghĩa.
+
 ## Ý tưởng
 Đạo hàm là độ dốc; ta đo độ dốc bằng cách nhích $\theta$ một chút và xem loss đổi bao nhiêu.
 $$ \underbrace{\frac{f(x+h)-f(x)}{h}}_{\text{tiến: sai số } O(h)} \qquad \underbrace{\frac{f(x+h)-f(x-h)}{2h}}_{\text{trung tâm: sai số } O(h^2)} $$
@@ -674,3 +807,6 @@ $$ \text{rel} = \frac{\lVert g_{\text{giải tích}} - g_{\text{số}}\rVert}{\l
 - Kiểm ngay tại điểm gãy của ReLU.
 ?? Mô hình có 1 triệu tham số, kiểm toàn bộ cần bao nhiêu lần forward?
 => 2 triệu lần. Thực tế chỉ kiểm ngẫu nhiên vài chục tham số mỗi lớp.
+
+## Đọc code và kết quả
+Trong `gradcheck.py`, theo dõi gradient giải tích, gradient số và sai số tương đối cho từng h. Chọn vùng ổn định thay vì mặc định rằng h bé nhất tốt nhất.

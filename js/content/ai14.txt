@@ -1,6 +1,14 @@
 === 1
 @goal Vẽ kiến trúc tham chiếu
 @goal Biết trách nhiệm từng khối
+## Ví dụ mở đầu
+Dịch vụ có ngân sách 1 giây mỗi câu. Nếu tra dữ liệu hết 600 ms, các tầng sau chỉ còn một phần ngân sách.
+
+## Thuật ngữ và cách áp dụng
+- Latency budget chia giới hạn thời gian cho các bước.
+- Cộng các bước nối tiếp, còn bước song song cần xét nhánh chậm.
+- Dùng trace để đo thay vì cộng mù các p95.
+
 ## Sơ đồ
 !fig flow | Đường đi một yêu cầu
 client
@@ -35,9 +43,19 @@ TTFT ước tính 690 ms; chạy tuần tự sẽ là 720 ms
 ?? Nên đặt rate limit ở đâu?
 => Ở cửa vào, trước khi tốn tài nguyên model.
 
+## Đọc code và kết quả
+Trong `budget.py`, đối chiếu các thành phần với ngưỡng tổng. Tìm bước có ít khoảng dự phòng nhất.
+
 === 2
 @goal Version prompt như code
 @goal Rollback trong vài giây
+## Ví dụ mở đầu
+Đổi tokenizer mà không đổi trọng số có thể làm câu trả lời khác. Version mô hình cần bao gồm cả các thành phần đi kèm.
+
+## Thuật ngữ và cách áp dụng
+- Registry ghi định danh phiên bản, trọng số, tokenizer, cấu hình và thông tin đánh giá.
+- Đóng gói chúng thành một tham chiếu có thể quay lại.
+
 ## Một phiên bản là cả bộ
 $$ \text{release} = (\text{prompt}, \text{model}, \text{tham số}, \text{công cụ}, \text{chỉ mục}) $$
 !fig flow | Phát hành và rollback
@@ -70,9 +88,20 @@ rollback   b417a35 → Trả lời ngắn.
 ?? Vì sao phiên bản phải bất biến?
 => Sửa tại chỗ thì rollback và điều tra đều vô nghĩa.
 
+## Đọc code và kết quả
+Trong `registry.py`, xem một bản được nhận dạng bằng gì và cách tìm lại bản đã dùng. Đọc manifest để biết thành phần nào phải trùng.
+
 === 3
 @goal Retry có exponential backoff và jitter
 @goal Fallback khi nhà cung cấp lỗi
+## Ví dụ mở đầu
+Nhà cung cấp tạm lỗi. Thử lại ngay hàng nghìn yêu cầu có thể làm sự cố nặng thêm.
+
+## Thuật ngữ và cách áp dụng
+- Retry lặp lỗi tạm thời với backoff và jitter.
+- Fallback chuyển sang phương án dự phòng.
+- Dùng deadline chung và tránh lặp thao tác có hiệu ứng ngoài.
+
 ## Retry đúng cách
 $$ t_n = \mathrm{random}\big(0, \min(t_{\max}, t_0\cdot 2^n)\big) $$
 !fig plot | Thời gian chờ tối đa tăng gấp đôi rồi chạm trần
@@ -113,9 +142,19 @@ trả lời từ dự phòng
 ?? Vì sao cần jitter?
 => Để các client không cùng thử lại một lúc.
 
+## Đọc code và kết quả
+Trong `fallback.py`, lần nhánh lỗi nào được thử lại và nhánh nào đổi phương án. Theo dõi số lượt trước khi dừng.
+
 === 4
 @goal Định tuyến theo độ khó
 @goal Tính tiết kiệm và rủi ro
+## Ví dụ mở đầu
+Câu “xin chào” có thể dùng mô hình nhỏ, còn câu phân tích nhiều tài liệu có thể cần mô hình lớn hơn.
+
+## Thuật ngữ và cách áp dụng
+- Routing dùng quy tắc hoặc bộ phân loại để chọn mô hình.
+- Chọn theo chi phí, độ trễ và chất lượng của nhóm truy vấn, có đường dự phòng khi độ tin cậy thấp.
+
 ## Ý tưởng
 !fig flow | Cascade
 model nhỏ trả lời
@@ -147,9 +186,20 @@ toàn model lớn = 3
 ?? Cascade làm tăng độ trễ khi nào?
 => Khi phải gọi cả hai model. Router quyết định trước tránh được nhưng cần phân loại chính xác.
 
+## Đọc code và kết quả
+Trong `routing.py`, đọc điều kiện và tuyến được chọn ở từng ví dụ. Xem trường hợp ranh giới chuyển tuyến vì tín hiệu nào.
+
 === 5
 @goal Cache theo ngữ nghĩa có ngưỡng an toàn
 @goal Vô hiệu cache khi dữ liệu đổi
+## Ví dụ mở đầu
+Hai người hỏi “giờ mở cửa” theo hai cách. Cache có thể dùng lại đáp án, nhưng thời điểm và chi nhánh phải khớp.
+
+## Thuật ngữ và cách áp dụng
+- Semantic cache dùng độ giống vector để tìm câu gần nhau.
+- Thêm khóa phạm vi, phiên bản và thời hạn.
+- Ngưỡng thấp tăng hit nhưng có thể dùng sai kết quả.
+
 ## Hai câu khác chữ, cùng ý
 !fig flow | Tra cache
 embedding câu hỏi
@@ -180,9 +230,19 @@ $$ \text{khoá} = (\text{tenant}, \text{quyền}, \text{version tài liệu}, \t
 ?? Tài liệu nguồn đổi thì làm gì?
 => Tăng version hoặc xoá các mục phụ thuộc tài liệu đó.
 
+## Đọc code và kết quả
+Trong `semantic_cache.py`, so độ giống với ngưỡng. Đọc vì sao một lượt không đủ điều kiện dù câu chữ gần nhau.
+
 === 6
 @goal Cài token bucket
 @goal Chia công bằng giữa tenant
+## Ví dụ mở đầu
+Khách hàng gửi 20 yêu cầu một lúc rồi im. Hệ thống muốn cho phép bùng ngắn nhưng giữ tốc độ trung bình.
+
+## Thuật ngữ và cách áp dụng
+- Token bucket có sức chứa và tốc độ nạp.
+- Nạp theo thời gian trôi, chặn ở sức chứa tối đa, rồi trừ chi phí mỗi yêu cầu.
+
 ## Token bucket
 Xô chứa tối đa $C$, nạp $r$ đơn vị mỗi giây; yêu cầu tốn bao nhiêu thì lấy bấy nhiêu.
 $$ \text{mức}(t) = \min\big(C,\ \text{mức}(t_0) + r\,(t-t_0)\big) - \text{chi phí} $$
@@ -218,9 +278,19 @@ Mỗi tenant một bucket, ngân sách ngày, hàng đợi riêng để một kh
 ?? Vì sao đếm yêu cầu là chưa đủ với LLM?
 => Một yêu cầu 100 nghìn token tốn gấp hàng trăm lần yêu cầu ngắn.
 
+## Đọc code và kết quả
+Trong `token_bucket.py`, lần lượng token trước và sau yêu cầu. Đọc khi nào bị từ chối và cần đợi bao lâu để nạp lại.
+
 === 7
 @goal Thiết kế trace nhiều span
 @goal Tìm bước chậm
+## Ví dụ mở đầu
+Một lượt kéo dài 2 giây. Trace có thể cho thấy 1,5 giây nằm ở truy xuất thay vì mô hình.
+
+## Thuật ngữ và cách áp dụng
+- Trace đại diện trọn một yêu cầu, span là khoảng của một công đoạn.
+- Gắn mã liên kết, thời gian và thuộc tính cần thiết, hạn chế dữ liệu nhạy cảm.
+
 ## Trace và span
 Một yêu cầu là một **trace**; mỗi bước là một **span** có cha.
 !fig gantt | Trace một yêu cầu RAG (ms/10)
@@ -251,9 +321,19 @@ OpenTelemetry chuẩn hoá cách tạo và truyền `trace_id` giữa các dịc
 ?? Vì sao cần truyền trace id qua hàng đợi?
 => Nếu không, phần xử lý bất đồng bộ tách thành trace rời.
 
+## Đọc code và kết quả
+Trong `trace.py`, tìm quan hệ cha con và thời gian mỗi bước. Không cộng hai span chạy chồng nhau như hai khoảng nối tiếp.
+
 === 8
 @goal Phát hiện drift bằng thống kê
 @goal Thu phản hồi có ích
+## Ví dụ mở đầu
+Yêu cầu tiếng Việt chiếm 10% tuần trước và giờ lên 40%. Cần xem phân bố mới khác mốc ra sao.
+
+## Thuật ngữ và cách áp dụng
+- Drift là dịch chuyển của dữ liệu hoặc quan hệ dự đoán.
+- PSI so tỷ lệ các bin hiện tại với tỷ lệ mốc rồi cộng từng phần chênh nhân log tỷ số.
+
 ## Drift
 Đầu vào, tài liệu hoặc hành vi model thay đổi dần. Một thước đo cho phân bố nhóm câu hỏi:
 $$ \mathrm{PSI} = \sum_i (q_i - p_i)\ln\frac{q_i}{p_i} $$
@@ -287,9 +367,19 @@ Quy ước hay dùng: trên khoảng 0,25 là đáng điều tra.
 ?? Drift đầu vào có chắc làm chất lượng giảm?
 => Không; đó là tín hiệu để kiểm, cần đo chất lượng trực tiếp.
 
+## Đọc code và kết quả
+Trong `psi.py`, kiểm hai kỳ dùng cùng biên bin và cách xử lý ô 0. Chỉ số cao là tín hiệu kiểm tra, chưa cho biết chất lượng giảm.
+
 === 9
 @goal Phân biệt shadow và canary
 @goal Đặt tiêu chí tự rollback
+## Ví dụ mở đầu
+Mô hình mới đã qua test. Ta chạy song song để so trước, rồi thử cho một tỷ lệ nhỏ người dùng.
+
+## Thuật ngữ và cách áp dụng
+- Shadow nhận bản sao yêu cầu mà không trả kết quả cho người dùng.
+- Canary thật chỉ nhận một phần lưu lượng và có ngưỡng dừng.
+
 ## Hai cách thử an toàn
 !fig compare | Người dùng có thấy kết quả mới không
 # Shadow
@@ -322,9 +412,19 @@ $$ \text{rollback nếu } e_{\text{mới}} > e_{\text{cũ}} + \delta \text{ vớ
 ?? Vì sao chia theo người dùng thay vì theo yêu cầu?
 => Một người không bị nhảy qua lại giữa hai hành vi.
 
+## Đọc code và kết quả
+Trong `canary.py`, đọc cách chọn nhóm ổn định và điều kiện nâng hoặc giảm lưu lượng. Xem chỉ số lỗi và chất lượng cùng nhau.
+
 === 10
 @goal Tính chi phí theo nhóm người dùng
 @goal Chọn đòn bẩy cho từng nhóm
+## Ví dụ mở đầu
+Một nhóm nhỏ yêu cầu văn bản dài tiêu phần lớn tiền token. Chi phí trung bình theo người dùng che mất nhóm ấy.
+
+## Thuật ngữ và cách áp dụng
+- Cohort là nhóm người dùng hoặc lưu lượng có đặc điểm chung.
+- Tính lưu lượng nhân đơn giá theo từng nhóm rồi cộng, đồng thời so chi phí trên kết quả hữu ích.
+
 ## Chi phí không đều
 Một nhóm nhỏ thường tiêu phần lớn token.
 $$ C_u = \frac{t_{in}\,p_{in} + t_{out}\,p_{out}}{10^6}\times n_{\text{yêu cầu}} $$
@@ -354,9 +454,19 @@ nặng (10 người) = 61
 ?? Vì sao trung bình chi phí mỗi người gây hiểu lầm?
 => Phân bố lệch mạnh: trung bình không giống ai cả.
 
+## Đọc code và kết quả
+Trong `cohort.py`, đọc cả tổng tiền và tỷ lệ đóng góp. Đối chiếu nhóm đông với nhóm thực sự chiếm nhiều chi phí.
+
 === 11
 @goal Lập runbook cho OOM và API sập
 @goal Ưu tiên khôi phục trước
+## Ví dụ mở đầu
+Sau nhiều lỗi liên tục, tiếp tục gọi dịch vụ sẽ tăng hàng đợi. Tạm ngắt rồi thăm dò lại có thể giảm áp lực.
+
+## Thuật ngữ và cách áp dụng
+- Circuit breaker chuyển từ đóng sang mở khi vượt ngưỡng lỗi.
+- Sau thời gian đợi, trạng thái hé mở cho ít yêu cầu kiểm phục hồi.
+
 ## Runbook
 Viết sẵn: dấu hiệu, lệnh kiểm, cách giảm thiểu, người cần gọi.
 !fig flow | GPU OOM
@@ -396,9 +506,19 @@ mở | nửa mở | đóng
 ?? Trạng thái "nửa mở" để làm gì?
 => Cho vài yêu cầu thử; thành công mới mở lại toàn bộ.
 
+## Đọc code và kết quả
+Trong `breaker.py`, lần từng trạng thái khi gặp lỗi và chờ. Đọc khi nào yêu cầu thật được thử lại.
+
 === 12
 @goal Biến lỗi production thành ca kiểm thử
 @goal Giữ bộ golden không trùng lặp
+## Ví dụ mở đầu
+Một khách báo bot trả nhầm chính sách. Sau khi sửa, lưu ca này vào bộ đánh giá để lỗi không quay lại.
+
+## Thuật ngữ và cách áp dụng
+- Biến phản hồi thành ca gồm đầu vào, kỳ vọng, phạm vi và nhãn lỗi.
+- Bỏ dữ liệu không cần thiết, xác minh với nguồn, rồi chạy hồi quy.
+
 ## Vòng quay
 !fig cycle | Flywheel dữ liệu
 thu trace có phản hồi xấu
@@ -431,3 +551,6 @@ $$ \text{tỉ lệ tái phát} = \frac{\text{lỗi đã có ca kiểm mà vẫn 
 !! Đừng đưa thẳng câu trả lời bị chê vào dữ liệu train. Phải có người xác nhận đáp án đúng, và có quyền dùng dữ liệu người dùng.
 ?? Vì sao giữ riêng tập hồi quy và tập train?
 => Train trên chính bộ kiểm thì bộ kiểm hết tác dụng.
+
+## Đọc code và kết quả
+Trong `to_golden.py`, theo phản hồi qua điều kiện chọn và chuẩn hóa. Kiểm bản ghi cuối vừa tái hiện lỗi vừa giữ thông tin cần thiết.

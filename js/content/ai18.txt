@@ -1,6 +1,14 @@
 === 1
 @goal Phân biệt các tầng rủi ro của EU AI Act
 @goal Dùng bốn chức năng của NIST AI RMF
+## Ví dụ mở đầu
+Cùng một mô hình có thể viết email nội bộ hoặc hỗ trợ sàng lọc hồ sơ ứng viên. Hai mục đích có thể dẫn đến nghĩa vụ khác nhau.
+
+## Thuật ngữ và cách áp dụng
+- Phân loại theo mục đích, người bị ảnh hưởng, mức tự chủ và vai trò tổ chức.
+- Đọc theo từng khung pháp lý.
+- Govern, Map, Measure, Manage là các chức năng của NIST AI RMF.
+
 > Thông tin pháp lý trong học phần này được rà tháng 12/2026. Đây là tài liệu học, không phải tư vấn pháp lý; hãy kiểm lại văn bản gốc và hỏi pháp chế trước khi áp dụng.
 ## EU AI Act: theo rủi ro
 !fig flow | Từ nghiêm nhất xuống nhẹ nhất
@@ -31,9 +39,19 @@ $$ \text{mức rủi ro} = f(\text{mục đích sử dụng},\ \text{người b�
 ?? Cùng một model, hai ứng dụng có thể khác tầng không?
 => Có: tầng phụ thuộc mục đích sử dụng.
 
+## Đọc bảng và áp dụng
+Bài này đọc sơ đồ và bảng thay cho code. Chọn một ứng dụng, xác định loại trước rồi đối chiếu phạm vi và mốc theo văn bản hiện hành.
+
 === 2
 @goal Tối thiểu hoá dữ liệu cá nhân
 @goal Xử lý yêu cầu xoá trên mọi bản sao
+## Ví dụ mở đầu
+Khách xin xóa dữ liệu, nhưng bản sao vẫn nằm trong chỉ mục tìm kiếm và cache. Xóa ở một bảng chưa hoàn thành yêu cầu.
+
+## Thuật ngữ và cách áp dụng
+- Tối thiểu hóa hạn chế mục đích, lượng dữ liệu, thời gian giữ và số bản sao.
+- Lập danh sách nơi dữ liệu đi qua để xử lý đầy đủ và ghi bằng chứng.
+
 ## Khung Việt Nam
 Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025/NĐ-CP hiệu lực từ 1/1/2026.
 | Nghĩa vụ đáng nhớ | Mốc |
@@ -69,9 +87,19 @@ còn sót: []
 ?? Vì sao cần bản đồ luồng dữ liệu?
 => Không biết dữ liệu ở đâu thì không xoá hay báo cáo vi phạm được.
 
+## Đọc code và kết quả
+Trong `erase.py`, lần một ID qua từng kho. Đọc kết quả sau xóa và kiểm kho nào nằm ngoài mô phỏng, chẳng hạn bản sao lưu.
+
 === 3
 @goal Tính k-anonymity
 @goal Biết vì sao che tên chưa đủ
+## Ví dụ mở đầu
+Bỏ tên khỏi dữ liệu nhưng vẫn giữ tuổi, phường và nghề hiếm. Tổ hợp ba thuộc tính có thể làm một người nổi bật.
+
+## Thuật ngữ và cách áp dụng
+- Quasi-identifier là thuộc tính nhận dạng gián tiếp khi kết hợp. k-anonymity yêu cầu mỗi tổ hợp được xét có ít nhất k bản ghi.
+- Khái quát hóa hoặc bỏ bớt độ chi tiết để tăng k.
+
 ## Định danh gián tiếp
 Ngày sinh, giới tính, mã vùng ghép lại có thể chỉ đúng một người.
 $$ k = \min_{\text{nhóm}} \lvert\{\text{bản ghi cùng bộ định danh gián tiếp}\}\rvert $$
@@ -106,9 +134,19 @@ $$ P[M(D)\in S] \le e^{\varepsilon}\, P[M(D')\in S] $$
 ?? k = 5 nghĩa là gì?
 => Mỗi người không phân biệt được với ít nhất 4 người khác theo các cột định danh gián tiếp.
 
+## Đọc code và kết quả
+Trong `kanon.py`, xác định các cột dùng để nhóm và đọc cỡ cụm nhỏ nhất. K đạt ngưỡng vẫn cần xét thuộc tính nhạy cảm và kiến thức ngoài.
+
 === 4
 @goal Viết Model Card và Datasheet ngắn
 @goal Kiểm tài liệu đủ mục trong CI
+## Ví dụ mở đầu
+Chuẩn bị bàn giao mô hình cho nhóm khác. Họ cần biết bản này được thử ở đâu và không nên dùng trong điều kiện nào.
+
+## Thuật ngữ và cách áp dụng
+- Model card mô tả mô hình, mục đích, đánh giá và giới hạn.
+- Datasheet mô tả dữ liệu, nguồn, cách thu và điều kiện sử dụng.
+
 ## Hai loại tài liệu
 !fig compare | Một cho model, một cho dữ liệu
 # Model Card
@@ -146,9 +184,19 @@ $$ \text{độ đầy đủ} = \frac{\text{mục bắt buộc đã có}}{\text{t
 ?? Mục nào hay bị bỏ mà quan trọng nhất?
 => "Không nên dùng cho việc gì" và chỉ số theo từng nhóm.
 
+## Đọc code và kết quả
+Đọc `model_card.yaml` rồi theo các trường được kiểm trong `check_card.py`. Qua kiểm cấu trúc chưa chứng minh mọi tuyên bố có bằng chứng.
+
 === 5
 @goal Làm một bản đánh giá tác động
 @goal Chấm rủi ro còn lại sau biện pháp
+## Ví dụ mở đầu
+Một ứng dụng xếp ưu tiên người nhận hỗ trợ có thể bỏ sót người cần nhất. AIA yêu cầu đánh giá tác động trước khi dùng.
+
+## Thuật ngữ và cách áp dụng
+- Đánh giá tác động liệt kê người bị ảnh hưởng, mức hại, khả năng xảy ra và biện pháp.
+- Ghi phần rủi ro còn lại và người có quyền chấp nhận.
+
 ## Trình tự AIA
 !fig flow | Trước khi xây, rồi cập nhật khi đổi
 mô tả hệ thống và quyết định bị ảnh hưởng
@@ -176,9 +224,19 @@ Luật Việt Nam yêu cầu hồ sơ đánh giá tác động xử lý dữ li�
 ?? Khi nào phải làm lại?
 => Khi đổi mục đích, dữ liệu, model hoặc nhóm người bị ảnh hưởng.
 
+## Đọc code và kết quả
+Trong `aia.py`, đọc từng điểm trước và sau xử lý. Dùng kết quả để ưu tiên rà soát, không coi điểm số minh họa là kết luận pháp lý.
+
 === 6
 @goal Đặt câu hỏi cho nhà cung cấp LLM
 @goal Chọn tuyến theo độ nhạy của dữ liệu
+## Ví dụ mở đầu
+Một nhóm muốn gửi bảng lương sang API bên ngoài. Cần biết hợp đồng cho phép giữ hoặc dùng lại dữ liệu ra sao.
+
+## Thuật ngữ và cách áp dụng
+- Phân loại dữ liệu trước khi chọn nhà cung cấp.
+- Điều khoản cần làm rõ mục đích xử lý, giữ dữ liệu, nhà thầu phụ, sự cố và quyền kiểm tra.
+
 ## Điều cần có trong hợp đồng
 | Câu hỏi | Muốn thấy |
 | dữ liệu có bị dùng để train? | không, ghi thành văn |
@@ -215,9 +273,19 @@ $$ \text{tuyến hợp lệ} = \{v : v \text{ đáp ứng mọi ràng buộc c�
 ?? Kiểm thế nào ngoài lời hứa?
 => Điều khoản hợp đồng, báo cáo kiểm toán độc lập, cấu hình thực tế và rà định kỳ.
 
+## Đọc code và kết quả
+Trong `route_by_class.py`, theo một loại dữ liệu qua các nhánh. Kiểm trường hợp chưa phân loại dùng tuyến giới hạn nào.
+
 === 7
 @goal Ghi đủ để dựng lại một quyết định
 @goal Cân bằng kiểm toán và riêng tư
+## Ví dụ mở đầu
+Hệ thống cần lưu lịch sử quyết định nhưng không cần giữ nguyên toàn bộ câu hỏi có dữ liệu cá nhân.
+
+## Thuật ngữ và cách áp dụng
+- Audit trail ghi mã, thời điểm, phiên bản, quyết định và lý do cần thiết.
+- Redaction che phần nhạy cảm trước khi ghi hay chia sẻ.
+
 ## Bản ghi tối thiểu
 ~~~json audit_record.json
 {"ts": "2026-12-28T09:15:00+07:00", "request_id": "r-91f2", "user": "u-204",
@@ -248,9 +316,19 @@ $$ \text{dung lượng} = \text{yêu cầu/ngày}\times\text{byte/bản ghi}\tim
 ?? Vì sao lưu id tài liệu kèm phiên bản?
 => Tài liệu có thể đã đổi; cần biết model đã thấy bản nào.
 
+## Đọc code và kết quả
+Đọc `audit_record.json` để phân biệt trường bắt buộc và trường nội dung. Trong `redact.py`, xem dữ liệu nào được giữ và ví dụ nào cần thêm bộ lọc.
+
 === 8
 @goal Hiểu cấu trúc hệ thống quản trị AI
 @goal Vận hành theo vòng PDCA
+## Ví dụ mở đầu
+Ba nhóm tự mua công cụ AI. Tổ chức cần kiểm kê để biết ai đang vận hành hệ thống nào và chịu trách nhiệm ra sao.
+
+## Thuật ngữ và cách áp dụng
+- Hệ thống quản lý AI gắn chính sách với vai trò, kiểm kê, kiểm soát thay đổi và rà soát.
+- ISO/IEC 42001 là tiêu chuẩn về hệ thống quản lý.
+
 ## ISO/IEC 42001
 Tiêu chuẩn (2023) cho **hệ thống quản lý AI**: chứng nhận cách tổ chức quản trị, không chứng nhận một model là "tốt".
 !fig cycle | Plan – Do – Check – Act
@@ -282,9 +360,19 @@ $$ \text{độ phủ} = \frac{\text{hệ thống có đủ hồ sơ}}{\text{hệ
 ?? Đội nhỏ nên làm gì trước?
 => Danh mục, chủ sở hữu, mức rủi ro và một quy trình sự cố đơn giản.
 
+## Đọc code và kết quả
+Trong `inventory.py`, tìm các mục không có chủ sở hữu hoặc thiếu thông tin. Đọc bản kiểm kê như bản đồ quản trị.
+
 === 9
 @goal Thiết kế kênh khiếu nại có hạn xử lý
 @goal Cho phép người có thẩm quyền ghi đè
+## Ví dụ mở đầu
+Một ứng viên muốn sửa dữ liệu sai và khiếu nại quyết định. Phải có con đường thật sự để người xem xét lại.
+
+## Thuật ngữ và cách áp dụng
+- Appeal là luồng khiếu nại có thời hạn, người chịu trách nhiệm và thông báo kết quả.
+- Override là quyết định ghi đè có lý do và nhật ký.
+
 ## Đường khiếu nại
 !fig flow | Không để khiếu nại rơi vào im lặng
 người bị ảnh hưởng gửi yêu cầu, nhận mã
@@ -312,9 +400,20 @@ Lưu ai ghi đè, lý do, và dùng làm dữ liệu cải tiến.
 ?? Vì sao người xem lại không nên chỉ chạy lại model?
 => Sẽ ra cùng kết quả; cần đánh giá độc lập với thông tin bổ sung.
 
+## Đọc code và kết quả
+Trong `appeals.py`, lần trạng thái từ tiếp nhận đến giải quyết. Kiểm ai được thay quyết định và bằng chứng nào cần ghi.
+
 === 10
 @goal Phát hiện và hợp thức hoá shadow AI
 @goal Viết chính sách ngắn, dễ theo
+## Ví dụ mở đầu
+Nhân viên dùng trợ lý ngoài công ty vì công cụ nội bộ khó truy cập. Chính sách cần xác định tình huống và lựa chọn hợp lệ.
+
+## Thuật ngữ và cách áp dụng
+- Shadow AI là sử dụng AI ngoài phạm vi quản lý.
+- Quy định cần nói rõ công cụ, loại dữ liệu, ngoại lệ và người duyệt.
+- Theo dõi dựa trên bằng chứng phù hợp.
+
 ## Vì sao có shadow AI
 Người ta cần công cụ, đường chính thức chậm hoặc không có. Chỉ cấm thì việc dùng lặn xuống chỗ khó thấy hơn.
 !fig compare | Chính sách ba màu
@@ -350,9 +449,19 @@ $$ \text{độ dùng chính thức} = \frac{\text{lượt dùng qua công cụ d
 ?? Biện pháp hiệu quả nhất?
 => Cung cấp công cụ chính thức đủ tốt, duyệt nhanh, và đào tạo ví dụ cụ thể.
 
+## Đọc code và kết quả
+Trong `policy.py`, đọc luật với từng loại dữ liệu. Xem trường hợp cần ngoại lệ được đưa tới đâu.
+
 === 11
 @goal Phản ứng sự cố AI theo trình tự
 @goal Phân mức và giữ bằng chứng
+## Ví dụ mở đầu
+Một sự cố được phát hiện thứ Hai nhưng nhóm xử lý xác minh vào thứ Ba. Mốc bắt đầu thời hạn cần được nêu rõ.
+
+## Thuật ngữ và cách áp dụng
+- Quy trình sự cố gồm phát hiện, khoanh vùng, đánh giá nghĩa vụ, thông báo và theo dõi.
+- Tính deadline từ mốc quy định và lưu dấu thời gian.
+
 ## Trình tự
 !fig flow | Khoanh vùng trước, giải thích sau
 phát hiện và ghi giờ phát hiện
@@ -381,9 +490,19 @@ hạn báo cáo: 2027-01-03T17:30:00+07:00
 ?? Khoanh vùng nhanh nhất với bot trả lời sai?
 => Công tắc tắt hoặc chuyển về chế độ chỉ trả nguồn, không sinh.
 
+## Đọc code và kết quả
+Trong `deadline.py`, đối chiếu thời điểm phát hiện với mốc trả về. Kiểm múi giờ và quy định áp dụng trước khi dùng phép tính thật.
+
 === 12
 @goal Tổ chức hội đồng review gọn
 @goal Đo mức tuân thủ bằng số
+## Ví dụ mở đầu
+Yêu cầu mua công cụ đọc văn bản công khai khác với công cụ phân loại hồ sơ cá nhân. Cần tách đường duyệt.
+
+## Thuật ngữ và cách áp dụng
+- Phân luồng theo rủi ro để yêu cầu kiểm tương xứng.
+- Theo dõi số tồn, thời gian chờ và tỷ lệ đủ chứng cứ thay vì chỉ đếm số hồ sơ duyệt.
+
 ## Phân luồng theo rủi ro
 !fig flow | Không bắt mọi thứ qua hội đồng
 đề xuất + tự phân loại
@@ -415,3 +534,6 @@ $$ \text{độ phủ review} = \frac{\text{hệ thống đã review}}{\text{tổ
 !! Chỉ đo số hồ sơ sẽ khuyến khích làm giấy tờ. Theo dõi thêm sự cố thật và thời gian duyệt.
 ?? Thời gian duyệt quá lâu gây gì?
 => Đội đi đường vòng: shadow AI quay lại.
+
+## Đọc code và kết quả
+Trong `compliance.py`, theo nhóm rủi ro và trạng thái của từng hồ sơ. Đọc chỉ số tương ứng với việc cần cải thiện.

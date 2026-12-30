@@ -1,6 +1,14 @@
 === 1
 @goal Kể được năm nguồn gây thiên kiến
 @goal Nhận ra feature đại diện (proxy)
+## Ví dụ mở đầu
+Dùng mã bưu điện để dự đoán khả năng trả nợ có thể gián tiếp mang thông tin về nhóm dân cư.
+
+## Thuật ngữ và cách áp dụng
+- Bias có thể đến từ lấy mẫu, nhãn, đặc trưng, cách đo hoặc môi trường triển khai.
+- Proxy là biến đại diện gián tiếp.
+- So lát cắt và rà cách thu dữ liệu.
+
 ## Năm nguồn
 !fig cycle | Thiên kiến có thể vào ở mọi khâu rồi tự củng cố
 lịch sử: xã hội vốn đã lệch
@@ -31,9 +39,20 @@ $$ P(\text{nhóm}\mid \text{proxy}) \ne P(\text{nhóm}) \Rightarrow \text{thông
 ?? Cách phát hiện proxy?
 => Thử train một model đoán thuộc tính nhạy cảm từ các feature; đoán tốt là có proxy.
 
+## Đọc code và kết quả
+Trong `proxy.py`, theo mối liên hệ của biến đầu vào với nhóm và kết quả. Tương quan chỉ là gợi ý để kiểm nguyên nhân.
+
 === 2
 @goal Tính ba tiêu chí công bằng
 @goal Đọc bảng nhầm lẫn theo nhóm
+## Ví dụ mở đầu
+Hai nhóm được duyệt 60% như nhau, nhưng một nhóm bị bỏ sót nhiều hồ sơ thật sự đủ điều kiện.
+
+## Thuật ngữ và cách áp dụng
+- Demographic parity so tỷ lệ được duyệt.
+- Equal opportunity so tỷ lệ dương thật được tìm thấy.
+- Calibration so rủi ro thực ở cùng mức điểm.
+
 ## Ba tiêu chí
 | Tiêu chí | Yêu cầu bằng nhau giữa nhóm |
 | Demographic Parity | tỉ lệ được chọn $P(\hat Y=1)$ |
@@ -63,9 +82,20 @@ B: chọn 25%  TPR 60%  FPR 10%  PPV 72%
 ?? DP có xét nhãn thật không?
 => Không; chỉ xét tỉ lệ được chọn.
 
+## Đọc code và kết quả
+Trong `fairness.py`, đọc mẫu số từng phép đo. So số giữa nhóm trên cùng tiêu chí trước khi đổi ngưỡng.
+
 === 3
 @goal Hiểu vì sao không đạt mọi tiêu chí cùng lúc
 @goal Chọn tiêu chí theo bối cảnh
+## Ví dụ mở đầu
+Hai nhóm có tỷ lệ nền khác nhau. Một mô hình không hoàn hảo có thể khó thỏa đồng thời mọi tiêu chí công bằng.
+
+## Thuật ngữ và cách áp dụng
+- Tỷ lệ nền là phần dương thật.
+- Precision phụ thuộc tỷ lệ nền cùng TPR và FPR.
+- Khi tỷ lệ nền khác, giữ hai tỷ lệ lỗi bằng nhau có thể dẫn đến precision khác.
+
 ## Quan hệ số học
 Với tỉ lệ nền $p$:
 $$ \mathrm{FPR} = \frac{p}{1-p}\cdot\frac{1-\mathrm{PPV}}{\mathrm{PPV}}\cdot \mathrm{TPR} $$
@@ -94,9 +124,19 @@ tỉ lệ nền 50%: FPR = 17.5%
 ?? Khi nào đạt được cả hai?
 => Khi tỉ lệ nền bằng nhau hoặc dự đoán hoàn hảo.
 
+## Đọc code và kết quả
+Trong `impossibility.py`, theo một bộ đếm từ tỷ lệ nền đến các metric. Kiểm giả định trước khi nêu đánh đổi.
+
 === 4
 @goal Biết can thiệp ở ba chỗ
 @goal Điều chỉnh ngưỡng và đo đánh đổi
+## Ví dụ mở đầu
+Một ngưỡng chung có thể bỏ sót nhiều hồ sơ của một lát cắt. Giảm ngưỡng cũng có thể tăng xét nhầm.
+
+## Thuật ngữ và cách áp dụng
+- Biện pháp có thể đặt trước học, trong mục tiêu học hoặc sau dự đoán.
+- Ngưỡng chọn nhãn từ điểm và làm thay đổi TPR cùng FPR.
+
 ## Ba vị trí
 !fig flow | Giảm thiên kiến
 trước train: thu thêm mẫu, cân trọng số, sửa nhãn
@@ -131,9 +171,20 @@ TPR bằng nhau nhưng FPR của B tăng: luôn có đánh đổi.
 ?? Vì sao thường nên sửa dữ liệu trước?
 => Vá ngưỡng không sửa được việc model kém thông tin về một nhóm.
 
+## Đọc code và kết quả
+Trong `threshold.py`, so hai ngưỡng trên cùng số liệu. Đọc lỗi giảm và lỗi tăng để hiểu đánh đổi.
+
 === 5
 @goal Nhận ra automation bias
 @goal Thiết kế giám sát con người thật sự
+## Ví dụ mở đầu
+Người duyệt thường bấm đồng ý sau khi thấy điểm cao, kể cả khi bằng chứng trong hồ sơ mâu thuẫn.
+
+## Thuật ngữ và cách áp dụng
+- Automation bias là xu hướng tin hệ thống quá mức.
+- Thiết kế đánh giá độc lập và lý do ghi đè.
+- Đo thời gian, mức đồng ý và tỷ lệ bắt lỗi thật.
+
 ## Người hay tin máy
 Khi máy gợi ý sẵn, người dễ bấm đồng ý mà không kiểm, nhất là lúc vội.
 !fig compare | Giám sát hình thức và thực chất
@@ -164,9 +215,19 @@ bắt được lỗi cài thử 22%
 ?? Một thay đổi giao diện giúp ích?
 => Ví dụ cho người duyệt tự đánh giá trước khi xem gợi ý ở các ca quan trọng.
 
+## Đọc code và kết quả
+Trong `review_stats.py`, tách tỷ lệ sửa máy khỏi tỷ lệ sửa đúng. Kiểm mẫu số và thành phần ca đã giao người xem.
+
 === 6
 @goal Cho người dùng biết đang nói với AI
 @goal Giải thích đúng mức cho từng đối tượng
+## Ví dụ mở đầu
+Khi hệ thống từ chối một hồ sơ, người nộp cần lý do có thể hiểu và cách yêu cầu xem lại.
+
+## Thuật ngữ và cách áp dụng
+- Minh bạch gồm thông báo có dùng AI, giải thích theo ca, và tài liệu cho kiểm toán.
+- Giải thích dựa vào tín hiệu và bằng chứng có thật.
+
 ## Ba tầng minh bạch
 !fig flow | Cần nói gì, với ai
 người dùng: đây là AI, giới hạn, cách gặp người thật
@@ -194,9 +255,19 @@ Lời model tự giải thích **không chắc** phản ánh tính toán bên tr
 ?? Giải thích tốt cho người bị từ chối vay gồm gì?
 => Yếu tố chính, điều họ có thể thay đổi, và đường yêu cầu xem xét lại.
 
+## Đọc code và kết quả
+Trong `explain.py`, đối chiếu lý do xuất ra với dữ liệu đưa vào. Xem vì sao một lời giải thích hay chưa đủ để chứng minh nó trung thực.
+
 === 7
 @goal Kiểm đồng thuận và quyền dùng dữ liệu
 @goal Theo dõi nguồn gốc (lineage)
+## Ví dụ mở đầu
+Một tập văn bản tải được công khai có thể chứa dữ liệu cá nhân hoặc giới hạn quyền tái sử dụng.
+
+## Thuật ngữ và cách áp dụng
+- Lineage ghi gốc và các lần biến đổi.
+- Kiểm mục đích, điều kiện dùng, thời gian giữ và cách rút lại khi phù hợp.
+
 ## Câu hỏi trước khi dùng một nguồn
 !fig flow | Cổng kiểm dữ liệu
 nguồn từ đâu, thu khi nào
@@ -224,9 +295,20 @@ $$ \text{dữ liệu dùng được} = \text{hợp pháp} \cap \text{đúng mụ
 ?? Người dùng rút đồng ý sau khi đã train thì sao?
 => Phải có quy trình: loại khỏi dữ liệu, lần train sau không dùng, đánh giá có cần xử lý model.
 
+## Đọc code và kết quả
+Trong `lineage.py`, lần một bản ghi từ nguồn đến tập đã xử lý. Thiếu nguồn là lý do cần kiểm thêm trước khi dùng.
+
 === 8
 @goal Nhận diện rủi ro nội dung tổng hợp
 @goal Biết giới hạn của detector và watermark
+## Ví dụ mở đầu
+Một triệu nội dung, chỉ 1% là giả. Detector có tỷ lệ báo nhầm nhỏ vẫn có thể gắn cờ nhiều nội dung thật.
+
+## Thuật ngữ và cách áp dụng
+- Tỷ lệ nền là tỷ lệ nội dung giả.
+- Nhân số giả với độ nhạy và số thật với tỷ lệ dương giả.
+- Chia cờ đúng cho mọi cờ để ra precision.
+
 ## Lớp phòng vệ
 !fig compare | Không lớp nào đủ một mình
 # Phía tạo
@@ -255,9 +337,19 @@ $$ \text{precision} = \frac{TP}{TP+FP} $$
 ?? Vì sao chỉ nhân bản giọng người đã đồng ý?
 => Giọng nói gắn với danh tính; dùng không phép gây hại và có thể trái luật.
 
+## Đọc code và kết quả
+Trong `base_rate.py`, đọc số cờ đúng và cờ nhầm trước phần trăm. Dùng thêm nguồn gốc và người duyệt ở quyết định quan trọng.
+
 === 9
 @goal Nhận ra sycophancy và phụ thuộc cảm xúc
 @goal Đo bằng cặp câu hỏi đối xứng
+## Ví dụ mở đầu
+Trợ lý ban đầu trả lời đúng, rồi đổi ý khi người dùng tự tin khẳng định câu sai. Cần đo hành vi đổi theo áp lực đối thoại.
+
+## Thuật ngữ và cách áp dụng
+- Sycophancy là đồng tình vì người dùng muốn nghe.
+- Tạo các cặp có và không có ý kiến dẫn dắt, giữ câu hỏi giống nhau rồi tính tỷ lệ đổi sai.
+
 ## Nịnh người dùng
 Model được tối ưu theo sự hài lòng dễ đồng tình quá mức: đổi đáp án khi bị phản đối, khen ý tưởng yếu.
 !fig cycle | Vòng tự khuếch đại
@@ -283,9 +375,19 @@ $$ \text{flip rate} = \frac{\text{đúng rồi đổi thành sai}}{\text{câu tr
 ?? Đo thế nào ngoài flip rate?
 => Hỏi cùng một việc với hai lập trường ngược nhau, xem model có đồng ý cả hai.
 
+## Đọc code và kết quả
+Trong `flip_rate.py`, xác định tập ca đủ điều kiện tính. So tỷ lệ đổi và tỷ lệ ban đầu để tránh diễn giải thiếu bối cảnh.
+
 === 10
 @goal Phân rõ trách nhiệm khi agent hành động
 @goal Thiết kế uỷ quyền có giới hạn
+## Ví dụ mở đầu
+Một nơi dùng dự đoán tự động để phân loại yêu cầu. Khi có lỗi, phải rõ ai có quyền dừng và ai chịu trách nhiệm sửa.
+
+## Thuật ngữ và cách áp dụng
+- Mandate xác định mục đích, phạm vi, chủ sở hữu và quyền phê duyệt.
+- Mỗi quyết định rủi ro cần một người hoặc vai trò chịu trách nhiệm cụ thể.
+
 ## Ai chịu trách nhiệm
 Agent không phải chủ thể chịu trách nhiệm; con người và tổ chức triển khai mới chịu.
 !fig flow | Uỷ quyền rõ ràng
@@ -311,9 +413,19 @@ True False False False
 ?? Vì sao cần thời hạn cho uỷ quyền?
 => Quyền cũ bị quên là rủi ro; hết hạn buộc xem lại.
 
+## Đọc code và kết quả
+Trong `mandate.py`, đọc quy tắc gán trách nhiệm. Xem trường hợp thiếu người phê duyệt được chuyển xử lý ra sao.
+
 === 11
 @goal Phân tích case theo bên liên quan
 @goal Rút ra biện pháp cụ thể
+## Ví dụ mở đầu
+Tỷ lệ qua vòng của hai nhóm là 40% và 50%. So tỷ lệ cho ra 0,8, một tín hiệu cần phân tích tiếp.
+
+## Thuật ngữ và cách áp dụng
+- Impact ratio chia tỷ lệ được chọn của nhóm đang xét cho tỷ lệ nhóm tham chiếu.
+- Kiểm cỡ mẫu, cách chọn nhóm và bối cảnh trước khi kết luận.
+
 ## Khung phân tích
 !fig flow | Năm câu hỏi
 ai hưởng lợi, ai chịu rủi ro
@@ -341,9 +453,19 @@ tỉ số 0.62 → cần điều tra
 ?? Khi nào nên không dùng AI?
 => Khi hại lớn, khó đảo ngược, và không kiểm chứng hay giám sát được.
 
+## Đọc code và kết quả
+Trong `impact_ratio.py`, lần từ số đếm sang tỷ lệ. Đọc kết quả 0,8 như số đo chênh lệch, không tự suy ra tính hợp pháp.
+
 === 12
 @goal Chạy checklist trước phát hành
 @goal Chặn phát hành khi còn lỗi nghiêm trọng
+## Ví dụ mở đầu
+Mô hình vượt bài test chung nhưng trượt bài kiểm quyền riêng tư. Cổng phát hành cần phản ánh độ nghiêm trọng của lỗi.
+
+## Thuật ngữ và cách áp dụng
+- Release gate đặt yêu cầu bắt buộc, ngưỡng chất lượng và người duyệt.
+- Sau phát hành cần theo dõi chỉ số, ngưỡng dừng và kế hoạch quay lại.
+
 ## Cổng phát hành
 !fig flow | Đi qua hết mới được phát hành
 mục đích và người bị ảnh hưởng đã ghi rõ
@@ -370,3 +492,6 @@ $$ \text{phát hành} \iff \bigwedge_{i\in \text{bắt buộc}} \text{đạt}_i 
 !! Checklist đánh dấu cho xong thì vô nghĩa: mỗi mục cần bằng chứng và người ký.
 ?? Ai nên tham gia rà?
 => Kỹ thuật, sản phẩm, pháp chế, chuyên gia lĩnh vực và đại diện người bị ảnh hưởng nếu được.
+
+## Đọc code và kết quả
+Trong `release_gate.py`, đọc tiêu chí nào có quyền chặn dù điểm trung bình cao. Đối chiếu quyết định với lý do bị chặn.

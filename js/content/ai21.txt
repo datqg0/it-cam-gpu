@@ -1,6 +1,13 @@
 === 1
 @goal Phỏng vấn để tìm vấn đề, không phải xin lời khen
 @goal Viết được job-to-be-done
+## Ví dụ mở đầu
+Nhân viên chép thông tin hóa đơn mất 40 phút mỗi ngày. Trước hết hãy hiểu việc đó diễn ra lúc nào và lỗi nào tốn công nhất.
+
+## Thuật ngữ và cách áp dụng
+- Jobs-to-be-done mô tả công việc theo tình huống, động lực và kết quả.
+- Ước lượng nỗi đau bằng tần suất nhân thời gian hoặc chi phí trên mỗi lần.
+
 ## Bắt đầu từ việc người ta đang làm
 Người dùng không mua "AI", họ muốn xong một việc nhanh, rẻ hoặc ít sai hơn.
 !fig flow | Discovery
@@ -37,9 +44,19 @@ viết báo cáo tuần        36 giờ/tháng
 ?? "Tôi chắc chắn sẽ dùng" có phải bằng chứng tốt không?
 => Yếu. Bằng chứng tốt hơn là họ đã bỏ công, tiền hoặc dữ liệu cho vấn đề đó.
 
+## Đọc code và kết quả
+Đọc `jtbd.txt` để tách việc khỏi giải pháp. Trong `pain.py`, giữ đúng đơn vị khi đổi thời gian mỗi lần sang chi phí tổng.
+
 === 2
 @goal Viết problem statement không nhắc tới AI
 @goal Quyết định dùng luật, ML hay LLM
+## Ví dụ mở đầu
+Người dùng nói muốn có chatbot, nhưng thực ra muốn tra tình trạng đơn từ mã đơn. Một ô tra cứu có thể đủ.
+
+## Thuật ngữ và cách áp dụng
+- Problem framing xác định người dùng, việc cần làm, bối cảnh và tiêu chí thành công.
+- So quy tắc, tìm kiếm và AI theo độ mơ hồ của tác vụ.
+
 ## Problem framing
 Nếu không tả được vấn đề mà không dùng chữ "AI", bạn đang có công nghệ đi tìm việc.
 ~~~yaml problem.yaml
@@ -76,9 +93,20 @@ Baseline này tốn một buổi và cho bạn con số để mọi model phải
 ?? Luật đạt 95% mà LLM đạt 96% với chi phí cao hơn nhiều, chọn gì?
 => Thường chọn luật; chỉ đổi nếu 1% đó đáng tiền hơn chi phí và độ phức tạp thêm.
 
+## Đọc code và kết quả
+Đọc `problem.yaml` trước khi đọc `rules_first.py`. Lần điều kiện quyết định và nhận ra ca nào mới cần bước thông minh hơn.
+
 === 3
 @goal Chấm điểm và xếp ưu tiên use case
 @goal Nhận ra giả định rủi ro nhất
+## Ví dụ mở đầu
+Có ba ý tưởng, mỗi ý giúp số người khác nhau và tốn tháng công khác nhau. Cần một cách ưu tiên nhất quán.
+
+## Thuật ngữ và cách áp dụng
+- RICE nhân Reach, Impact và Confidence rồi chia Effort.
+- Chấm theo cùng kỳ và thang.
+- Kiểm giả định quan trọng có thể làm thứ tự đảo.
+
 ## RICE
 $$ \text{RICE} = \frac{\text{Reach}\times\text{Impact}\times\text{Confidence}}{\text{Effort}} $$
 ~~~py rice.py
@@ -114,9 +142,19 @@ Liệt kê điều phải đúng thì dự án mới sống, xếp theo mức qu
 ?? Ý tưởng điểm cao nhưng không lấy được dữ liệu thì sao?
 => Không làm được lúc này; kiểm quyền và chất lượng dữ liệu trước khi xếp hạng.
 
+## Đọc code và kết quả
+Trong `rice.py`, đối chiếu từng biến trước khi nhìn điểm. Thử giảm confidence của ý còn thiếu bằng chứng để hiểu độ nhạy.
+
 === 4
 @goal Quy lỗi về tiền hoặc thời gian
 @goal Chọn ngưỡng theo chi phí
+## Ví dụ mở đầu
+Bỏ sót giao dịch gian lận tốn lớn hơn việc kiểm một giao dịch thật. Ngưỡng phải phản ánh chi phí hai loại lỗi.
+
+## Thuật ngữ và cách áp dụng
+- Tính kỳ vọng tổn thất cho từng hành động bằng xác suất nhân chi phí.
+- Chọn hành động ít tổn thất nhất hoặc thêm vùng người duyệt ở giữa.
+
 ## Không phải lỗi nào cũng như nhau
 Bỏ sót giao dịch gian lận khác với chặn nhầm khách thật.
 $$ \mathbb E[\text{chi phí}] = C_{FP}\cdot FP + C_{FN}\cdot FN + C_{\text{review}}\cdot N_{\text{review}} $$
@@ -149,9 +187,20 @@ phản hồi của người → dữ liệu mới
 ?? Với $C_{FP}=1$, $C_{FN}=4$ thì $p^*$ bằng bao nhiêu?
 => 1/(1+4) = 0,2.
 
+## Đọc code và kết quả
+Trong `threshold.py`, lần chênh chi phí đến ngưỡng. So ca dưới, trên và sát ngưỡng thay vì dùng cố định 0,5.
+
 === 5
 @goal Chọn mức tự chủ cho một tính năng
 @goal Biết khi nào được nâng mức
+## Ví dụ mở đầu
+AI soạn email nháp có thể sửa được, còn AI tự gửi email hàng loạt có hậu quả rộng hơn. Mức tự chủ cần phù hợp.
+
+## Thuật ngữ và cách áp dụng
+- Tự chủ đi từ gợi ý đến thi hành.
+- Dựa vào rủi ro và khả năng đảo ngược.
+- Rule of three ước lượng cận trên tỷ lệ lỗi gần 3/n khi không thấy lỗi.
+
 ## Các mức
 | Mức | AI làm gì | Người làm gì |
 | gợi ý | đề xuất | tự làm |
@@ -187,9 +236,19 @@ for n in (30, 300, 3000):
 ?? Đạt 50 ca không lỗi có đủ để tự động chuyển tiền?
 => Không; cận trên lỗi vẫn khoảng 6% và hậu quả lớn, khó đảo ngược.
 
+## Đọc code và kết quả
+Trong `rule_of_three.py`, so cận với các cỡ mẫu. Đọc kết quả để chọn bằng chứng cần có trước khi nâng quyền.
+
 === 6
 @goal Thiết kế luồng sửa, hoàn tác và fallback
 @goal Đo mức người dùng tin đúng chỗ
+## Ví dụ mở đầu
+Hệ thống không chắc về mã khách hàng. Giao diện có thể yêu cầu xác nhận hoặc chuyển sang nhập tay.
+
+## Thuật ngữ và cách áp dụng
+- Fallback là đường tiếp tục khi AI không đủ tin cậy.
+- Calibrated reliance nghĩa là người dùng tin phù hợp với năng lực thật.
+
 ## Giả định AI sẽ sai
 Thiết kế đường đi khi sai **trước**, rồi mới tới đường đi đẹp.
 !fig flow | Đường đi khi có lỗi
@@ -234,9 +293,19 @@ quá tin 60% | thiếu tin 18%
 ?? Tỉ lệ chấp nhận gợi ý rất cao có chắc là tốt?
 => Không; có thể người dùng đang bấm theo quán tính.
 
+## Đọc code và kết quả
+Trong `fallback.py`, theo ca mơ hồ đến tuyến xử lý. Trong `reliance.py`, so mức người dùng nhận và từ chối gợi ý đúng hoặc sai.
+
 === 7
 @goal Chọn loại prototype theo câu hỏi cần trả lời
 @goal Chạy một buổi thử người dùng
+## Ví dụ mở đầu
+Một prototype tra sản phẩm chỉ cần đủ để kiểm người dùng có tìm đúng hàng hay không.
+
+## Thuật ngữ và cách áp dụng
+- Định nghĩa giả định và tác vụ quan sát được.
+- Nếu sự cố xảy ra với xác suất p, xác suất không thấy trong n lần độc lập là (1−p)^n.
+
 ## Prototype để học, không để khoe
 | Loại | Trả lời | Tốn |
 | phác giấy | luồng có hiểu được không | giờ |
@@ -266,9 +335,19 @@ Vài người là đủ tìm lỗi lớn, không đủ để đo tỉ lệ.
 ?? Người dùng khen đẹp nhưng không hoàn thành được việc. Kết quả thế nào?
 => Không đạt; hành vi quan trọng hơn lời khen.
 
+## Đọc code và kết quả
+Trong `users_needed.py`, đọc số người theo tỷ lệ vấn đề và mức tin cậy. Giả định độc lập không thay thế việc chọn đúng nhóm người.
+
 === 8
 @goal Viết PRD ngắn cho tính năng AI
 @goal Đặt tiêu chí chấp nhận đo được
+## Ví dụ mở đầu
+Nhóm sản phẩm muốn “trả lời hay”. Kỹ sư cần số đo cụ thể như tỷ lệ câu có nguồn và độ trễ p95.
+
+## Thuật ngữ và cách áp dụng
+- PRD ghi mục tiêu, phạm vi, dữ liệu và giới hạn.
+- Tiêu chí nghiệm thu ở mức mô hình, hệ thống và người dùng cần kiểm được.
+
 ## PRD cho AI khác ở đâu
 Đầu ra không xác định, nên "làm đúng như mô tả" phải được thay bằng **bộ ví dụ và ngưỡng**.
 ~~~yaml prd.yaml
@@ -305,9 +384,20 @@ $$ \text{đạt} = \bigwedge_i \big(m_i \text{ qua ngưỡng}_i\big) $$
 ?? Vì sao tách lỗi nghiêm trọng khỏi accuracy?
 => Vì một lỗi hiếm có thể gây hậu quả lớn mà con số trung bình không thể hiện.
 
+## Đọc code và kết quả
+Trong `prd.yaml`, lần mục tiêu đến ngưỡng. Trong `acceptance.py`, xem một bản được chấp nhận dựa vào những điều kiện nào.
+
 === 9
 @goal Chọn North Star, chỉ số đầu vào và guardrail
 @goal Đọc funnel và retention
+## Ví dụ mở đầu
+Nhiều người mở trợ lý nhưng ít người hoàn thành tác vụ. Tăng lượt mở có thể không cải thiện giá trị.
+
+## Thuật ngữ và cách áp dụng
+- Cây chỉ số nối mục tiêu với bước trong funnel.
+- Tỷ lệ chuyển đổi chia số sang bước sau cho số ở bước hiện tại.
+- Retention theo dõi nhóm người quay lại.
+
 ## Cây chỉ số
 !fig flow | Từ mục tiêu xuống việc làm được
 North Star :: số phiếu xử lý đúng ngay lần đầu
@@ -348,9 +438,20 @@ T11 100%  56%  47%  44%
 ?? Lượt hỏi lại tăng gấp đôi là tin vui?
 => Chưa chắc; có thể câu trả lời đầu không dùng được.
 
+## Đọc code và kết quả
+Trong `funnel.py`, tìm bước rơi nhiều. Trong `cohort.py`, đọc tỷ lệ quay lại trong cùng cửa sổ thời gian.
+
 === 10
 @goal Tính cỡ mẫu trước khi chạy A/B
 @goal Tránh dừng sớm
+## Ví dụ mở đầu
+Biến thể B dẫn trước ngày đầu. Dừng thử nghiệm ngay có thể chọn nhầm chỉ vì dao động.
+
+## Thuật ngữ và cách áp dụng
+- A/B ngẫu nhiên hóa nhóm, đặt chỉ số và cỡ mẫu.
+- Chọn hiệu ứng tối thiểu và mức sai trước.
+- Nếu cần đọc sớm, dùng thiết kế tuần tự phù hợp.
+
 ## Thử nghiệm
 Chia ngẫu nhiên người dùng vào A và B, chốt **trước** chỉ số, mức thay đổi tối thiểu cần phát hiện và thời gian.
 Cỡ mẫu mỗi nhóm cho tỉ lệ, với $\alpha=0{,}05$ hai phía và power 80%:
@@ -400,9 +501,19 @@ kiểm tỉ lệ chia nhóm có đúng không
 ?? Hai nhóm y hệt nhau mà vẫn thấy "có ý nghĩa" thì vì sao?
 => Do may rủi, và tăng mạnh khi xem kết quả nhiều lần.
 
+## Đọc code và kết quả
+Trong `sample_size.py`, xem hiệu ứng muốn phát hiện ảnh hưởng cỡ mẫu. Trong `peeking.py`, đọc vì sao xem lặp có thể tăng báo động sai.
+
 === 11
 @goal Phân biệt PoC, pilot và production
 @goal Viết cổng go/no-go trước khi chạy
+## Ví dụ mở đầu
+Một bản đạt test offline nhưng chưa có bằng chứng ở lưu lượng thật. Có thể mở lần lượt theo nhóm sử dụng.
+
+## Thuật ngữ và cách áp dụng
+- Đi từ offline đến shadow hoặc canary, rồi mở rộng khi đạt ngưỡng.
+- Guardrail đặt điều kiện dừng, quay lại và chủ sở hữu quyết định.
+
 ## Ba giai đoạn
 | Giai đoạn | Câu hỏi | Người dùng |
 | PoC | làm được không | đội dự án |
@@ -439,9 +550,19 @@ Mỗi nấc có điều kiện lùi lại.
 ?? Chất lượng đạt nhưng không ai dùng ở pilot, có go không?
 => Không; giá trị chưa được chứng minh. Tìm hiểu vì sao trước.
 
+## Đọc code và kết quả
+Đọc `gate.yaml` để biết ngưỡng, rồi `gate.py` để hiểu cách các chỉ số điều khiển việc mở rộng.
+
 === 12
 @goal Tính chi phí và lãi trên mỗi việc
 @goal Lập roadmap theo giả thuyết
+## Ví dụ mở đầu
+Một tính năng giá 1.000 đồng mỗi lượt nhưng tạo giá trị chỉ ở một phần số lượt. Chi phí trên lượt hữu ích có thể cao hơn nhiều.
+
+## Thuật ngữ và cách áp dụng
+- Unit economics chia chi phí phục vụ cho đơn vị giá trị.
+- Tính doanh thu trừ chi phí biến đổi, kiểm theo nhóm và dùng kết quả lập ưu tiên.
+
 ## Kinh tế đơn vị
 $$ \text{chi phí mỗi việc đúng} = \frac{c_{\text{model}} + c_{\text{hạ tầng}} + r\cdot c_{\text{người}}}{\text{tỉ lệ thành công}} $$
 với $r$ là tỉ lệ phải có người xử lý.
@@ -478,3 +599,6 @@ Viết theo **câu hỏi cần trả lời**, không chỉ danh sách tính năn
 !! Giá model và hạn mức thay đổi thường xuyên; tính lại kinh tế đơn vị định kỳ, đừng ghi cứng.
 ?? Người dùng trả phí cố định nhưng chi phí tăng theo lượt, rủi ro gì?
 => Nhóm dùng nhiều có thể làm biên lãi âm; cần hạn mức hoặc bậc giá.
+
+## Đọc code và kết quả
+Trong `unit_cost.py`, kiểm token, nhân công và tỷ lệ thành công. Đọc chi phí mỗi lượt cùng chi phí mỗi kết quả có ích.

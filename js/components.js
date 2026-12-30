@@ -143,13 +143,17 @@ export function renderHeroAttentionWidget(active = false) {
 }
 
 export function renderCodeBlock(codeObj) {
+  const { lang = 'python', filename, content } = codeObj;
+  const highlighted = lang === 'py' || lang === 'python'
+    ? highlightPython(content)
+    : escapeHtml(content);
   return `
     <div class="khung-code">
       <div class="dau-code">
-        <span>${escapeHtml(codeObj.filename || codeObj.lang || 'python')}</span>
+        <span>${escapeHtml(filename || lang)}</span>
         <button type="button" class="nut-chep" data-copy-code="1">Chép code</button>
       </div>
-      <pre data-raw="${escapeHtml(codeObj.content)}"><code>${highlightPython(codeObj.content)}</code></pre>
+      <pre data-raw="${escapeHtml(content)}"><code>${highlighted}</code></pre>
     </div>
   `;
 }

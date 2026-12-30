@@ -1,6 +1,14 @@
 === 1
 @goal Chốt một bài toán hẹp, đo được
 @goal Viết SLO và dựng golden set 100 câu
+## Ví dụ mở đầu
+Chọn trợ lý trả lời nội quy thư viện. Người dùng cần câu có nguồn và dịch vụ phải đáp trong thời hạn đã hứa.
+
+## Thuật ngữ và cách áp dụng
+- SLO là mục tiêu có thể đo.
+- Golden set là các ca chuẩn, gồm câu có câu trả lời, câu thiếu dữ liệu và ca quyền hạn.
+- Viết kỳ vọng trước khi tối ưu.
+
 ## Chọn bài toán
 Ví dụ xuyên suốt đồ án: **trợ lý hỏi đáp quy chế nội bộ**. Người dùng là ai, hỏi gì, sai thì sao, ngoài phạm vi là gì: viết ra một trang.
 !fig flow | Sáu mốc của đồ án
@@ -43,9 +51,19 @@ for r in rows:
 ?? Nộp gì ở mốc 1?
 => Một trang mô tả bài toán, bảng SLO, file golden set và script kiểm file.
 
+## Đọc code và kết quả
+Trong `golden_check.py`, đọc quy tắc kiểm từng ca. Dùng lỗi trả về để bổ sung dữ liệu kiểm, thay vì viết đáp án theo kết quả hiện tại.
+
 === 2
 @goal Dựng Hybrid RAG + reranker
 @goal Có một lệnh chạy eval cho ra bảng số
+## Ví dụ mở đầu
+Trợ lý tìm đúng quy định mượn sách nhưng trả số ngày sai. Đo riêng truy xuất và sinh câu trả lời.
+
+## Thuật ngữ và cách áp dụng
+- Baseline là hệ thống đơn giản dùng để so.
+- Recall@k kiểm bằng chứng có vào top k, còn faithfulness kiểm nội dung trả lời dựa trên bằng chứng.
+
 ## Kiến trúc baseline
 !fig flow | Đơn giản trước
 chunk tài liệu kèm tiêu đề và id
@@ -77,9 +95,19 @@ recall@1 0.33 | recall@3 0.67 | MRR 0.44
 ?? Recall@5 thấp thì đổi LLM có giúp không?
 => Gần như không: đoạn đúng chưa vào ngữ cảnh.
 
+## Đọc code và kết quả
+Trong `mini_eval.py`, lần hai phép đo theo từng ca. Khi chỉ một phép đo giảm, kiểm tầng tương ứng trước.
+
 === 3
 @goal Viết vòng agent có giới hạn
 @goal Lưu checkpoint để chạy tiếp
+## Ví dụ mở đầu
+Trợ lý chỉ cần tra danh mục và trạng thái sách, nên chưa cần quyền chỉnh danh mục hoặc gửi tin.
+
+## Thuật ngữ và cách áp dụng
+- Tool là hàm có đầu vào và đầu ra xác định.
+- Vòng agent gọi từng công cụ, ghi kết quả và dừng khi hoàn thành hoặc hết ngân sách.
+
 ## Công cụ tối thiểu
 `search_docs`, `calc`, `create_ticket` (cần người duyệt). Code chạy trong sandbox không mạng, giới hạn thời gian và bộ nhớ.
 !fig cycle | Vòng agent
@@ -125,9 +153,19 @@ checkpoint: True 2 bước
 ?? Kiểm thử gì cho mốc này?
 => Lỗi công cụ, vượt số bước, ngắt giữa chừng rồi chạy tiếp, và yêu cầu ngoài quyền.
 
+## Đọc code và kết quả
+Trong `agent_loop.py`, lần lời gọi và cập nhật trạng thái qua một ca. Tìm điều kiện dừng và cách xử lý công cụ không trả dữ liệu.
+
 === 4
 @goal Fine-tune model nhỏ cho router/trích xuất
 @goal Chứng minh tốt hơn baseline prompt
+## Ví dụ mở đầu
+Bộ định tuyến gán nhầm câu về tài khoản thành câu tìm sách. Có thể tinh chỉnh cho nhóm lỗi nếu dữ liệu đã đủ.
+
+## Thuật ngữ và cách áp dụng
+- QLoRA dùng nền lượng tử hóa và adapter học được.
+- Ước lượng VRAM theo từng khoản, rồi tính F1 từ precision và recall để đo định tuyến.
+
 ## Chọn đúng việc để fine-tune
 Phân loại ý định hoặc trích xuất JSON: đầu ra hẹp, đo được. **Không** fine-tune để nhồi kiến thức quy chế (đó là việc của RAG).
 !fig flow | Quy trình QLoRA
@@ -170,9 +208,19 @@ macro-F1 = 0.66
 ?? Fine-tune không hơn baseline thì sao?
 => Báo cáo trung thực và giữ baseline; đó cũng là kết quả.
 
+## Đọc code và kết quả
+Trong `qlora_vram.py`, tách nền, adapter và chi phí phụ. Trong `router_f1.py`, kiểm cách tính cho lớp nhỏ để tránh bị điểm chung che mất.
+
 === 5
 @goal So các mức lượng tử bằng số
 @goal Load test và đọc p95
+## Ví dụ mở đầu
+Một số câu nhanh, nhưng 5% câu cuối rất chậm. Chỉ báo trung bình không cho thấy người dùng chờ lâu nhất.
+
+## Thuật ngữ và cách áp dụng
+- Phân vị p95 là mức khoảng 95% lượt không vượt qua.
+- Đo với tải ghi rõ, rồi so cache hit, tốc độ, chi phí và chất lượng.
+
 ## Bảng cần điền
 | Cấu hình | Đúng (golden) | p95 TTFT | token/s | VRAM |
 | FP16 | | | | |
@@ -205,9 +253,19 @@ Ghi tỉ lệ hit của exact và semantic cache, và **số lần trả nhầm*
 ?? Vì sao báo p95 thay vì trung bình?
 => Trung bình che mất nhóm người dùng phải chờ rất lâu.
 
+## Đọc code và kết quả
+Trong `percentile.py`, đọc vị trí phân vị trên mẫu sắp xếp. So trước và sau cache, giữ cùng tải và câu hỏi.
+
 === 6
 @goal Thêm guardrails và giám sát
 @goal Bảo vệ đồ án bằng bằng chứng
+## Ví dụ mở đầu
+Demo cần cho thấy một câu được trả đúng và một câu thiếu bằng chứng được xử lý rõ ràng. Hai ca giúp người chấm thấy cả năng lực lẫn giới hạn.
+
+## Thuật ngữ và cách áp dụng
+- Scorecard gom tiêu chí, trọng số, bằng chứng và việc còn thiếu.
+- Tách số liệu đã đo khỏi mục tiêu trong báo cáo.
+
 ## Hoàn thiện
 !fig flow | Lớp bảo vệ và quan sát
 xác thực, rate limit
@@ -241,3 +299,6 @@ Chuẩn bị một câu đúng, một câu ngoài phạm vi, một lần thử i
 !! Đừng giấu chỉ số chưa đạt. Nêu nguyên nhân và bước sửa thuyết phục hơn con số đẹp không tái lập được.
 ?? Người chấm hỏi "vì sao tin con số này?" thì đưa gì?
 => Bộ golden, script eval, cấu hình và lệnh chạy lại.
+
+## Đọc code và kết quả
+Trong `scorecard.py`, lần điểm thành phần và tổng. Đọc kết quả cùng các điều kiện bắt buộc, rồi ghi nguồn bằng chứng cho bằng điểm.

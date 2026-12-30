@@ -1,6 +1,14 @@
 === 1
 @goal Vẽ pipeline index và truy vấn
 @goal Định vị lỗi thuộc tầng nào
+## Ví dụ mở đầu
+Nhân viên hỏi “còn mấy ngày phép”. Hệ thống cần tìm chính sách áp dụng trước khi soạn câu trả lời.
+
+## Thuật ngữ và cách áp dụng
+- RAG có đường lập chỉ mục và đường trả lời.
+- Chia tài liệu, lưu biểu diễn, tìm đoạn khi có câu hỏi rồi sinh từ bằng chứng.
+- Đo truy xuất và sinh riêng.
+
 ## Hai đường chạy
 !fig flow | Offline: lập chỉ mục
 tài liệu
@@ -36,9 +44,19 @@ sau generate : 72.1%
 ?? Câu trả lời sai, việc đầu tiên nên kiểm gì?
 => Đoạn đúng có nằm trong ngữ cảnh đưa cho LLM không.
 
+## Đọc code và kết quả
+Trong `funnel.py`, đọc số mẫu còn qua từng tầng. Tìm tầng mất nhiều câu có bằng chứng để biết nên cải thiện chỗ nào.
+
 === 2
 @goal Xử lý bảng và bố cục khi parse
 @goal Chia chunk theo cấu trúc
+## Ví dụ mở đầu
+Quy định nghỉ phép ghi điều kiện và ngoại lệ ở hai đoạn liền nhau. Cắt máy móc có thể chia đôi thông tin cần thiết.
+
+## Thuật ngữ và cách áp dụng
+- Parse lấy bố cục có nghĩa, chunk là đoạn được lập chỉ mục.
+- Cắt theo tiêu đề khi có thể, giữ metadata và dùng phần chồng khi cần.
+
 ## Parse
 PDF lưu vị trí ký tự, không lưu "đoạn" hay "bảng". Cần kiểm: thứ tự đọc nhiều cột, header/footer lặp, bảng, công thức, ảnh quét.
 !fig compare | Chia theo ký tự hay theo cấu trúc
@@ -78,9 +96,19 @@ Chunk nhỏ: khớp chính xác hơn nhưng thiếu bối cảnh. Chunk to: đ�
 ?? L = 10 000 token, s = 500, o = 50 thì khoảng bao nhiêu chunk?
 => $\lceil 9950/450\rceil = 23$.
 
+## Đọc code và kết quả
+Trong `chunk.py`, đọc đoạn thu được và vị trí cắt. Xem một truy vấn cần biết cả điều kiện và ngoại lệ còn đủ thông tin không.
+
 === 3
 @goal Viết công thức BM25 và hiểu từng phần
 @goal Biết khi nào từ khoá thắng embedding
+## Ví dụ mở đầu
+Câu hỏi có mã phụ tùng “ZX-42”. Truy xuất theo từ chính xác có thể tìm đúng tài liệu nhanh hơn độ gần ngữ nghĩa.
+
+## Thuật ngữ và cách áp dụng
+- BM25 cộng đóng góp của các từ truy vấn.
+- IDF coi trọng từ hiếm, tần suất có bão hòa và chiều dài tài liệu làm hệ số điều chỉnh.
+
 ## TF-IDF
 Từ xuất hiện nhiều trong tài liệu (TF) và hiếm trong kho (IDF) thì quan trọng.
 ## BM25
@@ -120,9 +148,20 @@ Mã lỗi, mã sản phẩm, tên riêng, số điều luật: cần khớp **đ
 ?? b = 0 nghĩa là gì?
 => Không phạt tài liệu dài.
 
+## Đọc code và kết quả
+Trong `bm25.py`, theo một từ qua IDF và trọng số tần suất. Đọc thứ hạng cuối theo tài liệu, không đọc điểm như xác suất.
+
 === 4
 @goal Hiểu HNSW tìm gần đúng
 @goal Tính bộ nhớ của PQ và SQ
+## Ví dụ mở đầu
+Một kho có một triệu vector 768 chiều. Tìm chính xác từng vector có thể đắt ở cả bộ nhớ lẫn độ trễ.
+
+## Thuật ngữ và cách áp dụng
+- ANN tìm láng giềng gần đúng để đổi recall lấy tốc độ.
+- Lượng tử hóa giảm byte lưu từng thành phần hoặc mã cụm.
+- Tính kích thước thô trước khi cộng chỉ mục và metadata.
+
 ## Tìm láng giềng gần nhất
 Quét toàn bộ tốn $O(Nd)$. **HNSW** dựng đồ thị nhiều tầng: tầng trên thưa để nhảy xa, tầng dưới dày để tinh chỉnh.
 !fig flow | Tìm kiếm trên HNSW
@@ -156,9 +195,19 @@ Cách hay dùng: tìm bằng vector nén, rồi **chấm lại** top ứng viên
 ?? Vì sao PQ làm giảm recall?
 => Khoảng cách được tính trên bản xấp xỉ, thứ tự các điểm gần nhau có thể đảo.
 
+## Đọc code và kết quả
+Trong `memory_index.py`, kiểm các thừa số số vector, chiều và byte. Đọc kết quả như ước lượng nền của phần lưu vector.
+
 === 5
 @goal Kết hợp BM25 và vector bằng RRF
 @goal Hiểu vai trò hằng số k
+## Ví dụ mở đầu
+BM25 cho điểm 12, còn cosine cho 0,8. Cộng hai số ngay sẽ làm điểm BM25 lấn át do khác thang.
+
+## Thuật ngữ và cách áp dụng
+- RRF chuyển mỗi hạng r thành 1/(k+r) rồi cộng theo tài liệu.
+- Tài liệu có mặt cao trong nhiều danh sách được thưởng.
+
 ## Vấn đề cộng điểm
 Điểm BM25 không chặn trên, cosine nằm trong [−1, 1]: cộng thẳng không có nghĩa.
 ## Reciprocal Rank Fusion
@@ -196,9 +245,20 @@ Chuẩn hoá điểm rồi cộng có trọng số $\alpha$ cũng tốt, nhưng 
 ?? k lớn làm gì?
 => Làm phẳng khác biệt giữa các hạng đầu, nên sự đồng thuận quan trọng hơn vị trí số một.
 
+## Đọc code và kết quả
+Trong `rrf.py`, theo một tài liệu qua cả hai danh sách. So điểm theo thứ hạng và xem cách xử lý tài liệu vắng ở một bộ tìm.
+
 === 6
 @goal So sánh bi-encoder và cross-encoder
 @goal Chọn số ứng viên rerank
+## Ví dụ mở đầu
+Tìm nhanh 100 đoạn rồi chỉ đọc kỹ 20 đoạn tốt nhất có thể vừa nhanh vừa chính xác.
+
+## Thuật ngữ và cách áp dụng
+- Bi-encoder tạo vector độc lập để lấy ứng viên.
+- Cross-encoder đọc cặp câu hỏi–đoạn cùng nhau để xếp lại.
+- Chi phí tầng hai tăng theo số cặp.
+
 ## Hai kiểu encoder
 !fig compare | Đọc riêng hay đọc chung
 # Bi-encoder
@@ -233,9 +293,19 @@ Rerank không cứu được tài liệu **không nằm trong** K ứng viên.
 ?? Vì sao không dùng cross-encoder cho cả kho?
 => Phải chạy model cho từng tài liệu mỗi câu hỏi: quá đắt.
 
+## Đọc code và kết quả
+Trong `rerank_cost.py`, nhân chi phí mỗi cặp với số ứng viên và đối chiếu với ngân sách. Giảm k có thể làm mất tài liệu đúng trước khi xếp lại.
+
 === 7
 @goal Thêm ngữ cảnh cho chunk mồ côi
 @goal Sinh metadata để lọc
+## Ví dụ mở đầu
+Đoạn “áp dụng từ ngày 01/01” đứng riêng không cho biết đang nói đến chính sách nào.
+
+## Thuật ngữ và cách áp dụng
+- Contextual retrieval bổ sung ngữ cảnh như tiêu đề và chủ đề vào đoạn.
+- Metadata là trường có cấu trúc dùng để lọc hoặc trích dẫn.
+
 ## Chunk mất bối cảnh
 "Doanh thu tăng 3% so với quý trước" — công ty nào, quý nào?
 ## Contextual retrieval
@@ -267,9 +337,19 @@ print([c["id"] for c in chunks if all(c[k] == v for k, v in want.items())])
 ?? Vì sao lọc metadata trước tìm kiếm tốt hơn lọc sau?
 => Lọc sau có thể loại gần hết top-K, còn lại quá ít kết quả.
 
+## Đọc code và kết quả
+Trong `chunk_meta.json`, tìm nguồn và thuộc tính. Trong `meta_filter.py`, đọc ứng viên còn lại khi áp bộ lọc và để ý đoạn bị loại vì sai phạm vi.
+
 === 8
 @goal Viết lại câu hỏi hội thoại thành câu độc lập
 @goal Dùng multi-query và HyDE đúng lúc
+## Ví dụ mở đầu
+Người dùng gõ “gia hạn thế nào” mà không nói gia hạn giấy tờ gì. Cách diễn đạt truy vấn làm thay đổi ứng viên.
+
+## Thuật ngữ và cách áp dụng
+- Multi-query đưa nhiều cách hỏi vào bộ tìm.
+- HyDE dùng văn bản giả định để tìm ứng viên, sau đó vẫn kiểm bằng tài liệu thật.
+
 ## Câu hỏi người dùng thường thiếu
 "Thế còn gói kia thì sao?" không truy xuất được gì.
 !fig flow | Ba kỹ thuật
@@ -297,9 +377,19 @@ print(sorted(score, key=score.get, reverse=True))
 ?? Chi phí thêm của các kỹ thuật này là gì?
 => Một lượt LLM trước truy xuất và nhiều truy vấn hơn: tăng độ trễ.
 
+## Đọc code và kết quả
+Trong `multi_query.py`, theo dõi việc hợp nhất kết quả và bỏ trùng. Dùng các đoạn thật trong danh sách để xác minh ý định.
+
 === 9
 @goal Hiểu MaxSim của ColBERT
 @goal Biết đánh đổi lưu trữ
+## Ví dụ mở đầu
+Một đoạn khớp từ “bảo hành” và đoạn khác khớp mã sản phẩm. Ta muốn giữ chi tiết khớp ở cấp token.
+
+## Thuật ngữ và cách áp dụng
+- Late interaction lưu nhiều vector mỗi tài liệu.
+- Với từng token truy vấn, lấy điểm cao nhất với token văn bản rồi cộng các cực đại.
+
 ## Một vector mỗi token
 Một vector cho cả đoạn phải nén mọi ý. ColBERT giữ **mỗi token một vector**.
 $$ s(q,d) = \sum_{i\in q}\max_{j\in d} \; q_i\cdot d_j $$
@@ -330,9 +420,19 @@ Nén mạnh (lượng tử hoá, phần dư) giúp giảm đáng kể bộ nhớ
 ?? Vì sao gọi là "late" interaction?
 => Hai bên mã hoá riêng, chỉ tương tác ở bước chấm điểm cuối.
 
+## Đọc code và kết quả
+Trong `maxsim.py`, kiểm trục dùng max trước khi sum. Một điểm cao đơn lẻ không bù được mọi từ còn thiếu trong mọi truy vấn.
+
 === 10
 @goal Biết câu hỏi nào cần đồ thị
 @goal Duyệt đa bước trên quan hệ
+## Ví dụ mở đầu
+Câu hỏi “ai quản lý công ty mẹ của X” cần tìm X, quan hệ công ty mẹ rồi quan hệ quản lý.
+
+## Thuật ngữ và cách áp dụng
+- GraphRAG lập nút thực thể và cạnh quan hệ.
+- Tìm điểm bắt đầu, đi qua số hop giới hạn rồi dùng đoạn nguồn kiểm từng cạnh.
+
 ## Khi top-K không đủ
 "Sếp của người phụ trách dự án X là ai?" cần **nối** nhiều tài liệu.
 !fig flow | Đi theo quan hệ
@@ -371,9 +471,20 @@ Dự án X → phụ trách bởi → Lan → báo cáo cho → Minh
 ?? Loại câu hỏi nào đồ thị giúp rõ nhất?
 => Đa bước qua thực thể, và tổng hợp chủ đề trên toàn kho.
 
+## Đọc code và kết quả
+Trong `graph_hop.py`, ghi lại nút thăm ở mỗi bước. Đọc đường đi từ nút gốc đến kết quả thay vì chỉ nhìn tên đích.
+
 === 11
 @goal Lọc quyền trước khi truy xuất
 @goal Đồng bộ thêm, sửa, xoá
+## Ví dụ mở đầu
+Hai nhân viên hỏi cùng cụm từ, một người được xem tài liệu nhân sự còn người kia không.
+
+## Thuật ngữ và cách áp dụng
+- ACL là danh sách hoặc luật cấp quyền.
+- Lọc theo quyền hiện tại trước khi đưa đoạn vào ngữ cảnh.
+- Đồng bộ quyền khi tài liệu hoặc thành viên đổi.
+
 ## Quyền là việc của hệ thống
 Không bao giờ nhờ LLM "đừng tiết lộ". Tài liệu người dùng không có quyền thì **không được vào ngữ cảnh**.
 !fig flow | Truy vấn có phân quyền
@@ -406,9 +517,19 @@ $$ \text{độ cũ} = t_{\text{truy vấn thấy được}} - t_{\text{tài li�
 ?? Vì sao hash nội dung có ích khi đồng bộ?
 => Chỉ embed lại chunk thật sự thay đổi.
 
+## Đọc code và kết quả
+Trong `acl.py`, so kết quả của hai người dùng. Tài liệu bị lọc phải vắng khỏi dữ liệu cấp cho mô hình, không chỉ khỏi phần hiển thị.
+
 === 12
 @goal Tính Recall@K, MRR, NDCG
 @goal Đo faithfulness
+## Ví dụ mở đầu
+Truy xuất tìm đúng quy chế nhưng câu trả lời vẫn bịa ngày hiệu lực. Đó là hai bài toán đánh giá khác nhau.
+
+## Thuật ngữ và cách áp dụng
+- Recall@k hỏi bằng chứng đúng có vào top k hay không.
+- Faithfulness xem các mệnh đề trong câu trả lời được bằng chứng hỗ trợ hay không.
+
 ## Chỉ số truy xuất
 $$ \mathrm{Recall@K} = \frac{|\text{đúng trong top K}|}{|\text{đúng}|}, \qquad \mathrm{MRR} = \frac1{|Q|}\sum_q \frac1{\mathrm{rank}_q} $$
 $$ \mathrm{DCG@K} = \sum_{i=1}^{K}\frac{rel_i}{\log_2(i+1)}, \qquad \mathrm{NDCG} = \frac{\mathrm{DCG}}{\mathrm{IDCG}} $$
@@ -444,3 +565,6 @@ $$ \text{faithfulness} = \frac{\text{số khẳng định có căn cứ}}{\text{
 !! Trung thành với ngữ cảnh **không** đồng nghĩa đúng: ngữ cảnh cũ hoặc sai thì câu trả lời sai vẫn đạt 1,0.
 ?? Recall cao mà MRR thấp nói gì?
 => Có lấy được tài liệu đúng nhưng nằm thấp; cần reranker.
+
+## Đọc code và kết quả
+Trong `metrics.py`, lần danh sách đúng qua các phép đếm. Đọc mẫu số của mỗi metric để khoanh vùng vấn đề ở tầng tìm hoặc sinh.

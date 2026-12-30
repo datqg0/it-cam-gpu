@@ -1,6 +1,13 @@
 === 1
 @goal Hiểu vì sao thử vài câu là không đủ
 @goal Ước lượng xác suất bỏ sót lỗi
+## Ví dụ mở đầu
+Ba câu demo đều hay nhưng một loại câu hỏi hiếm luôn sai. Cảm nhận từ demo không đại diện sản phẩm.
+
+## Thuật ngữ và cách áp dụng
+- Eval biến yêu cầu thành tập ca, đáp án hoặc rubric và tiêu chí đo.
+- Chia theo lát cắt để lỗi hiếm không bị điểm trung bình che mất.
+
 ## Vibe check
 Gõ vài câu, thấy ổn, phát hành. Lỗi hiếm gần như chắc chắn lọt.
 $$ P(\text{không thấy lỗi nào trong } n \text{ mẫu}) = (1-p)^n $$
@@ -32,9 +39,19 @@ sửa hệ thống, chạy lại toàn bộ
 ?? Vibe check còn dùng được khi nào?
 => Để khám phá ý tưởng ban đầu; không dùng làm căn cứ phát hành.
 
+## Đọc code và kết quả
+Trong `miss.py`, xem xác suất bỏ sót lỗi đổi thế nào theo cỡ mẫu. Đọc kết quả như lý do cần chủ động lấy nhóm hiếm.
+
 === 2
 @goal Phân loại lỗi trước khi chọn chỉ số
 @goal Ưu tiên theo tần suất và tác hại
+## Ví dụ mở đầu
+Một nhóm lỗi chiếm 70% khiếu nại. Viết bộ kiểm cho nhóm đó trước có thể giảm nhiều rủi ro nhất.
+
+## Thuật ngữ và cách áp dụng
+- Taxonomy lỗi chia sự cố theo nguyên nhân hoặc hệ quả.
+- Xếp theo tần suất, tính tỷ lệ lũy kế rồi chọn nhóm ưu tiên cùng mức nghiêm trọng.
+
 ## Đọc dữ liệu trước
 Lấy 50–100 trường hợp, đọc, ghi chú tự do, rồi gom nhóm.
 !fig bars | Ví dụ kết quả phân loại 80 lỗi
@@ -66,9 +83,19 @@ khác          tần suất  8 × tác hại 1 = 8
 ?? Vì sao nhân thêm tác hại?
 => Lỗi hiếm nhưng nghiêm trọng (bịa số tiền) đáng sửa trước lỗi nhiều mà vô hại.
 
+## Đọc code và kết quả
+Trong `pareto.py`, theo dữ liệu từ số đếm sang tỷ lệ lũy kế. Trường hợp ít gặp nhưng nghiêm trọng vẫn cần đánh giá riêng.
+
 === 3
 @goal Xây bộ mẫu có phân tầng
 @goal Giữ golden set sạch
+## Ví dụ mở đầu
+Mười đề đều tiếng Anh dễ trả lời, trong khi sản phẩm có cả người dùng tiếng Việt và câu hỏi nhiều bước.
+
+## Thuật ngữ và cách áp dụng
+- Golden set cố định ca và tiêu chí.
+- Lấy mẫu phân tầng để các nhóm quan trọng có đủ ca, ghi nguồn và giữ tách khỏi tập phát triển.
+
 ## Thành phần
 !fig bars | Ví dụ bộ 200 mẫu
 Thường gặp, dễ = 80
@@ -103,9 +130,19 @@ tổng: 81.5%
 ?? Vì sao không để LLM tự sinh toàn bộ golden set?
 => Nó mang thiên kiến và lỗi của model, và không phản ánh câu hỏi thật.
 
+## Đọc code và kết quả
+Đọc `case.json` để thấy trường đầu vào và kỳ vọng. Trong `stratified.py`, kiểm số mẫu từng tầng thay vì chỉ tổng.
+
 === 4
 @goal Phát hiện đề thi lọt vào dữ liệu train
 @goal Nhận ra quá khớp benchmark
+## Ví dụ mở đầu
+Mô hình thuộc đáp án có trên mạng nhưng kém ở câu mới. Điểm benchmark có thể đã bị nhiễm.
+
+## Thuật ngữ và cách áp dụng
+- Contamination xảy ra khi đề hoặc đáp án lọt vào dữ liệu học.
+- So n-gram để tìm dấu hiệu trùng, rồi duyệt cặp gần và kiểm tập mới.
+
 ## Contamination
 Model từng thấy câu hỏi thì điểm cao không chứng tỏ năng lực.
 !fig flow | Các phép thử
@@ -134,9 +171,19 @@ $$ \Delta = \mathrm{acc}_{\text{gốc}} - \mathrm{acc}_{\text{biến thể}} $$
 ?? Điểm benchmark công khai rất cao nhưng việc thật kém, vì sao?
 => Nhiễm dữ liệu, tối ưu theo đề, hoặc benchmark không đại diện cho việc của bạn.
 
+## Đọc code và kết quả
+Trong `ngram_overlap.py`, đọc n-gram chung và mẫu số. Điểm trùng chỉ là bằng chứng sàng lọc, vì câu diễn đạt lại có thể không trùng nhiều chữ.
+
 === 5
 @goal Viết bộ kiểm tất định
 @goal Hiểu pass@k
+## Ví dụ mở đầu
+Trong năm lời giải cho cùng đề, hai lời chạy đúng test. Ta muốn ước lượng cơ hội có ít nhất một lời đúng trong k lần chọn.
+
+## Thuật ngữ và cách áp dụng
+- Ưu tiên bộ kiểm thực thi cho kết quả xác định.
+- Pass@k lấy 1 trừ xác suất chọn toàn lời sai trong k lượt không hoàn lại.
+
 ## Ưu tiên code hơn judge
 Rẻ, nhanh, lặp lại được.
 ~~~py checks.py
@@ -176,9 +223,19 @@ pass@k xấp xỉ = 1-pow(0.8,x)
 ?? pass@100 cao mà pass@1 thấp nói gì?
 => Model làm được nhưng không ổn định; cần verifier để chọn.
 
+## Đọc code và kết quả
+Trong `checks.py`, đọc điều kiện đúng. Trong `pass_at_k.py`, phân biệt số mẫu, số đúng và k để hiểu tỷ lệ báo cáo.
+
 === 6
 @goal Viết rubric cho judge
 @goal Khử thiên lệch vị trí và độ dài
+## Ví dụ mở đầu
+Một giám khảo luôn chọn đáp án đứng trước khi hai câu tốt ngang nhau. Cần kiểm thiên lệch vị trí.
+
+## Thuật ngữ và cách áp dụng
+- Rubric tách tiêu chí quan sát được và thang điểm.
+- Đảo thứ tự A/B, so lại phán quyết và đưa ca bất đồng cho người duyệt.
+
 ## Rubric cụ thể
 ~~~text rubric.txt
 Chấm ĐẠT/KHÔNG ĐẠT theo từng tiêu chí:
@@ -215,9 +272,19 @@ hoà | z
 ?? Vì sao chấm đạt/không theo tiêu chí tốt hơn thang 1–10?
 => Dễ nhất quán, dễ kiểm, chỉ ra đúng chỗ hỏng.
 
+## Đọc code và kết quả
+Đọc `rubric.txt` để tìm mốc thang điểm. Trong `swap.py`, theo cặp gốc và cặp đảo rồi xem kết luận có giữ nguyên không.
+
 === 7
 @goal Tính Cohen's kappa và F1
 @goal Quyết định khi nào tin judge
+## Ví dụ mở đầu
+Hai người chấm đồng ý 90% nhưng cùng chọn nhãn phổ biến ở hầu hết ca. Tỷ lệ thô có thể quá lạc quan.
+
+## Thuật ngữ và cách áp dụng
+- Kappa lấy phần đồng thuận thực trừ phần kỳ vọng do ngẫu nhiên rồi chia phần còn có thể đồng thuận.
+- Tính từ bảng đếm hai người chấm.
+
 ## So judge với người
 !fig matrix | Ma trận nhầm lẫn 100 mẫu
 @cols judge_đạt|judge_hỏng
@@ -248,9 +315,19 @@ bắt lỗi: precision 0.62 recall 0.33 F1 0.43
 ?? Vì sao accuracy đánh lừa khi lớp lệch?
 => Đoán "đạt" hết cũng được 85% ở ví dụ này.
 
+## Đọc code và kết quả
+Trong `kappa.py`, xác định đồng thuận quan sát và kỳ vọng. Đọc kappa cùng phân bố nhãn để nhận biết tác động của lớp hiếm.
+
 === 8
 @goal Cập nhật điểm Elo
 @goal Hiểu quan hệ với Bradley–Terry
+## Ví dụ mở đầu
+A thắng B, B thắng C, nhưng không phải cặp nào đều được chấm đủ lần. Cần điểm tích lũy từ kết quả đối đầu.
+
+## Thuật ngữ và cách áp dụng
+- Elo chuyển chênh điểm thành xác suất thắng rồi cộng K nhân phần kết quả vượt kỳ vọng.
+- Thứ tự trận và độ phủ cặp ảnh hưởng kết quả.
+
 ## Elo
 $$ E_A = \frac{1}{1+10^{(R_B-R_A)/400}}, \qquad R_A' = R_A + K\,(S_A - E_A) $$
 !fig plot | Kỳ vọng thắng theo chênh lệch điểm
@@ -279,9 +356,19 @@ Elo là cập nhật **trực tuyến**, phụ thuộc thứ tự trận. Bradle
 ?? Hơn 400 điểm ứng với tỉ lệ thắng kỳ vọng bao nhiêu?
 => $1/(1+10^{-1}) \approx 91\%$.
 
+## Đọc code và kết quả
+Trong `elo.py`, theo một trận qua điểm kỳ vọng và phần điều chỉnh. Đọc bảng cuối cùng với số trận của mỗi hệ thống.
+
 === 9
 @goal Tách lỗi truy xuất và lỗi sinh
 @goal Đọc ma trận chẩn đoán
+## Ví dụ mở đầu
+Ứng dụng RAG trả lời sai vì không thấy tài liệu đúng, hoặc thấy rồi diễn giải sai. Cách sửa phụ thuộc tầng hỏng.
+
+## Thuật ngữ và cách áp dụng
+- Đo recall truy xuất trên bằng chứng chuẩn rồi đo khả năng trả lời khi cung cấp bằng chứng đúng.
+- Hai phép kiểm tách phần tìm và phần sinh.
+
 ## Hai câu hỏi độc lập
 !fig matrix | 100 câu: ngữ cảnh có chứa đáp án? câu trả lời đúng?
 @cols trả_lời_đúng|trả_lời_sai
@@ -310,9 +397,19 @@ trần cải thiện nếu sửa retriever: +14 câu
 ?? Trường hợp nào nguy hiểm dù đáp án đúng?
 => Đúng mà không có căn cứ: lần sau dữ liệu đổi, model vẫn trả lời theo trí nhớ cũ.
 
+## Đọc code và kết quả
+Trong `split.py`, tìm các trường hợp có hoặc không có bằng chứng. So kết quả hai đường để xác định tầng cần cải thiện.
+
 === 10
 @goal Chấm agent theo kết quả, chi phí, quỹ đạo
 @goal Chạy nhiều lần để đo độ ổn định
+## Ví dụ mở đầu
+Agent đưa đáp án đúng nhưng gọi công cụ nhiều lần vô ích. Đánh giá cần xem cả đường đi.
+
+## Thuật ngữ và cách áp dụng
+- Đo kết quả, quy trình và chi phí.
+- Thành công nhiệm vụ đi kèm số lượt, thời gian và vi phạm quy tắc nếu có.
+
 ## Ba góc nhìn
 !fig compare | Chấm gì
 # Kết quả
@@ -344,9 +441,19 @@ $$ \text{tỉ lệ ổn định: } P(\text{đạt cả } k \text{ lần}) \appro
 ?? Vì sao cần môi trường giả lập khi chấm agent?
 => Để có trạng thái đầu giống nhau và không gây tác động thật.
 
+## Đọc code và kết quả
+Trong `agent_eval.py`, đọc từng trục chấm riêng rồi mới xem điểm gộp. Một tác vụ thành công vẫn có thể vượt ngân sách.
+
 === 11
 @goal Tính khoảng tin cậy bootstrap
 @goal Quyết định A/B có kỷ luật
+## Ví dụ mở đầu
+Hai bản có chênh một điểm phần trăm trên cùng 200 câu. Chênh nhỏ có thể dao động theo cách lấy mẫu.
+
+## Thuật ngữ và cách áp dụng
+- Bootstrap lấy lại các ca có hoàn lại, giữ cặp kết quả của hai bản, rồi tính lại chênh nhiều lần.
+- Lấy các phân vị để lập khoảng bất định.
+
 ## Bootstrap
 Lấy mẫu lại **có hoàn lại** từ kết quả nhiều lần, tính chỉ số mỗi lần, lấy phân vị 2,5% và 97,5%.
 !fig flow | Bootstrap cho hiệu hai phiên bản
@@ -378,9 +485,19 @@ So **theo cặp** (cùng câu hỏi) cho khoảng hẹp hơn nhiều so với so
 ?? Khoảng [−1%, +8%] kết luận gì?
 => Chưa đủ bằng chứng; cần thêm mẫu.
 
+## Đọc code và kết quả
+Trong `bootstrap.py`, tìm chỉ số ca được lấy lại và xem hai bản dùng cùng chỉ số. Đọc khoảng có qua 0 hay không.
+
 === 12
 @goal Chặn hồi quy trước khi merge
 @goal Tổ chức tầng eval theo chi phí
+## Ví dụ mở đầu
+Đổi một dòng prompt giúp câu đơn giản nhưng làm sai hóa đơn. Cổng hồi quy cần khóa các ca quan trọng.
+
+## Thuật ngữ và cách áp dụng
+- Eval gate dùng bộ trường hợp, ngưỡng và quy tắc ổn định.
+- So bản mới với bản cũ theo nhóm, đặt ngưỡng chặn riêng cho lỗi nghiêm trọng.
+
 ## Prompt cũng là code
 !fig flow | Cổng trong CI
 đổi prompt/model/code
@@ -411,3 +528,6 @@ Trong CI, script trả mã lỗi khác 0 để chặn merge.
 !! Cập nhật baseline phải là hành động có chủ ý, được duyệt; tự ghi đè sẽ che mất việc chất lượng tụt dần.
 ?? Vì sao an toàn đặt ngưỡng tuyệt đối?
 => Không chấp nhận đánh đổi an toàn lấy điểm khác.
+
+## Đọc code và kết quả
+Trong `gate.py`, tìm tiêu chí chặn và lý do trả về. Đọc kết quả nhóm thất bại trước khi xem điểm trung bình.
